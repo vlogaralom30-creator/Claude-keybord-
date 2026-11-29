@@ -47,6 +47,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -73,6 +74,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.banglakeys.app.robot.EmoBrainHub
+import com.banglakeys.app.robot.EmoForm
 import com.banglakeys.app.robot.EmoVisualMode
 import com.banglakeys.app.robot.HdEyeStyle
 import com.banglakeys.app.robot.RobotBodyMove
@@ -89,12 +91,14 @@ import kotlin.math.roundToInt
 @Composable
 fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
     val ctx = LocalContext.current
+    val appLanguage by AppLocale.state.collectAsState()
+    val isBn = appLanguage == AppLanguage.BN
     var selected by remember { mutableStateOf(ThemeStore.selectedId(ctx)) }
     var hasImage by remember { mutableStateOf(ThemeStore.hasCustomImage(ctx)) }
     var keyAlpha by remember { mutableIntStateOf(ThemeStore.imageAlpha(ctx)) }
     var dim by remember { mutableIntStateOf(ThemeStore.imageDim(ctx)) }
     var emoAlpha by remember { mutableIntStateOf(ThemeStore.emoKeyAlpha(ctx)) }
-    var emoSkin by remember { mutableStateOf(AssistantPrefs.emoBodySkin(ctx)) }
+    var emoForm by remember { mutableStateOf(AssistantPrefs.emoForm(ctx)) }
     var emoVisualMode by remember { mutableStateOf(AssistantPrefs.emoVisualMode(ctx)) }
 
     var autoMode by remember { mutableStateOf(ThemeAutoSwitcher.getMode(ctx)) }
@@ -108,7 +112,7 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
         selected = ThemeStore.selectedId(ctx)
         hasImage = ThemeStore.hasCustomImage(ctx)
         emoAlpha = ThemeStore.emoKeyAlpha(ctx)
-        emoSkin = AssistantPrefs.emoBodySkin(ctx)
+        emoForm = AssistantPrefs.emoForm(ctx)
         emoVisualMode = AssistantPrefs.emoVisualMode(ctx)
         autoMode = ThemeAutoSwitcher.getMode(ctx)
         cadence = ThemeAutoSwitcher.getCadence(ctx)
@@ -137,7 +141,11 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                 refreshAutoStatus()
                 onChanged()
             } else {
-                Toast.makeText(ctx, "ছবিটি লোড করা যায়নি", Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    ctx,
+                    if (isBn) "ছবিটি লোড করা যায়নি" else "Failed to load image",
+                    Toast.LENGTH_SHORT
+                ).show()
             }
         }
     }
@@ -164,7 +172,7 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "🎨 Keyboard Theme",
+                    text = if (isBn) "🎨 কিবোর্ড থিম" else "🎨 Keyboard Theme",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -185,7 +193,8 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                 }
             }
             Text(
-                text = "একটি theme বেছে নিন — নিচের keyboard preview-তে সঙ্গে সঙ্গে দেখা যাবে।",
+                text = if (isBn) "একটি থিম বেছে নিন — নিচের কিবোর্ড প্রিভিউতে সাথে সাথে দেখা যাবে।"
+                else "Choose a theme — updates immediately in the live keyboard preview.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -211,7 +220,8 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                                     ThemeAutoSwitcher.setMode(ctx, ThemeAutoSwitcher.Mode.OFF)
                                     Toast.makeText(
                                         ctx,
-                                        "অটো থিম পরিবর্তন বন্ধ — ম্যানুয়াল থিম চালু",
+                                        if (isBn) "অটো থিম পরিবর্তন বন্ধ — ম্যানুয়াল থিম চালু"
+                                        else "Auto theme paused — manual theme active",
                                         Toast.LENGTH_SHORT
                                     ).show()
                                 }
@@ -238,7 +248,8 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Text(
-                                text = "গ্যালারি থেকে পছন্দের ছবি বাছলে কিবোর্ড ব্যাকগ্রাউন্ড হিসেবে সেট হবে।",
+                                text = if (isBn) "গ্যালারি থেকে পছন্দের ছবি বাছলে কিবোর্ড ব্যাকগ্রাউন্ড হিসেবে সেট হবে।"
+                                else "Pick a photo from your gallery to set it as the keyboard background.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                                 modifier = Modifier.weight(1f).padding(end = 8.dp),
@@ -246,7 +257,7 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                             FilledTonalButton(
                                 onClick = { launchPhotoPicker() },
                                 modifier = Modifier.minimumInteractiveComponentSize(),
-                            ) { Text("ছবি বাছুন") }
+                            ) { Text(if (isBn) "ছবি বাছুন" else "Choose Photo") }
                         }
                     }
                 } else {
@@ -254,7 +265,7 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                         FilledTonalButton(
                             onClick = { launchPhotoPicker() },
                             modifier = Modifier.minimumInteractiveComponentSize(),
-                        ) { Text("ছবি বদলান") }
+                        ) { Text(if (isBn) "ছবি বদলান" else "Change Photo") }
                         OutlinedButton(
                             onClick = {
                                 ThemeStore.clearCustomImage(ctx)
@@ -265,10 +276,10 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                                 onChanged()
                             },
                             modifier = Modifier.minimumInteractiveComponentSize(),
-                        ) { Text("মুছুন") }
+                        ) { Text(if (isBn) "মুছুন" else "Remove") }
                     }
                     Text(
-                        text = "Key স্বচ্ছতা: $keyAlpha%",
+                        text = if (isBn) "বোতামের স্বচ্ছতা: $keyAlpha%" else "Key Transparency: $keyAlpha%",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium,
                     )
@@ -283,7 +294,7 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                         modifier = Modifier.fillMaxWidth().testTag("theme_alpha_slider"),
                     )
                     Text(
-                        text = "ছবির উপর অন্ধকার: $dim%",
+                        text = if (isBn) "ছবির উপর অন্ধকার: $dim%" else "Background Dim: $dim%",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium,
                     )
@@ -311,36 +322,44 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            text = "🤖 EMO ফুল-বডি ও গ্লাস কী কন্ট্রোল (লাইভ কিবোর্ড সিঙ্ক)",
+                            text = if (isBn) "🤖 ৩টি ইমো রূপ ও গ্লাস কী কন্ট্রোল (লাইভ কিবোর্ড সিঙ্ক)"
+                            else "🤖 3 EMO Forms & Glass Key Controls (Live Keyboard Sync)",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
                         )
-                        Row(
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            RobotBodySkin.entries.forEach { skin ->
-                                val tag = if (skin == RobotBodySkin.LAVENDER_3D) {
-                                    "emo_theme_skin_lavender"
-                                } else {
-                                    "emo_theme_skin_cyan"
+                            EmoForm.entries.forEach { form ->
+                                val tag = when (form) {
+                                    EmoForm.PURPLE_BODY -> "emo_theme_skin_lavender"
+                                    EmoForm.BLUE_BODY -> "emo_theme_skin_cyan"
+                                    EmoForm.OLD_FACE -> "emo_theme_skin_old_face"
                                 }
                                 FilterChip(
-                                    selected = emoSkin == skin,
+                                    selected = emoForm == form,
                                     onClick = {
-                                        emoSkin = skin
-                                        AssistantPrefs.setEmoBodySkin(ctx, skin)
+                                        emoForm = form
+                                        AssistantPrefs.setEmoForm(ctx, form)
                                         EmoBrainHub.triggerTapHop()
                                         onChanged()
                                     },
-                                    label = { Text("${skin.badge} ${skin.titleEn}") },
-                                    modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag(tag),
+                                    label = {
+                                        Text(
+                                            text = "${form.badge} ${form.label(isBn)}",
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    },
+                                    modifier = Modifier.minimumInteractiveComponentSize().testTag(tag),
                                 )
                             }
                         }
 
                         Text(
-                            text = "🎭 পরিস্থিতি অনুযায়ী অভিনয় ও চোখ:",
+                            text = if (isBn) "🎭 পরিস্থিতি অনুযায়ী অভিনয় ও চোখ:" else "🎭 Situational Expression & Eye Mode:",
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -359,7 +378,7 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                                         EmoBrainHub.triggerTapHop()
                                         onChanged()
                                     },
-                                    label = { Text("${mode.badge} ${mode.titleBn}") },
+                                    label = { Text("${mode.badge} ${mode.label(isBn)}") },
                                     modifier = Modifier
                                         .minimumInteractiveComponentSize()
                                         .testTag("emo_visual_mode_${mode.name.lowercase()}"),
@@ -368,7 +387,7 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                         }
 
                         Text(
-                            text = "🕺 কিবোর্ডে বডি মুভ ট্রাই করুন:",
+                            text = if (isBn) "🕺 কিবোর্ডে কিউট ও মজার মুভ চালিয়ে দেখুন:" else "🕺 Preview Cute & Funny Moves on Keyboard:",
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -383,9 +402,13 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                                     EmoBrainHub.triggerTapHop()
                                 },
                                 modifier = Modifier.minimumInteractiveComponentSize().testTag("emo_theme_move_auto"),
-                            ) { Text("🤖 Auto") }
+                            ) { Text(if (isBn) "🤖 অটো" else "🤖 Auto") }
                             listOf(
                                 RobotBodyMove.JUMP_WAVE,
+                                RobotBodyMove.BOOGIE_DANCE,
+                                RobotBodyMove.SHY_PEEK,
+                                RobotBodyMove.HAPPY_SPIN,
+                                RobotBodyMove.SNUGGLE_PURR,
                                 RobotBodyMove.HEAD_TILT,
                                 RobotBodyMove.BELLY_FLOP,
                                 RobotBodyMove.WALK_SHUFFLE,
@@ -397,13 +420,13 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                                         .minimumInteractiveComponentSize()
                                         .testTag("emo_theme_move_${move.name.lowercase()}"),
                                 ) {
-                                    Text("${move.badge} ${move.titleEn}")
+                                    Text("${move.badge} ${move.label(isBn)}")
                                 }
                             }
                         }
 
                         Text(
-                            text = "👀 ৮টি HD চোখ কিবোর্ডে দেখুন:",
+                            text = if (isBn) "👀 ৮টি HD চোখ কিবোর্ডে দেখুন:" else "👀 Preview 8 HD Eyes on Keyboard:",
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -419,13 +442,13 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                                         .minimumInteractiveComponentSize()
                                         .testTag("emo_theme_eye_${style.name.lowercase()}"),
                                 ) {
-                                    Text("${style.badge} ${style.titleEn}")
+                                    Text("${style.badge} ${style.label(isBn)}")
                                 }
                             }
                         }
 
                         Text(
-                            text = "🤖 EMO গ্লাস কী স্বচ্ছতা: $emoAlpha%",
+                            text = if (isBn) "🤖 ইমো গ্লাস কী স্বচ্ছতা: $emoAlpha%" else "🤖 EMO Glass Key Opacity: $emoAlpha%",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium,
                         )
@@ -449,7 +472,7 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                             modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("emo_open_all_faces_button"),
                             shape = RoundedCornerShape(12.dp),
                         ) {
-                            Text("সব ৩২টি EMO ফেস দেখুন")
+                            Text(if (isBn) "সব ৩২টি ইমো ফেস দেখুন" else "View All 32 EMO Faces")
                         }
                     }
                 }
@@ -475,7 +498,7 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                     )
                     Column {
                         Text(
-                            text = "অটো থিম সুইচার (Auto Rotate)",
+                            text = if (isBn) "অটো থিম সুইচার" else "Auto Theme Switcher",
                             style = MaterialTheme.typography.bodyLarge,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -512,7 +535,7 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                                 refreshAutoStatus()
                                 onChanged()
                             },
-                            label = { Text("সময় অনুযায়ী (Time)") },
+                            label = { Text(if (isBn) "সময় অনুযায়ী" else "By Time of Day") },
                             leadingIcon = {
                                 Icon(
                                     imageVector = Icons.Filled.Schedule,
@@ -529,7 +552,7 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                                 refreshAutoStatus()
                                 onChanged()
                             },
-                            label = { Text("ব্যবহার অনুযায়ী (Usage)") },
+                            label = { Text(if (isBn) "ব্যবহার অনুযায়ী" else "By Usage") },
                             leadingIcon = {
                                 Icon(
                                     imageVector = Icons.Filled.Insights,
@@ -548,7 +571,8 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                             modifier = Modifier.fillMaxWidth().testTag("auto_theme_pool_warning"),
                         ) {
                             Text(
-                                text = "অটো রোটেশন কাজ করতে নিচের 'রোটেশন পুল' থেকে কমপক্ষে ২টি থিম সিলেক্ট করুন।",
+                                text = if (isBn) "অটো রোটেশন চালু রাখতে নিচের 'রোটেশন পুল' থেকে কমপক্ষে ২টি থিম বেছে নিন।"
+                                else "Select at least 2 themes in the Rotation Pool below for auto rotation.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onTertiaryContainer,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -570,7 +594,8 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 Text(
-                                    text = "দিনের সময়ভেদে থিম পরিবর্তন (সকাল ও দুপুরে উজ্জ্বল, সন্ধ্যা ও রাতে ডার্ক):",
+                                    text = if (isBn) "দিনের সময় অনুযায়ী থিম পরিবর্তন (সকাল ও দুপুরে উজ্জ্বল, সন্ধ্যা ও রাতে ডার্ক):"
+                                    else "Switches themes by time of day (bright in morning/afternoon, dark at evening/night):",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -586,7 +611,7 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                                             shape = RoundedCornerShape(8.dp),
                                         ) {
                                             Text(
-                                                text = "${slot.labelBn.substringBefore(" ")} (${slot.rangeLabel})",
+                                                text = "${slot.label(isBn)} (${slot.rangeLabel})",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = if (current) FontWeight.Bold else FontWeight.Normal,
                                                 color = if (current) MaterialTheme.colorScheme.onPrimaryContainer
@@ -611,7 +636,7 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                                         refreshAutoStatus()
                                         onChanged()
                                     },
-                                    label = { Text(item.label) },
+                                    label = { Text(item.label(isBn)) },
                                     modifier = Modifier.minimumInteractiveComponentSize().testTag("auto_cadence_${item.id}"),
                                 )
                             }
@@ -625,14 +650,18 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                                 modifier = Modifier.padding(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                val unitLabel = if (cadence.metric == ThemeAutoSwitcher.UsageMetric.SESSIONS) "বার খোলা" else "কী"
+                                val unitLabel = if (isBn) {
+                                    if (cadence.metric == ThemeAutoSwitcher.UsageMetric.SESSIONS) "বার খোলা" else "কী"
+                                } else {
+                                    if (cadence.metric == ThemeAutoSwitcher.UsageMetric.SESSIONS) "opens" else "keys"
+                                }
                                 val pct = (usageProgress.toFloat() / cadence.threshold.coerceAtLeast(1)).coerceIn(0f, 1f)
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
                                     Text(
-                                        text = "পরবর্তী থিমে অগ্রগতি",
+                                        text = if (isBn) "পরবর্তী থিমে অগ্রগতি" else "Progress to Next Theme",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -657,9 +686,10 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                     ) {
                         Text(
                             text = if (mostUsed != null) {
-                                "সবচেয়ে বেশি ব্যবহৃত: ${mostUsed.first.emoji} ${mostUsed.first.name} (${mostUsed.second})"
+                                if (isBn) "সবচেয়ে বেশি ব্যবহৃত: ${mostUsed.first.emoji} ${mostUsed.first.name} (${mostUsed.second})"
+                                else "Most used: ${mostUsed.first.emoji} ${mostUsed.first.name} (${mostUsed.second})"
                             } else {
-                                "পুলে থিম: ${poolIds.size}টি"
+                                if (isBn) "পুলে থিম: ${poolIds.size}টি" else "Themes in pool: ${poolIds.size}"
                             },
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -679,7 +709,7 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                                 modifier = Modifier.size(16.dp),
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("পরের থিম")
+                            Text(if (isBn) "পরের থিম" else "Next Theme")
                         }
                     }
 
@@ -692,7 +722,10 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                             onClick = { showPoolPicker = !showPoolPicker },
                             modifier = Modifier.minimumInteractiveComponentSize().testTag("auto_pool_toggle"),
                         ) {
-                            Text("রোটেশন পুল (${poolIds.size}/${eligibleThemes.size}টি থিম)")
+                            Text(
+                                if (isBn) "রোটেশন পুল (${poolIds.size}/${eligibleThemes.size}টি থিম)"
+                                else "Rotation Pool (${poolIds.size}/${eligibleThemes.size} themes)"
+                            )
                             Spacer(modifier = Modifier.width(4.dp))
                             Icon(
                                 imageVector = if (showPoolPicker) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
@@ -709,7 +742,7 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                                 },
                                 modifier = Modifier.minimumInteractiveComponentSize().testTag("auto_pool_select_all"),
                             ) {
-                                Text("সব নির্বাচন")
+                                Text(if (isBn) "সব বেছে নিন" else "Select All")
                             }
                         }
                     }
@@ -770,7 +803,8 @@ private fun ThemePreview(t: KeyboardTheme) {
     val ctx = LocalContext.current
     val bgImg = remember(t.id) { t.bgAsset?.let { ThemeStore.assetBitmap(it)?.asImageBitmap() } }
     val tileImgs = remember(t.id) { t.keyTiles.mapNotNull { ThemeStore.assetBitmap(it)?.asImageBitmap() } }
-    val emoSkin = if (t.id == Themes.EMO_ID) AssistantPrefs.emoBodySkin(ctx) else RobotBodySkin.CLASSIC_CYAN
+    val emoForm = if (t.id == Themes.EMO_ID) AssistantPrefs.emoForm(ctx) else EmoForm.BLUE_BODY
+    val emoSkin = emoForm.bodySkin
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
@@ -782,7 +816,7 @@ private fun ThemePreview(t: KeyboardTheme) {
             drawImage(bgImg, dstSize = IntSize(size.width.toInt(), size.height.toInt()))
         } else if (t.usesImage) {
             drawRect(Brush.linearGradient(listOf(Color(0xFF5B86E5), Color(0xFF36D1DC), Color(0xFFF7797D))))
-        } else if (t.id == Themes.EMO_ID && emoSkin == RobotBodySkin.LAVENDER_3D) {
+        } else if (t.id == Themes.EMO_ID && emoForm == EmoForm.PURPLE_BODY) {
             drawRect(Brush.verticalGradient(listOf(Color(0xFF171029), Color(0xFF07050D))))
         } else if (t.bgTop != 0 && t.bgBottom != 0) {
             drawRect(Brush.verticalGradient(listOf(Color(t.bgTop), Color(t.bgBottom))))
@@ -791,7 +825,7 @@ private fun ThemePreview(t: KeyboardTheme) {
         }
 
         if (t.id == Themes.EMO_ID) {
-            val isLavender = emoSkin == RobotBodySkin.LAVENDER_3D
+            val isLavender = emoForm == EmoForm.PURPLE_BODY
             val glow = if (isLavender) Color(0xFFC4A1FF) else Color(t.accent)
             drawCircle(
                 brush = Brush.radialGradient(
@@ -802,35 +836,69 @@ private fun ThemePreview(t: KeyboardTheme) {
                 radius = size.width * 0.48f,
                 center = Offset(size.width / 2f, size.height / 2f),
             )
-            // Mini chubby full-body silhouette behind mini keys
-            val bw = size.width * 0.44f
-            val bh = size.height * 0.64f
-            val bx = (size.width - bw) / 2f
-            val by = size.height * 0.24f
-            drawCircle(
-                color = Color(emoSkin.bodyCore),
-                radius = 4.dp.toPx(),
-                center = Offset(bx + bw * 0.28f, by - 4.dp.toPx()),
-            )
-            drawRoundRect(
-                color = Color(emoSkin.bodyCore),
-                topLeft = Offset(bx, by),
-                size = Size(bw, bh),
-                cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx()),
-            )
-            val vw = bw * 0.72f
-            val vh = bh * 0.50f
-            val vx = (size.width - vw) / 2f
-            val vy = by + bh * 0.22f
-            drawRoundRect(
-                color = Color(emoSkin.visorTop),
-                topLeft = Offset(vx, vy),
-                size = Size(vw, vh),
-                cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx()),
-            )
-            val eyeColor = Color(emoSkin.eyeAccent)
-            drawCircle(eyeColor, radius = 2.6.dp.toPx(), center = Offset(vx + vw * 0.32f, vy + vh * 0.50f))
-            drawCircle(eyeColor, radius = 2.6.dp.toPx(), center = Offset(vx + vw * 0.68f, vy + vh * 0.50f))
+            if (emoForm == EmoForm.OLD_FACE) {
+                // Classic wide rounded-rectangle glowing cyan Old EMO Visor
+                val pw = size.width * 0.72f
+                val ph = size.height * 0.68f
+                val px = (size.width - pw) / 2f
+                val py = (size.height - ph) / 2f
+                val cr = CornerRadius(10.dp.toPx(), 10.dp.toPx())
+                drawRoundRect(
+                    color = Color(0xDD0A1522),
+                    topLeft = Offset(px, py),
+                    size = Size(pw, ph),
+                    cornerRadius = cr,
+                )
+                drawRoundRect(
+                    color = Color(0x9936D1FF),
+                    topLeft = Offset(px, py),
+                    size = Size(pw, ph),
+                    cornerRadius = cr,
+                    style = Stroke(1.3.dp.toPx()),
+                )
+                drawRoundRect(
+                    color = Color(0xFF36D1FF),
+                    topLeft = Offset(px + pw * 0.25f, py + ph * 0.28f),
+                    size = Size(4.dp.toPx(), ph * 0.40f),
+                    cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+                )
+                drawRoundRect(
+                    color = Color(0xFF36D1FF),
+                    topLeft = Offset(px + pw * 0.68f, py + ph * 0.28f),
+                    size = Size(4.dp.toPx(), ph * 0.40f),
+                    cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+                )
+            } else {
+                // Mini chubby full-body silhouette behind mini keys
+                val bw = size.width * 0.44f
+                val bh = size.height * 0.64f
+                val bx = (size.width - bw) / 2f
+                val by = size.height * 0.24f
+                drawCircle(
+                    color = Color(emoSkin.bodyCore),
+                    radius = 4.dp.toPx(),
+                    center = Offset(bx + bw * 0.28f, by - 4.dp.toPx()),
+                )
+                drawRoundRect(
+                    color = Color(emoSkin.bodyCore),
+                    topLeft = Offset(bx, by),
+                    size = Size(bw, bh),
+                    cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx()),
+                )
+                val vw = bw * 0.72f
+                val vh = bh * 0.50f
+                val vx = (size.width - vw) / 2f
+                val vy = by + bh * 0.22f
+                drawRoundRect(
+                    color = Color(emoSkin.visorTop),
+                    topLeft = Offset(vx, vy),
+                    size = Size(vw, vh),
+                    cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx()),
+                )
+                val eyeColor = Color(emoSkin.eyeAccent)
+                drawCircle(eyeColor, radius = 2.6.dp.toPx(), center = Offset(vx + vw * 0.32f, vy + vh * 0.50f))
+                drawCircle(eyeColor, radius = 2.6.dp.toPx(), center = Offset(vx + vw * 0.68f, vy + vh * 0.50f))
+            }
         }
 
         val rowsCount = intArrayOf(5, 5, 4)

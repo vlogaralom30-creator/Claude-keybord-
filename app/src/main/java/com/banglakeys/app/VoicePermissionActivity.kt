@@ -2,6 +2,7 @@ package com.banglakeys.app
 
 import android.Manifest
 import android.app.Activity
+import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.widget.Toast
@@ -13,6 +14,10 @@ import android.widget.Toast
  * হয়ে যায় — আলাদা কোনো screen দেখা যায় না।
  */
 class VoicePermissionActivity : Activity() {
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLocale.wrap(newBase))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -39,9 +44,21 @@ class VoicePermissionActivity : Activity() {
         Toast.makeText(
             this,
             when {
-                granted -> "Permission দেওয়া হয়েছে, এখন 🎤 বাটনে চাপুন"
-                permanentlyDenied -> "ভয়েস টাইপিং চালাতে App Settings → Permissions → Microphone চালু করুন"
-                else -> "Permission ছাড়া voice typing কাজ করবে না"
+                granted -> AppLocale.pick(
+                    this,
+                    "Permission granted — tap 🎤 again",
+                    "Permission দেওয়া হয়েছে, এখন 🎤 বাটনে চাপুন"
+                )
+                permanentlyDenied -> AppLocale.pick(
+                    this,
+                    "Enable App Settings → Permissions → Microphone for voice typing",
+                    "ভয়েস টাইপিং চালাতে App Settings → Permissions → Microphone চালু করুন"
+                )
+                else -> AppLocale.pick(
+                    this,
+                    "Voice typing won't work without Microphone permission",
+                    "Permission ছাড়া voice typing কাজ করবে না"
+                )
             },
             Toast.LENGTH_LONG
         ).show()

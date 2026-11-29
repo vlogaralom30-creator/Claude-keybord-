@@ -40,10 +40,15 @@ class SecretClipboardMonitorService : Service() {
         readAndInspectClipboard(force = false)
     }
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLocale.wrap(newBase))
+    }
+
     override fun onBind(intent: Intent?): IBinder = binder
 
     override fun onCreate() {
         super.onCreate()
+        AppLocale.refresh(this)
         instance = this
         _running.value = true
         registerClipboardObserver()
@@ -127,12 +132,13 @@ class SecretClipboardMonitorService : Service() {
 
     private fun startAsForeground(): Boolean {
         return try {
+            val lCtx = AppLocale.wrap(this)
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             if (Build.VERSION.SDK_INT >= 26) {
                 nm.createNotificationChannel(
                     NotificationChannel(
                         CHANNEL_ID,
-                        getString(R.string.secret_monitor_channel_name),
+                        lCtx.getString(R.string.secret_monitor_channel_name),
                         NotificationManager.IMPORTANCE_LOW,
                     ).apply {
                         setShowBadge(false)
@@ -162,12 +168,12 @@ class SecretClipboardMonitorService : Service() {
             @Suppress("DEPRECATION")
             val notif = builder
                 .setSmallIcon(android.R.drawable.ic_lock_lock)
-                .setContentTitle(getString(R.string.secret_monitor_notif_title))
-                .setContentText(getString(R.string.secret_monitor_notif_desc))
+                .setContentTitle(lCtx.getString(R.string.secret_monitor_notif_title))
+                .setContentText(lCtx.getString(R.string.secret_monitor_notif_desc))
                 .setContentIntent(openPi)
                 .addAction(
                     android.R.drawable.ic_menu_close_clear_cancel,
-                    getString(R.string.secret_monitor_stop_action),
+                    lCtx.getString(R.string.secret_monitor_stop_action),
                     stopPi,
                 )
                 .setOngoing(true)

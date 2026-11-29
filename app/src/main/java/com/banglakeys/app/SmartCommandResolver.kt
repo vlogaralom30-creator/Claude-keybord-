@@ -425,88 +425,125 @@ object SmartCommandResolver {
     }
 
     /** Overlay pill-এ ইউজারকে নিশ্চিত দেখানোর জন্য সংক্ষিপ্ত ও স্পষ্ট কমান্ড ব্যাখ্যা। */
-    fun describe(cmd: Command): String = when (cmd) {
-        is Command.OpenApp -> "অ্যাপ খোলা: ${cmd.name}"
-        is Command.Call -> "ফোন কল: ${cmd.target}"
-        is Command.YoutubeSearch -> "YouTube / ভিডিও: ${cmd.query}" + if (cmd.mostViewed) " (Top views)" else ""
+    fun describe(cmd: Command, isBangla: Boolean = AppLocale.isCurrentBangla): String = when (cmd) {
+        is Command.OpenApp -> if (isBangla) "অ্যাপ খোলা: ${cmd.name}" else "Open app: ${cmd.name}"
+        is Command.Call -> if (isBangla) "ফোন কল: ${cmd.target}" else "Call: ${cmd.target}"
+        is Command.YoutubeSearch -> (if (isBangla) "YouTube / ভিডিও: ${cmd.query}" else "YouTube / video: ${cmd.query}") +
+            if (cmd.mostViewed) " (Top views)" else ""
         is Command.Swipe -> {
             val scaleTxt = when (cmd.scale) {
-                ScrollScale.SLIGHT -> " (একটু)"
+                ScrollScale.SLIGHT -> if (isBangla) " (একটু)" else " (slightly)"
                 ScrollScale.NORMAL -> ""
-                ScrollScale.FAR -> " (বেশি)"
+                ScrollScale.FAR -> if (isBangla) " (বেশি)" else " (far)"
             }
             when (cmd.dir) {
-                Dir.UP -> "উপরে স্ক্রল$scaleTxt"
-                Dir.DOWN -> "নিচে স্ক্রল$scaleTxt"
-                Dir.LEFT -> "বামে Swipe"
-                Dir.RIGHT -> "ডানে Swipe"
+                Dir.UP -> if (isBangla) "উপরে স্ক্রল$scaleTxt" else "Scroll up$scaleTxt"
+                Dir.DOWN -> if (isBangla) "নিচে স্ক্রল$scaleTxt" else "Scroll down$scaleTxt"
+                Dir.LEFT -> if (isBangla) "বামে Swipe" else "Swipe left"
+                Dir.RIGHT -> if (isBangla) "ডানে Swipe" else "Swipe right"
             }
         }
-        is Command.MediaStep -> if (cmd.next) "পরের ভিডিও" else "আগের ভিডিও"
-        is Command.ChromeNavigate -> if (cmd.isUrl) "Chrome ওয়েবসাইট: ${cmd.urlOrQuery}" else "Chrome সার্চ: ${cmd.urlOrQuery}"
-        is Command.InAppSearch -> "${cmd.appKey ?: "স্ক্রিন"}-এ সার্চ: ${cmd.query}"
+        is Command.MediaStep -> if (cmd.next) {
+            if (isBangla) "পরের ভিডিও" else "Next video"
+        } else {
+            if (isBangla) "আগের ভিডিও" else "Previous video"
+        }
+        is Command.ChromeNavigate -> if (cmd.isUrl) {
+            if (isBangla) "Chrome ওয়েবসাইট: ${cmd.urlOrQuery}" else "Chrome site: ${cmd.urlOrQuery}"
+        } else {
+            if (isBangla) "Chrome সার্চ: ${cmd.urlOrQuery}" else "Chrome search: ${cmd.urlOrQuery}"
+        }
+        is Command.InAppSearch -> if (isBangla) {
+            "${cmd.appKey ?: "স্ক্রিন"}-এ সার্চ: ${cmd.query}"
+        } else {
+            "Search in ${cmd.appKey ?: "screen"}: ${cmd.query}"
+        }
         is Command.AppAction -> {
             val app = cmd.appKey?.let { "$it " } ?: ""
             when (cmd.action) {
                 AppActionType.LIKE -> "${app}Like"
-                AppActionType.COMMENT -> if (cmd.text != null) "${app}কমেন্ট: \"${cmd.text}\"" else "${app}কমেন্ট বক্স খোলা"
+                AppActionType.COMMENT -> if (cmd.text != null) {
+                    if (isBangla) "${app}কমেন্ট: \"${cmd.text}\"" else "${app}Comment: \"${cmd.text}\""
+                } else {
+                    if (isBangla) "${app}কমেন্ট বক্স খোলা" else "${app}Open comment box"
+                }
                 AppActionType.SUBSCRIBE -> "${app}Subscribe"
                 AppActionType.FOLLOW -> "${app}Follow"
-                AppActionType.REFRESH -> "${app}পেজ রিফ্রেশ"
-                AppActionType.NEW_TAB -> "Chrome নতুন ট্যাব"
-                AppActionType.FULLSCREEN -> "Fullscreen চালু/বন্ধ"
-                AppActionType.END_CALL -> "কল কাটা"
-                AppActionType.SPEAKER_ON -> "Speaker চালু"
-                AppActionType.SPEAKER_OFF -> "Speaker বন্ধ"
+                AppActionType.REFRESH -> if (isBangla) "${app}পেজ রিফ্রেশ" else "${app}Refresh page"
+                AppActionType.NEW_TAB -> if (isBangla) "Chrome নতুন ট্যাব" else "Chrome new tab"
+                AppActionType.FULLSCREEN -> if (isBangla) "Fullscreen চালু/বন্ধ" else "Toggle Fullscreen"
+                AppActionType.END_CALL -> if (isBangla) "কল কাটা" else "End call"
+                AppActionType.SPEAKER_ON -> if (isBangla) "Speaker চালু" else "Speaker on"
+                AppActionType.SPEAKER_OFF -> if (isBangla) "Speaker বন্ধ" else "Speaker off"
             }
         }
-        is Command.PlayScreenItem -> "স্ক্রিনের ${cmd.index + 1}নং ভিডিও চালানো"
-        Command.SubmitActiveInput -> "Send / Search চাপুন"
-        is Command.ClickText -> "ক্লিক: ${cmd.text}"
-        is Command.TypeText -> "টাইপ: \"${cmd.text}\""
+        is Command.PlayScreenItem -> if (isBangla) "স্ক্রিনের ${cmd.index + 1}নং ভিডিও চালানো" else "Play screen video #${cmd.index + 1}"
+        Command.SubmitActiveInput -> if (isBangla) "Send / Search চাপুন" else "Tap Send / Search"
+        is Command.ClickText -> if (isBangla) "ক্লিক: ${cmd.text}" else "Tap: ${cmd.text}"
+        is Command.TypeText -> if (isBangla) "টাইপ: \"${cmd.text}\"" else "Type: \"${cmd.text}\""
         Command.PlayPause -> "Play / Pause"
         Command.Like -> "Like"
         Command.DoubleTap -> "Double Tap"
         Command.Tap -> "Tap"
-        Command.Enter -> "Enter চাপুন"
+        Command.Enter -> if (isBangla) "Enter চাপুন" else "Press Enter"
         Command.Back -> "Back"
-        Command.Home -> "Home-এ ফেরা"
+        Command.Home -> if (isBangla) "Home-এ ফেরা" else "Go Home"
         Command.Recents -> "Recent Apps"
         Command.Notifications -> "Notifications"
         Command.QuickSettings -> "Quick Settings"
         Command.Lock -> "Screen Lock"
         Command.Screenshot -> "Screenshot"
-        is Command.VolumeUp -> if (cmd.steps > 1) "Volume বাড়ানো (${cmd.steps}x)" else "Volume বাড়ানো"
-        is Command.VolumeDown -> if (cmd.steps > 1) "Volume কমানো (${cmd.steps}x)" else "Volume কমানো"
+        is Command.VolumeUp -> if (cmd.steps > 1) {
+            if (isBangla) "Volume বাড়ানো (${cmd.steps}x)" else "Volume up (${cmd.steps}x)"
+        } else {
+            if (isBangla) "Volume বাড়ানো" else "Volume up"
+        }
+        is Command.VolumeDown -> if (cmd.steps > 1) {
+            if (isBangla) "Volume কমানো (${cmd.steps}x)" else "Volume down (${cmd.steps}x)"
+        } else {
+            if (isBangla) "Volume কমানো" else "Volume down"
+        }
         Command.Mute -> "Sound Mute"
         Command.Unmute -> "Sound Unmute"
-        Command.CloseAllApps -> "সব অ্যাপ বন্ধ"
-        Command.CloseApp -> "বর্তমান অ্যাপ বন্ধ"
-        Command.Sleep -> "Sleep মোড"
-        Command.StopAssistant -> "Assistant বন্ধ"
-        Command.PanicStop -> "সব কাজ বন্ধ"
+        Command.CloseAllApps -> if (isBangla) "সব অ্যাপ বন্ধ" else "Close all apps"
+        Command.CloseApp -> if (isBangla) "বর্তমান অ্যাপ বন্ধ" else "Close current app"
+        Command.Sleep -> if (isBangla) "Sleep মোড" else "Sleep mode"
+        Command.StopAssistant -> if (isBangla) "Assistant বন্ধ" else "Stop Assistant"
+        Command.PanicStop -> if (isBangla) "সব কাজ বন্ধ" else "Stop everything"
         is Command.CreateFolder -> if (cmd.parentFolder != null) {
-            "ফোল্ডার তৈরি: ${cmd.parentFolder}/${cmd.name}"
+            if (isBangla) "ফোল্ডার তৈরি: ${cmd.parentFolder}/${cmd.name}" else "Create folder: ${cmd.parentFolder}/${cmd.name}"
         } else {
-            "ফোল্ডার তৈরি: ${cmd.name}"
+            if (isBangla) "ফোল্ডার তৈরি: ${cmd.name}" else "Create folder: ${cmd.name}"
         }
-        is Command.CreateFile -> "ফাইল তৈরি: ${cmd.name}.${cmd.ext}"
+        is Command.CreateFile -> if (isBangla) "ফাইল তৈরি: ${cmd.name}.${cmd.ext}" else "Create file: ${cmd.name}.${cmd.ext}"
         is Command.AppChat -> {
-            val target = cmd.appName ?: "এই অ্যাপ"
-            if (cmd.send) "$target-এ লেখা ও সেন্ড: \"${cmd.text}\"" else "$target-এ লেখা: \"${cmd.text}\""
+            val target = cmd.appName ?: if (isBangla) "এই অ্যাপ" else "current app"
+            if (cmd.send) {
+                if (isBangla) "$target-এ লেখা ও সেন্ড: \"${cmd.text}\"" else "Type & send in $target: \"${cmd.text}\""
+            } else {
+                if (isBangla) "$target-এ লেখা: \"${cmd.text}\"" else "Type in $target: \"${cmd.text}\""
+            }
         }
-        is Command.AppCall -> "${cmd.appName} ${if (cmd.video) "ভিডিও" else "অডিও"} কল: ${cmd.contact}"
-        is Command.AppMessage -> "${cmd.appName} মেসেজ → ${cmd.contact}: \"${cmd.text}\""
-        Command.OpenCamera -> "ক্যামেরা খোলা"
-        Command.TakePhoto -> "ছবি তোলা"
+        is Command.AppCall -> if (isBangla) {
+            "${cmd.appName} ${if (cmd.video) "ভিডিও" else "অডিও"} কল: ${cmd.contact}"
+        } else {
+            "${cmd.appName} ${if (cmd.video) "video" else "audio"} call: ${cmd.contact}"
+        }
+        is Command.AppMessage -> if (isBangla) {
+            "${cmd.appName} মেসেজ → ${cmd.contact}: \"${cmd.text}\""
+        } else {
+            "${cmd.appName} message → ${cmd.contact}: \"${cmd.text}\""
+        }
+        Command.OpenCamera -> if (isBangla) "ক্যামেরা খোলা" else "Open Camera"
+        Command.TakePhoto -> if (isBangla) "ছবি তোলা" else "Take photo"
         is Command.SetAlarm -> String.format("Alarm: %02d:%02d", cmd.hour24, cmd.minute)
-        is Command.SetTimer -> "Timer: ${cmd.seconds} সেকেন্ড"
-        is Command.Navigate -> "রুট দেখানো: ${cmd.place}"
-        is Command.WebSearch -> "Google সার্চ: ${cmd.query}"
-        is Command.PlaySong -> "গান চালানো: ${cmd.query}"
-        is Command.SaveNote -> "নোট সেভ: \"${cmd.text}\""
-        is Command.WriteEmail -> "ইমেইল ড্রাফট → ${cmd.recipient}"
-        is Command.WriteSms -> "SMS ড্রাফট → ${cmd.recipient}"
-        is Command.OpenSystemSettings -> "সেটিংস: ${cmd.target.name}"
+        is Command.SetTimer -> if (isBangla) "Timer: ${cmd.seconds} সেকেন্ড" else "Timer: ${cmd.seconds}s"
+        is Command.Navigate -> if (isBangla) "রুট দেখানো: ${cmd.place}" else "Navigate to: ${cmd.place}"
+        is Command.WebSearch -> if (isBangla) "Google সার্চ: ${cmd.query}" else "Google search: ${cmd.query}"
+        is Command.PlaySong -> if (isBangla) "গান চালানো: ${cmd.query}" else "Play song: ${cmd.query}"
+        is Command.SaveNote -> if (isBangla) "নোট সেভ: \"${cmd.text}\"" else "Save note: \"${cmd.text}\""
+        is Command.WriteEmail -> if (isBangla) "ইমেইল ড্রাফট → ${cmd.recipient}" else "Email draft → ${cmd.recipient}"
+        is Command.WriteSms -> if (isBangla) "SMS ড্রাফট → ${cmd.recipient}" else "SMS draft → ${cmd.recipient}"
+        is Command.OpenSystemSettings -> if (isBangla) "সেটিংস: ${cmd.target.name}" else "Settings: ${cmd.target.name}"
     }
 }

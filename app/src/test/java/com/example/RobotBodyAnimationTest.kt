@@ -11,12 +11,18 @@ import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.banglakeys.app.AssistantConfig
 import com.banglakeys.app.AssistantPrefs
+import com.banglakeys.app.KeyboardView
+import com.banglakeys.app.Layouts
+import com.banglakeys.app.ThemeStore
+import com.banglakeys.app.Themes
 import com.banglakeys.app.robot.BodyEffect
 import com.banglakeys.app.robot.EmoBodyActivity
 import com.banglakeys.app.robot.EmoBodyState
 import com.banglakeys.app.robot.EmoBrainHub
+import com.banglakeys.app.robot.EmoForm
 import com.banglakeys.app.robot.FaceId
 import com.banglakeys.app.robot.HdEyeStyle
+import com.banglakeys.app.robot.OldFaceRenderer
 import com.banglakeys.app.robot.RobotBodyMotionEngine
 import com.banglakeys.app.robot.RobotBodyMove
 import com.banglakeys.app.robot.RobotBodyRenderer
@@ -203,5 +209,77 @@ class RobotBodyAnimationTest {
         composeRule.onNodeWithTag("open_screen_skin_toggle").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         assertEquals(RobotBodySkin.CLASSIC_CYAN, AssistantPrefs.emoBodySkin(ctx))
+    }
+
+    @Test
+    fun `oldFaceRenderer and all 3 EmoForms render HD animations and sync to KeyboardView`() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        assertEquals(3, EmoForm.entries.size)
+
+        // OldFaceRenderer draws all 11 moves cleanly in both HD eyes and Classic 32 face modes
+        val effects = listOf(
+            BodyEffect.SPARKLES,
+            BodyEffect.ZZZ,
+            BodyEffect.MUSIC,
+            BodyEffect.ANGER_SPARK,
+            BodyEffect.HEARTS,
+        )
+        for ((idx, move) in RobotBodyMove.entries.withIndex()) {
+            val pose = RobotBodyMotionEngine.samplePose(move, nowMs = 3_420L)
+            val hdCanvas = Canvas(Bitmap.createBitmap(520, 320, Bitmap.Config.ARGB_8888))
+            val bounds = OldFaceRenderer.draw(
+                canvas = hdCanvas,
+                cx = 260f,
+                cy = 160f,
+                maxW = 480f,
+                maxH = 280f,
+                pose = pose,
+                hdEyesEnabled = true,
+                hdStyle = move.previewHdEye,
+                face = move.previewFace,
+                effect = effects[idx % effects.size],
+                effectAgeMs = 320L,
+                nowMs = 3_420L,
+            )
+            assertTrue(bounds.width() > 100f)
+            assertTrue(shadowOf(hdCanvas).pathPaintHistoryCount >= 2)
+
+            val faceCanvas = Canvas(Bitmap.createBitmap(520, 320, Bitmap.Config.ARGB_8888))
+            val faceBounds = OldFaceRenderer.draw(
+                canvas = faceCanvas,
+                cx = 260f,
+                cy = 160f,
+                maxW = 480f,
+                maxH = 280f,
+                pose = pose,
+                hdEyesEnabled = false,
+                hdStyle = move.previewHdEye,
+                face = move.previewFace,
+                effect = effects[idx % effects.size],
+                effectAgeMs = 320L,
+                nowMs = 3_420L,
+            )
+            assertTrue(faceBounds.height() > 60f)
+            assertTrue(shadowOf(faceCanvas).pathPaintHistoryCount >= 2)
+        }
+
+        // Switching across Purple Body, Blue Body, and Old Face syncs cleanly to KeyboardView
+        ThemeStore.setSelectedId(ctx, Themes.EMO_ID)
+        val kv = KeyboardView(ctx)
+        kv.setLayout(Layouts.phonetic(numberRow = false, bnDigits = true), "অভ্র", 1f)
+        kv.measure(
+            View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.AT_MOST),
+        )
+        kv.layout(0, 0, kv.measuredWidth, kv.measuredHeight)
+
+        for (form in EmoForm.entries) {
+            AssistantPrefs.setEmoForm(ctx, form)
+            kv.reloadTheme()
+            assertEquals(form, kv.emoCurrentForm())
+            val c = Canvas(Bitmap.createBitmap(kv.measuredWidth, kv.measuredHeight, Bitmap.Config.ARGB_8888))
+            kv.draw(c)
+            assertTrue(shadowOf(c).pathPaintHistoryCount > 0)
+        }
     }
 }

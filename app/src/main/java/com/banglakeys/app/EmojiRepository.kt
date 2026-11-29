@@ -6,16 +6,25 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.text.BreakIterator
 
-enum class EmojiCategory(val id: String, val icon: String, val title: String) {
-    RECENT("recent", "🕒", "Recent • সাম্প্রতিক"),
-    SMILEYS("smileys", "😀", "Smileys & Emotion"),
-    PEOPLE("people", "👋", "People & Body"),
-    NATURE("nature", "🐻", "Animals & Nature"),
-    FOOD("food", "🍔", "Food & Drink"),
-    TRAVEL("travel", "✈️", "Travel & Places"),
-    ACTIVITIES("activities", "⚽", "Activities"),
-    OBJECTS("objects", "💡", "Objects"),
-    SYMBOLS_FLAGS("symbols", "❤️", "Symbols & Flags"),
+enum class EmojiCategory(
+    val id: String,
+    val icon: String,
+    val titleEn: String,
+    val titleBn: String,
+) {
+    RECENT("recent", "🕒", "Recent", "সাম্প্রতিক"),
+    SMILEYS("smileys", "😀", "Smileys & Emotion", "হাসি ও আবেগ"),
+    PEOPLE("people", "👋", "People & Body", "মানুষ ও অঙ্গভঙ্গি"),
+    NATURE("nature", "🐻", "Animals & Nature", "প্রাণী ও প্রকৃতি"),
+    FOOD("food", "🍔", "Food & Drink", "খাবার ও পানীয়"),
+    TRAVEL("travel", "✈️", "Travel & Places", "ভ্রমণ ও স্থান"),
+    ACTIVITIES("activities", "⚽", "Activities", "খেলা ও কার্যক্রম"),
+    OBJECTS("objects", "💡", "Objects", "বস্তু ও সরঞ্জাম"),
+    SYMBOLS_FLAGS("symbols", "❤️", "Symbols & Flags", "প্রতীক ও পতাকা");
+
+    val title: String get() = titleEn
+
+    fun title(isBn: Boolean): String = if (isBn) titleBn else titleEn
 }
 
 /**

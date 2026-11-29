@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SmartToy
@@ -48,6 +49,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -176,12 +178,16 @@ fun BanglaKeysScreen(modifier: Modifier = Modifier) {
     }
 
   val learningSnapshot by EmoLearningStore.state.collectAsState()
+  val appLanguage by AppLocale.state.collectAsState()
+  val isBn = appLanguage == AppLanguage.BN
 
   LaunchedEffect(Unit) {
+    AppLocale.refresh(context)
     EmoLearningStore.snapshot(context)
   }
 
   LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+    AppLocale.refresh(context)
     imeStatus = checkImeStatus(context)
     assistantReady = AssistantSetup.isReady(context)
     assistantRunning = AssistantListenerService.running
@@ -212,7 +218,7 @@ fun BanglaKeysScreen(modifier: Modifier = Modifier) {
 
   var phoneticSampleInput by rememberSaveable { mutableStateOf("ami tOmake bhalobashi") }
   val convertedBangla = remember(phoneticSampleInput) { Phonetic.convert(phoneticSampleInput) }
-  val copiedMsg = stringResource(R.string.copied_snackbar)
+  val copiedMsg = appStr(R.string.copied_snackbar)
 
   Scaffold(
     modifier = modifier.fillMaxSize(),
@@ -237,6 +243,13 @@ fun BanglaKeysScreen(modifier: Modifier = Modifier) {
           assistantReady = assistantReady,
         )
 
+        AppLanguageCard(
+          current = appLanguage,
+          onSelect = { chosen ->
+            AppLocale.setAndRecreate(context as? android.app.Activity, context, chosen)
+          },
+        )
+
         ElevatedCard(
           modifier = Modifier.fillMaxWidth(),
           colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -253,15 +266,15 @@ fun BanglaKeysScreen(modifier: Modifier = Modifier) {
             ) {
               SectionTitle(
                 icon = Icons.Outlined.TouchApp,
-                title = stringResource(R.string.section_test),
+                title = appStr(R.string.section_test),
               )
               TextButton(
                 onClick = { showEmbeddedKeyboard = !showEmbeddedKeyboard },
                 modifier = Modifier.testTag("toggle_preview_keyboard"),
               ) {
                 Text(
-                  if (showEmbeddedKeyboard) stringResource(R.string.hide_preview_keyboard)
-                  else stringResource(R.string.show_preview_keyboard)
+                  if (showEmbeddedKeyboard) appStr(R.string.hide_preview_keyboard)
+                  else appStr(R.string.show_preview_keyboard)
                 )
               }
             }
@@ -272,8 +285,8 @@ fun BanglaKeysScreen(modifier: Modifier = Modifier) {
                 committedText = newValue
                 composingRoman = ""
               },
-              label = { Text(stringResource(R.string.test_field_label)) },
-              placeholder = { Text(stringResource(R.string.test_field_placeholder)) },
+              label = { Text(appStr(R.string.test_field_label)) },
+              placeholder = { Text(appStr(R.string.test_field_placeholder)) },
               minLines = 2,
               modifier = Modifier.fillMaxWidth().testTag("ime_test_input"),
               shape = RoundedCornerShape(14.dp),
@@ -287,9 +300,17 @@ fun BanglaKeysScreen(modifier: Modifier = Modifier) {
               ) {
                 Text(
                   text = if (imeStatus == ImeStatus.DISABLED) {
-                    "নোট: সব অ্যাপে লিখতে নিচের 'System Keyboard Setup' থেকে ১. Enable এবং ২. Select করুন।"
+                    if (isBn) {
+                      "নোট: সব অ্যাপে লিখতে নিচের 'সিস্টেম কিবোর্ড সেটআপ' থেকে ১. চালু এবং ২. বেছে নিন।"
+                    } else {
+                      "Note: Complete steps 1 (Enable) and 2 (Select) in System Keyboard Setup below to type in all apps."
+                    }
                   } else {
-                    "কিবোর্ড Enable করা আছে — সব অ্যাপে চালু করতে নিচের '২. Keyboard বেছে নিন' চাপুন।"
+                    if (isBn) {
+                      "কিবোর্ড চালু আছে — সব অ্যাপে ব্যবহার করতে নিচের '২. কিবোর্ড বেছে নিন' চাপুন।"
+                    } else {
+                      "Keyboard is enabled — tap '2. Select Keyboard' below to activate it across all apps."
+                    }
                   },
                   style = MaterialTheme.typography.bodySmall,
                   color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -489,9 +510,11 @@ fun BanglaKeysScreen(modifier: Modifier = Modifier) {
                     val removed = suggestionsRepo.forget(word, previewBanglaMode)
                     if (removed) {
                       suggestVersion++
-                      Toast.makeText(context, "“$word” suggestion তালিকা থেকে সরানো হয়েছে", Toast.LENGTH_SHORT).show()
+                      val msg = if (isBn) "“$word” সাজেশন তালিকা থেকে সরানো হয়েছে" else "Removed “$word” from suggestions"
+                      Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                     } else {
-                      Toast.makeText(context, "ডিফল্ট শব্দ মুছে ফেলা যায় না", Toast.LENGTH_SHORT).show()
+                      val msg = if (isBn) "ডিফল্ট শব্দ মুছে ফেলা যায় না" else "Default dictionary words cannot be removed"
+                      Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                     }
                   },
                   onSnippet = { snippet ->
@@ -569,7 +592,11 @@ fun BanglaKeysScreen(modifier: Modifier = Modifier) {
                       AssistantListenerService.setPaused(false)
                       AssistantListenerService.triggerPtt(context)
                       com.banglakeys.app.robot.EmoBrainHub.onListeningStarted(isPtt = true)
-                      Toast.makeText(context, "🤖 EMO শুনছে — বলুন", Toast.LENGTH_SHORT).show()
+                      Toast.makeText(
+                        context,
+                        if (isBn) "🤖 ইমো শুনছে — বলুন" else "🤖 EMO is listening — speak now",
+                        Toast.LENGTH_SHORT
+                      ).show()
                     }
                   },
                 )
@@ -579,14 +606,14 @@ fun BanglaKeysScreen(modifier: Modifier = Modifier) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
             Text(
-              text = stringResource(R.string.phonetic_preview_title),
+              text = appStr(R.string.phonetic_preview_title),
               style = MaterialTheme.typography.titleSmall,
               fontWeight = FontWeight.SemiBold,
             )
             OutlinedTextField(
               value = phoneticSampleInput,
               onValueChange = { phoneticSampleInput = it },
-              placeholder = { Text(stringResource(R.string.phonetic_preview_hint)) },
+              placeholder = { Text(appStr(R.string.phonetic_preview_hint)) },
               singleLine = true,
               modifier = Modifier.fillMaxWidth().testTag("phonetic_preview_input"),
               shape = RoundedCornerShape(14.dp),
@@ -618,7 +645,7 @@ fun BanglaKeysScreen(modifier: Modifier = Modifier) {
                 ) {
                   Icon(
                     imageVector = Icons.Filled.ContentCopy,
-                    contentDescription = stringResource(R.string.cd_copy_icon),
+                    contentDescription = appStr(R.string.cd_copy_icon),
                     tint = MaterialTheme.colorScheme.primary,
                   )
                 }
@@ -661,10 +688,10 @@ fun BanglaKeysScreen(modifier: Modifier = Modifier) {
           ) {
             SectionTitle(
               icon = Icons.Filled.SmartToy,
-              title = stringResource(R.string.tools_section_title),
+              title = appStr(R.string.tools_section_title),
             )
             Text(
-              text = stringResource(R.string.notepad_card_desc),
+              text = appStr(R.string.notepad_card_desc),
               style = MaterialTheme.typography.bodyMedium,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -679,13 +706,15 @@ fun BanglaKeysScreen(modifier: Modifier = Modifier) {
                 modifier = Modifier.size(20.dp),
               )
               Spacer(modifier = Modifier.width(8.dp))
-              Text(stringResource(R.string.btn_open_assistant))
+              Text(appStr(R.string.btn_open_assistant))
             }
             Text(
               text = if (assistantReady) {
-                "✓ Accessibility ও Microphone চালু আছে — EMO ভয়েস ও ব্রেন প্রস্তুত"
+                if (isBn) "✓ অ্যাক্সেসিবিলিটি ও মাইক্রোফোন চালু আছে — ইমো ভয়েস ও ব্রেন প্রস্তুত"
+                else "✓ Accessibility & Microphone active — EMO Voice & Brain ready"
               } else {
-                "⚠️ EMO সেটআপ বাকি: খুলে Accessibility Service ও Microphone চালু করুন"
+                if (isBn) "⚠️ ইমো সেটআপ বাকি: খুলে অ্যাক্সেসিবিলিটি সার্ভিস ও মাইক্রোফোন চালু করুন"
+                else "⚠️ EMO setup pending: open to enable Accessibility Service & Microphone"
               },
               style = MaterialTheme.typography.bodySmall,
               color = if (assistantReady) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
@@ -712,7 +741,7 @@ fun BanglaKeysScreen(modifier: Modifier = Modifier) {
                       modifier = Modifier.size(20.dp),
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(stringResource(R.string.emo_learning_title))
+                    Text(appStr(R.string.emo_learning_title))
                   }
                   Text(
                     text = "${learningSnapshot.overallPercent}%",
@@ -738,7 +767,7 @@ fun BanglaKeysScreen(modifier: Modifier = Modifier) {
                 modifier = Modifier.size(20.dp),
               )
               Spacer(modifier = Modifier.width(8.dp))
-              Text(stringResource(R.string.btn_open_notepad))
+              Text(appStr(R.string.btn_open_notepad))
             }
             OutlinedButton(
               onClick = { context.startActivity(Intent(context, SecretComposeActivity::class.java)) },
@@ -751,13 +780,15 @@ fun BanglaKeysScreen(modifier: Modifier = Modifier) {
                 modifier = Modifier.size(20.dp),
               )
               Spacer(modifier = Modifier.width(8.dp))
-              Text("🔐 Secret Message Settings")
+              Text(if (isBn) "🔐 গোপন বার্তা সেটিংস" else "🔐 Secret Message Settings")
             }
             Text(
               text = if (secretContactCount > 0) {
-                "✓ ${secretContactCount}টি Contact সেভ আছে — কিবোর্ডে 🔐 কাজ করবে"
+                if (isBn) "✓ ${secretContactCount}টি কনট্যাক্ট সেভ আছে — কিবোর্ডে 🔐 কাজ করবে"
+                else "✓ $secretContactCount Contact(s) saved — 🔐 Secret Mode ready on keyboard"
               } else {
-                "⚠️ কোনো Contact নেই — আগে এখানে Contact ও Passphrase তৈরি করুন, নইলে 🔐 কাজ করবে না"
+                if (isBn) "⚠️ কোনো কনট্যাক্ট নেই — আগে এখানে কনট্যাক্ট ও পাসফ্রেজ তৈরি করুন, নইলে 🔐 কাজ করবে না"
+                else "⚠️ No contacts yet — add a Contact & Passphrase first for 🔐 Secret Mode"
               },
               style = MaterialTheme.typography.bodySmall,
               color = if (secretContactCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
@@ -766,7 +797,7 @@ fun BanglaKeysScreen(modifier: Modifier = Modifier) {
           }
         }
 
-        ThemePickerCard(refreshKey = themeVersion, onChanged = { themeVersion++ })
+        ThemePickerCard(refreshKey = themeVersion + appLanguage.ordinal * 1000, onChanged = { themeVersion++ })
 
         ElevatedCard(
           modifier = Modifier.fillMaxWidth(),
@@ -779,12 +810,12 @@ fun BanglaKeysScreen(modifier: Modifier = Modifier) {
           ) {
             SectionTitle(
               icon = Icons.Filled.Tune,
-              title = stringResource(R.string.section_settings),
+              title = appStr(R.string.section_settings),
             )
 
             PreferenceToggleRow(
-              title = stringResource(R.string.pref_haptic_title),
-              subtitle = stringResource(R.string.pref_haptic_desc),
+              title = appStr(R.string.pref_haptic_title),
+              subtitle = appStr(R.string.pref_haptic_desc),
               checked = haptic,
               testTag = "toggle_haptic",
               onCheckedChange = {
@@ -793,8 +824,8 @@ fun BanglaKeysScreen(modifier: Modifier = Modifier) {
               },
             )
             PreferenceToggleRow(
-              title = stringResource(R.string.pref_sound_title),
-              subtitle = stringResource(R.string.pref_sound_desc),
+              title = appStr(R.string.pref_sound_title),
+              subtitle = appStr(R.string.pref_sound_desc),
               checked = sound,
               testTag = "toggle_sound",
               onCheckedChange = {
@@ -804,12 +835,18 @@ fun BanglaKeysScreen(modifier: Modifier = Modifier) {
             )
             val fxReason = if (fxGuardOff) EffectsConfig.autoDisabledReason(context) else ""
             PreferenceToggleRow(
-              title = "কী ইফেক্ট (Key effects)",
+              title = if (isBn) "কী ইফেক্টস" else "Key Effects",
               subtitle = if (fxGuardOff) {
-                if (fxReason.isNotBlank()) "টাইপিং ধীর মনে হওয়ায় নিজে বন্ধ হয়েছে ($fxReason) — চালু করলে আবার চেষ্টা হবে"
-                else "টাইপিং ধীর মনে হওয়ায় নিজে বন্ধ হয়েছে — চালু করলে আবার চেষ্টা হবে"
+                if (isBn) {
+                  if (fxReason.isNotBlank()) "টাইপিং ধীর মনে হওয়ায় নিজে বন্ধ হয়েছে ($fxReason) — চালু করলে আবার চেষ্টা হবে"
+                  else "টাইপিং ধীর মনে হওয়ায় নিজে বন্ধ হয়েছে — চালু করলে আবার চেষ্টা হবে"
+                } else {
+                  if (fxReason.isNotBlank()) "Auto-disabled due to typing lag ($fxReason) — toggle on to retry"
+                  else "Auto-disabled due to typing lag — toggle on to retry"
+                }
               } else {
-                "চাপলে হালকা ripple/glow ও পপ-আপ অ্যানিমেশন। ধীর হলে নিজে বন্ধ হয়ে যায়"
+                if (isBn) "চাপলে হালকা রিপল, গ্লো ও পপ-আপ অ্যানিমেশন দেখাবে। ধীর হলে নিজে বন্ধ হয়"
+                else "Subtle ripple, glow, and pop-up animations on tap. Auto-disables if typing slows"
               },
               checked = fxLevel > 0 && !fxGuardOff,
               testTag = "toggle_fx",
@@ -828,8 +865,8 @@ fun BanglaKeysScreen(modifier: Modifier = Modifier) {
             )
             if (fxLevel > 0 && !fxGuardOff) {
               PreferenceToggleRow(
-                title = "বেশি ইফেক্ট (Rich)",
-                subtitle = "বড় ও উজ্জ্বল effect — একটু বেশি ব্যাটারি/CPU লাগে",
+                title = if (isBn) "সমৃদ্ধ ইফেক্টস" else "Rich Effects",
+                subtitle = if (isBn) "বড় ও উজ্জ্বল ইফেক্ট — সামান্য বেশি ব্যাটারি ও সিপিইউ নেয়" else "Larger glowing effects — uses slightly more battery and CPU",
                 checked = fxLevel >= 3,
                 testTag = "toggle_fx_rich",
                 onCheckedChange = {
@@ -840,8 +877,8 @@ fun BanglaKeysScreen(modifier: Modifier = Modifier) {
               )
             }
             PreferenceToggleRow(
-              title = stringResource(R.string.pref_numrow_title),
-              subtitle = stringResource(R.string.pref_numrow_desc),
+              title = appStr(R.string.pref_numrow_title),
+              subtitle = appStr(R.string.pref_numrow_desc),
               checked = numRow,
               testTag = "toggle_numrow",
               onCheckedChange = {
@@ -850,8 +887,8 @@ fun BanglaKeysScreen(modifier: Modifier = Modifier) {
               },
             )
             PreferenceToggleRow(
-              title = stringResource(R.string.pref_bndigits_title),
-              subtitle = stringResource(R.string.pref_bndigits_desc),
+              title = appStr(R.string.pref_bndigits_title),
+              subtitle = appStr(R.string.pref_bndigits_desc),
               checked = bnDigits,
               testTag = "toggle_bndigits",
               onCheckedChange = {
@@ -867,7 +904,7 @@ fun BanglaKeysScreen(modifier: Modifier = Modifier) {
               verticalAlignment = Alignment.CenterVertically,
             ) {
               Text(
-                text = stringResource(R.string.pref_height_title),
+                text = appStr(R.string.pref_height_title),
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.Medium,
               )
@@ -907,10 +944,10 @@ fun BanglaKeysScreen(modifier: Modifier = Modifier) {
           ) {
             SectionTitle(
               icon = Icons.Outlined.Info,
-              title = stringResource(R.string.section_tips),
+              title = appStr(R.string.section_tips),
             )
             Text(
-              text = stringResource(R.string.tips_summary),
+              text = appStr(R.string.tips_summary),
               style = MaterialTheme.typography.bodyMedium,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -919,8 +956,8 @@ fun BanglaKeysScreen(modifier: Modifier = Modifier) {
               verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
               listOf(
-                "O → ও / ো",
-                "o → অ / ভাঙা",
+                if (isBn) "O → ও / ো" else "O → ও / ো (vowel)",
+                if (isBn) "o → অ / ভাঙা" else "o → অ / split",
                 "ng → ং",
                 "Ng → ঙ",
                 "NG → ঞ",
@@ -1046,7 +1083,11 @@ private fun EmbeddedKeyboardPreview(
             ClipboardMemory.ignoreNext(plainText)
             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
             cm.setPrimaryClip(android.content.ClipData.newPlainText("decoded", plainText))
-            Toast.makeText(context, "📋 ডিকোড করা লেখা কপি হয়েছে", Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+              context,
+              if (AppLocale.isBangla(context)) "📋 ডিকোড করা লেখা কপি হয়েছে" else "📋 Decoded message copied",
+              Toast.LENGTH_SHORT
+            ).show()
           }
           override fun onOpenVaultClicked() {
             banner.tag = -1L
@@ -1127,10 +1168,18 @@ private fun EmbeddedKeyboardPreview(
               val active = SecretConfig.getActiveContact(context)?.takeIf { contacts.containsKey(it) }
                 ?: contacts.keys.first()
               kv.setSecretMode(true, active)
-              Toast.makeText(context, "🔐 Secret mode preview: $active", Toast.LENGTH_SHORT).show()
+              Toast.makeText(
+                context,
+                if (AppLocale.isBangla(context)) "🔐 গোপন মোড প্রিভিউ: $active" else "🔐 Secret mode preview: $active",
+                Toast.LENGTH_SHORT
+              ).show()
             } else {
               kv.setSecretMode(false)
-              Toast.makeText(context, "🔐 Secret mode preview বন্ধ", Toast.LENGTH_SHORT).show()
+              Toast.makeText(
+                context,
+                if (AppLocale.isBangla(context)) "🔐 গোপন মোড প্রিভিউ বন্ধ" else "🔐 Secret mode preview off",
+                Toast.LENGTH_SHORT
+              ).show()
             }
           }
           override fun onSecretContactCycle() {
@@ -1271,6 +1320,50 @@ private fun EmbeddedKeyboardPreview(
 }
 
 @Composable
+private fun AppLanguageCard(
+  current: AppLanguage,
+  onSelect: (AppLanguage) -> Unit,
+) {
+  ElevatedCard(
+    modifier = Modifier.fillMaxWidth().testTag("app_language_card"),
+    colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    shape = RoundedCornerShape(20.dp),
+  ) {
+    Column(
+      modifier = Modifier.padding(18.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      SectionTitle(
+        icon = Icons.Filled.Language,
+        title = appStr(R.string.app_language_title),
+      )
+      Text(
+        text = appStr(R.string.app_language_desc),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        FilterChip(
+          selected = current == AppLanguage.EN,
+          onClick = { onSelect(AppLanguage.EN) },
+          label = { Text("English", fontWeight = FontWeight.SemiBold) },
+          modifier = Modifier.minimumInteractiveComponentSize().testTag("lang_chip_en"),
+        )
+        FilterChip(
+          selected = current == AppLanguage.BN,
+          onClick = { onSelect(AppLanguage.BN) },
+          label = { Text("বাংলা", fontWeight = FontWeight.SemiBold) },
+          modifier = Modifier.minimumInteractiveComponentSize().testTag("lang_chip_bn"),
+        )
+      }
+    }
+  }
+}
+
+@Composable
 private fun HeroHeaderCard(
   imeStatus: ImeStatus,
   assistantRunning: Boolean,
@@ -1282,15 +1375,15 @@ private fun HeroHeaderCard(
     )
   val statusText =
     when (imeStatus) {
-      ImeStatus.ACTIVE -> stringResource(R.string.status_active)
-      ImeStatus.ENABLED_ONLY -> stringResource(R.string.status_enabled)
-      ImeStatus.DISABLED -> stringResource(R.string.status_disabled)
+      ImeStatus.ACTIVE -> appStr(R.string.status_active)
+      ImeStatus.ENABLED_ONLY -> appStr(R.string.status_enabled)
+      ImeStatus.DISABLED -> appStr(R.string.status_disabled)
     }
   val assistantText =
     when {
-      assistantRunning -> stringResource(R.string.assistant_badge_listening)
-      assistantReady -> stringResource(R.string.assistant_badge_ready)
-      else -> stringResource(R.string.assistant_badge_setup)
+      assistantRunning -> appStr(R.string.assistant_badge_listening)
+      assistantReady -> appStr(R.string.assistant_badge_ready)
+      else -> appStr(R.string.assistant_badge_setup)
     }
 
   Box(
@@ -1306,18 +1399,18 @@ private fun HeroHeaderCard(
     ) {
       Image(
         painter = painterResource(id = R.drawable.emo_keys_icon),
-        contentDescription = stringResource(R.string.cd_app_icon),
+        contentDescription = appStr(R.string.cd_app_icon),
         modifier = Modifier.size(64.dp).clip(RoundedCornerShape(16.dp)),
       )
       Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
-          text = stringResource(R.string.app_name),
+          text = appStr(R.string.app_name),
           style = MaterialTheme.typography.headlineSmall,
           fontWeight = FontWeight.Bold,
           color = Color.White,
         )
         Text(
-          text = stringResource(R.string.hero_subtitle),
+          text = appStr(R.string.hero_subtitle),
           style = MaterialTheme.typography.bodySmall,
           color = Color.White.copy(alpha = 0.88f),
         )
@@ -1338,7 +1431,7 @@ private fun HeroHeaderCard(
               Icon(
                 imageVector =
                   if (imeStatus == ImeStatus.ACTIVE) Icons.Filled.CheckCircle else Icons.Filled.Keyboard,
-                contentDescription = stringResource(R.string.cd_status_icon),
+                contentDescription = appStr(R.string.cd_status_icon),
                 tint = Color.White,
                 modifier = Modifier.size(14.dp),
               )
@@ -1394,10 +1487,10 @@ private fun SetupCard(
     ) {
       SectionTitle(
         icon = Icons.Filled.Settings,
-        title = stringResource(R.string.setup_title),
+        title = appStr(R.string.setup_title),
       )
       Text(
-        text = stringResource(R.string.setup_desc),
+        text = appStr(R.string.setup_desc),
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
@@ -1413,7 +1506,7 @@ private fun SetupCard(
           modifier = Modifier.size(18.dp),
         )
         Spacer(modifier = Modifier.width(8.dp))
-        Text(stringResource(R.string.btn_enable_keyboard))
+        Text(appStr(R.string.btn_enable_keyboard))
       }
       FilledTonalButton(
         onClick = onSelectClick,
@@ -1426,7 +1519,7 @@ private fun SetupCard(
           modifier = Modifier.size(18.dp),
         )
         Spacer(modifier = Modifier.width(8.dp))
-        Text(stringResource(R.string.btn_select_keyboard))
+        Text(appStr(R.string.btn_select_keyboard))
       }
     }
   }

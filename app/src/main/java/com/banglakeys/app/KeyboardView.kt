@@ -20,6 +20,7 @@ import android.util.SparseArray
 import android.view.MotionEvent
 import android.view.View
 import com.banglakeys.app.robot.EmoBrainHub
+import com.banglakeys.app.robot.EmoForm
 import com.banglakeys.app.robot.EmoFrameAnimator
 import com.banglakeys.app.robot.EmoVisualMode
 import com.banglakeys.app.robot.FaceId
@@ -167,9 +168,10 @@ class KeyboardView(context: Context) : View(context) {
 
     // ---- theme state ----
     private var theme: KeyboardTheme = Themes.lightDefault
+    private var emoForm: EmoForm = EmoForm.PURPLE_BODY
     private var emoSkin: RobotBodySkin = RobotBodySkin.LAVENDER_3D
     private var emoVisualMode: EmoVisualMode = EmoVisualMode.AUTO_UNIFIED
-    private var emoBgSkin: RobotBodySkin? = null
+    private var emoBgForm: EmoForm? = null
     private val emoAnimator = EmoFrameAnimator(brain = EmoBrainHub.brain)
     private val emoHubListener: () -> Unit = {
         if (theme.id == Themes.EMO_ID && isAttachedToWindow) {
@@ -310,6 +312,8 @@ class KeyboardView(context: Context) : View(context) {
 
     fun emoIsUsingHdEyes(): Boolean = emoAnimator.currentUsingHdEyes
 
+    fun emoCurrentForm(): EmoForm = emoForm
+
     fun isEmoThemeActive(): Boolean = theme.id == Themes.EMO_ID
 
     fun triggerEmoListeningVisual(active: Boolean) {
@@ -357,13 +361,14 @@ class KeyboardView(context: Context) : View(context) {
 
         bgShader = null
         bgShaderH = 0
-        emoBgSkin = null
+        emoBgForm = null
 
         if (t.id == Themes.EMO_ID) {
-            emoSkin = AssistantPrefs.emoBodySkin(context)
+            emoForm = AssistantPrefs.emoForm(context)
+            emoSkin = emoForm.bodySkin
             emoVisualMode = AssistantPrefs.emoVisualMode(context)
             val a = (ThemeStore.emoKeyAlpha(context) / 100f * 255f).toInt().coerceIn(55, 225)
-            if (emoSkin == RobotBodySkin.LAVENDER_3D) {
+            if (emoForm == EmoForm.PURPLE_BODY) {
                 accentC = 0xFFC4A1FF.toInt()
                 borderC = withAlpha(0xC4A1FF, 0x5A)
                 keyC = withAlpha(0x161224, (a * 0.86f).toInt().coerceIn(48, 220))
@@ -378,6 +383,7 @@ class KeyboardView(context: Context) : View(context) {
                 badgeTextC = 0xFFF1E8FF.toInt()
                 actionBgC = fnC
             } else {
+                // Blue Body & Classic Old Face share the sleek smoked-glass + cyber cyan accent look
                 keyC = withAlpha(0x101824, a)
                 fnC = withAlpha(0x0A1018, (a + 26).coerceAtMost(240))
                 pillC = keyC
@@ -651,16 +657,16 @@ class KeyboardView(context: Context) : View(context) {
         }
 
         if (theme.bgTop != 0 && theme.bgBottom != 0) {
-            val topCol = if (theme.id == Themes.EMO_ID && emoSkin == RobotBodySkin.LAVENDER_3D) {
+            val topCol = if (theme.id == Themes.EMO_ID && emoForm == EmoForm.PURPLE_BODY) {
                 0xFF171029.toInt()
             } else theme.bgTop
-            val botCol = if (theme.id == Themes.EMO_ID && emoSkin == RobotBodySkin.LAVENDER_3D) {
+            val botCol = if (theme.id == Themes.EMO_ID && emoForm == EmoForm.PURPLE_BODY) {
                 0xFF07050D.toInt()
             } else theme.bgBottom
-            if (bgShader == null || bgShaderH != h || (theme.id == Themes.EMO_ID && emoBgSkin != emoSkin)) {
+            if (bgShader == null || bgShaderH != h || (theme.id == Themes.EMO_ID && emoBgForm != emoForm)) {
                 bgShader = LinearGradient(0f, 0f, 0f, h.toFloat(), topCol, botCol, Shader.TileMode.CLAMP)
                 bgShaderH = h
-                emoBgSkin = emoSkin
+                emoBgForm = emoForm
             }
             bgPaint.shader = bgShader
             c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), bgPaint)
@@ -685,6 +691,7 @@ class KeyboardView(context: Context) : View(context) {
                 forcedHdEye = EmoBrainHub.activeForcedHdEye(nowMs),
                 externalTapHopAtMs = EmoBrainHub.lastKeyboardHopAtMs,
                 externalPetWiggleAtMs = EmoBrainHub.lastKeyboardPetAtMs,
+                emoForm = emoForm,
             )
         }
     }
@@ -713,6 +720,7 @@ class KeyboardView(context: Context) : View(context) {
         c.drawRect(0f, stripH - 1f * d, width.toFloat(), stripH, paint)
         paint.alpha = 255
 
+        val isBn = AppLocale.isBangla(context)
         // ১) Composing Badge (বা inline Note Edit preview pill)
         if (!composingRect.isEmpty && (composing.isNotEmpty() || noteEditMode)) {
             val pressed = isStripPressed(StripHit.Composing)
@@ -726,7 +734,7 @@ class KeyboardView(context: Context) : View(context) {
 
             drawFittedPillText(
                 c = c,
-                text = composing.ifEmpty { "✏️ নোট লিখুন" },
+                text = composing.ifEmpty { if (isBn) "✏️ নোট লিখুন" else "✏️ Write note" },
                 rect = composingRect,
                 color = if (pressed) textC else badgeTextC,
                 bold = true,
@@ -747,7 +755,7 @@ class KeyboardView(context: Context) : View(context) {
 
                 drawFittedPillText(
                     c = c,
-                    text = "✕ Cancel",
+                    text = if (isBn) "✕ বাতিল" else "✕ Cancel",
                     rect = noteCancelRect,
                     color = textC,
                     bold = true,
@@ -762,7 +770,7 @@ class KeyboardView(context: Context) : View(context) {
 
                 drawFittedPillText(
                     c = c,
-                    text = "✓ Save",
+                    text = if (isBn) "✓ সেভ" else "✓ Save",
                     rect = noteSaveRect,
                     color = theme.onAccent,
                     bold = true,
@@ -783,10 +791,15 @@ class KeyboardView(context: Context) : View(context) {
                 strokePaint.strokeWidth = 1.1f * d
                 c.drawRoundRect(secretContactRect, pillRadius, pillRadius, strokePaint)
 
-                val targetLabel = secretContact?.takeIf { it.isNotBlank() } ?: "Contact"
+                val targetLabel = secretContact?.takeIf { it.isNotBlank() }
+                    ?: if (isBn) "যোগাযোগ" else "Contact"
                 drawFittedPillText(
                     c = c,
-                    text = "🔐 To: $targetLabel ▾  (লিখে Enter চাপুন)",
+                    text = if (isBn) {
+                        "🔐 প্রাপক: $targetLabel ▾ (লিখে Enter চাপুন)"
+                    } else {
+                        "🔐 To: $targetLabel ▾ (Type & press Enter)"
+                    },
                     rect = secretContactRect,
                     color = if (pressed) textC else badgeTextC,
                     bold = true,
@@ -805,7 +818,9 @@ class KeyboardView(context: Context) : View(context) {
 
                 drawFittedPillText(
                     c = c,
-                    text = if (composing.isEmpty()) "✕ Exit" else "✕",
+                    text = if (composing.isEmpty()) {
+                        if (isBn) "✕ বন্ধ" else "✕ Exit"
+                    } else "✕",
                     rect = secretCancelRect,
                     color = textC,
                     bold = true,
@@ -1540,7 +1555,8 @@ class KeyboardView(context: Context) : View(context) {
                 val padAreaH = (height - stripH).coerceAtLeast(1f)
                 val nx = ((x - width / 2f) / (width / 2f)).coerceIn(-1f, 1f)
                 val ny = (((y - stripH) - padAreaH / 2f) / (padAreaH / 2f)).coerceIn(-1f, 1f)
-                emoAnimator.onKeyTap(nx, ny, b.key.type == KeyType.DELETE)
+                val keyText = if (!emoAnimator.privacyMode && b.key.type == KeyType.CHAR) displayLabel(b.key) else null
+                emoAnimator.onKeyTap(nx, ny, b.key.type == KeyType.DELETE, keyText)
             }
             listener?.onFeedback()
             fx.onPress(b.rect.left, b.rect.top, b.rect.right, b.rect.bottom, x, y, SystemClock.uptimeMillis())

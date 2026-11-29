@@ -1,5 +1,7 @@
 package com.banglakeys.app.robot
 
+import com.banglakeys.app.AppLocale
+
 /**
  * রেফারেন্স শীটের ৮টি HD কার্টুন EMO চোখের স্টাইল (Classic EMO Cyan Glow)।
  */
@@ -16,6 +18,8 @@ enum class HdEyeStyle(
     FOCUSED("গভীর", "Focused", "🤩"),
     PEEK("খুশি", "Peek", "😊"),
     FIERCE("রাগী", "Fierce", "😠");
+
+    fun label(isBn: Boolean = AppLocale.isCurrentBangla): String = if (isBn) titleBn else titleEn
 
     companion object {
         fun fromFace(face: FaceId): HdEyeStyle = when (face) {

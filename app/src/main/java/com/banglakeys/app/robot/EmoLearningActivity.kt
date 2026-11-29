@@ -1,6 +1,7 @@
 package com.banglakeys.app.robot
 
 import android.app.Application
+import android.content.Context
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -88,6 +89,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.banglakeys.app.AppLanguage
+import com.banglakeys.app.AppLocale
+import com.banglakeys.app.appStr
 import com.example.R
 import com.example.ui.theme.BanglaKeysTheme
 import kotlinx.coroutines.flow.StateFlow
@@ -104,11 +108,16 @@ class EmoLearningViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun setLearningEnabled(enabled: Boolean) {
-        EmoLearningStore.setEnabled(getApplication(), enabled)
-        val snap = EmoLearningStore.snapshot(getApplication())
+        val ctx = getApplication<Application>()
+        EmoLearningStore.setEnabled(ctx, enabled)
+        val snap = EmoLearningStore.snapshot(ctx)
         EmoBrainHub.express(
             face = if (enabled) snap.stage.face else FaceId.CALM,
-            speech = if (enabled) "Learning Mode চালু হলো!" else "Learning Mode বিরতিতে",
+            speech = if (enabled) {
+                AppLocale.pick(ctx, "Learning Mode enabled!", "Learning Mode চালু হলো!")
+            } else {
+                AppLocale.pick(ctx, "Learning Mode paused", "Learning Mode বিরতিতে")
+            },
             forceSpeech = true,
         )
     }
@@ -118,10 +127,11 @@ class EmoLearningViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun resetAll() {
-        EmoLearningStore.reset(getApplication(), clearVocabularyAndRecents = true)
+        val ctx = getApplication<Application>()
+        EmoLearningStore.reset(ctx, clearVocabularyAndRecents = true)
         EmoBrainHub.express(
             face = FaceId.CURIOUS,
-            speech = "নতুন করে শুরু করছি!",
+            speech = AppLocale.pick(ctx, "Starting fresh!", "নতুন করে শুরু করছি!"),
             forceSpeech = true,
         )
     }
@@ -143,7 +153,12 @@ private object LearningPal {
 }
 
 class EmoLearningActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLocale.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        AppLocale.refresh(this)
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
@@ -173,6 +188,8 @@ fun EmoLearningScreen(
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
+    val appLanguage by AppLocale.state.collectAsStateWithLifecycle()
+    val isBn = appLanguage == AppLanguage.BN
     val snap by viewModel.state.collectAsStateWithLifecycle()
     var sandboxText by remember { mutableStateOf("") }
     var showResetDialog by remember { mutableStateOf(false) }
@@ -198,21 +215,21 @@ fun EmoLearningScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.cd_back_icon),
+                            contentDescription = appStr(R.string.cd_back_icon),
                         )
                     }
                 },
                 title = {
                     Column {
                         Text(
-                            text = stringResource(R.string.emo_learning_title),
+                            text = appStr(R.string.emo_learning_title),
                             fontWeight = FontWeight.Bold,
                             fontSize = 18.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = stringResource(R.string.emo_learning_subtitle),
+                            text = appStr(R.string.emo_learning_subtitle),
                             fontSize = 11.5.sp,
                             color = LearningPal.TextSub,
                             maxLines = 1,
@@ -231,7 +248,11 @@ fun EmoLearningScreen(
                         modifier = Modifier.padding(end = 12.dp),
                     ) {
                         Text(
-                            text = if (snap.enabled) "Active" else "Paused",
+                            text = if (snap.enabled) {
+                                if (isBn) "সক্রিয়" else "Active"
+                            } else {
+                                if (isBn) "বিরতি" else "Paused"
+                            },
                             color = if (snap.enabled) LearningPal.Mint else LearningPal.TextSub,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
@@ -311,7 +332,7 @@ fun EmoLearningScreen(
                                     shape = RoundedCornerShape(99.dp),
                                 ) {
                                     Text(
-                                        text = "${snap.stage.titleBn} · ${snap.stage.titleEn}",
+                                        text = snap.stage.title(isBn),
                                         color = LearningPal.Cyan,
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.Bold,
@@ -319,14 +340,18 @@ fun EmoLearningScreen(
                                     )
                                 }
                                 Text(
-                                    text = "${snap.overallPercent}% বোঝার ক্ষমতা",
+                                    text = if (isBn) {
+                                        "${snap.overallPercent}% বোঝার ক্ষমতা"
+                                    } else {
+                                        "${snap.overallPercent}% Understanding"
+                                    },
                                     color = LearningPal.TextPrimary,
                                     fontSize = 22.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     modifier = Modifier.testTag("learning_overall_percent_text"),
                                 )
                                 Text(
-                                    text = snap.stage.subtitleBn,
+                                    text = snap.stage.subtitle(isBn),
                                     color = LearningPal.TextSub,
                                     fontSize = 12.sp,
                                     lineHeight = 16.sp,
@@ -362,13 +387,17 @@ fun EmoLearningScreen(
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "অটো-লার্নিং মোড (Auto Learning)",
+                                    text = if (isBn) "অটো-লার্নিং মোড" else "Auto-Learning Mode",
                                     color = LearningPal.TextPrimary,
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.SemiBold,
                                 )
                                 Text(
-                                    text = "আপনার শব্দ, পরের শব্দের ধারা ও ইমোজি অভ্যাস মনে রাখবে",
+                                    text = if (isBn) {
+                                        "আপনার শব্দ, পরের শব্দের ধারা ও ইমোজি অভ্যাস মনে রাখবে"
+                                    } else {
+                                        "Remembers your words, next-word patterns, and emoji habits"
+                                    },
                                     color = LearningPal.TextSub,
                                     fontSize = 11.5.sp,
                                 )
@@ -393,7 +422,7 @@ fun EmoLearningScreen(
                     icon = Icons.Filled.Keyboard,
                     accent = LearningPal.Cyan,
                     accentSoft = LearningPal.CyanSoft,
-                    title = "টাইপিং প্যাটার্ন (Typing Patterns)",
+                    title = if (isBn) "টাইপিং প্যাটার্ন" else "Typing Patterns",
                     subtitle = snap.languageStyleLabel,
                     percent = snap.typingPatternPercent,
                     progress = snap.typingPatternProgress,
@@ -405,16 +434,24 @@ fun EmoLearningScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         StatMiniChip(
-                            label = "শেখা শব্দ",
+                            label = if (isBn) "শেখা শব্দ" else "Learned Words",
                             value = "${snap.totalLearnedWords}",
-                            sub = "বাংলা ${snap.learnedBnWords} · En ${snap.learnedEnWords}",
+                            sub = if (isBn) {
+                                "বাংলা ${snap.learnedBnWords} · ইংরেজি ${snap.learnedEnWords}"
+                            } else {
+                                "BN ${snap.learnedBnWords} · EN ${snap.learnedEnWords}"
+                            },
                             accent = LearningPal.Cyan,
                             modifier = Modifier.weight(1f),
                         )
                         StatMiniChip(
-                            label = "পরের শব্দ (Bigram)",
+                            label = if (isBn) "পরের শব্দ (বাইগ্রাম)" else "Next Words (Bigram)",
                             value = "${snap.bigramCount}",
-                            sub = "Suggestion গ্রহণ ${snap.suggestionAccepts}",
+                            sub = if (isBn) {
+                                "সাজেশন গ্রহণ ${snap.suggestionAccepts}"
+                            } else {
+                                "Suggestions used ${snap.suggestionAccepts}"
+                            },
                             accent = LearningPal.Mint,
                             modifier = Modifier.weight(1f),
                         )
@@ -422,7 +459,11 @@ fun EmoLearningScreen(
 
                     if (snap.totalLearnedWords == 0 && snap.totalWordCommits == 0) {
                         EmptyHintBox(
-                            text = "কিবোর্ডে বাংলা বা ইংরেজি টাইপ করলে এখানে আপনার শব্দভাণ্ডার ও পরের শব্দের প্রগ্রেস দেখা যাবে।",
+                            text = if (isBn) {
+                                "কিবোর্ডে বাংলা বা ইংরেজি টাইপ করলে এখানে আপনার শব্দভাণ্ডার ও পরের শব্দের প্রগ্রেস দেখা যাবে।"
+                            } else {
+                                "Type in English or Bangla on the keyboard to track your learned vocabulary and next-word progress."
+                            },
                         )
                     }
                 }
@@ -432,8 +473,12 @@ fun EmoLearningScreen(
                     icon = Icons.Filled.EmojiEmotions,
                     accent = LearningPal.Coral,
                     accentSoft = LearningPal.CoralSoft,
-                    title = "ইমোজি পছন্দ (Emoji Preferences)",
-                    subtitle = "মুড স্টাইল: ${snap.emojiVibeLabel}",
+                    title = if (isBn) "ইমোজি পছন্দ" else "Emoji Preferences",
+                    subtitle = if (isBn) {
+                        "মুড স্টাইল: ${snap.emojiVibeLabel}"
+                    } else {
+                        "Mood style: ${snap.emojiVibeLabel}"
+                    },
                     percent = snap.emojiPreferencePercent,
                     progress = snap.emojiPreferenceProgress,
                     gradientColors = listOf(LearningPal.Coral, Color(0xFFFFA36C)),
@@ -444,16 +489,24 @@ fun EmoLearningScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         StatMiniChip(
-                            label = "মোট ইমোজি ব্যবহার",
+                            label = if (isBn) "মোট ইমোজি ব্যবহার" else "Total Emoji Uses",
                             value = "${snap.totalEmojiUses}",
-                            sub = "ভিন্ন ইমোজি ${snap.uniqueEmojisCount}টি",
+                            sub = if (isBn) {
+                                "ভিন্ন ইমোজি ${snap.uniqueEmojisCount}টি"
+                            } else {
+                                "${snap.uniqueEmojisCount} unique"
+                            },
                             accent = LearningPal.Coral,
                             modifier = Modifier.weight(1f),
                         )
                         StatMiniChip(
-                            label = "মুড ও স্কিন-টোন",
+                            label = if (isBn) "মুড ও স্কিন-টোন" else "Moods & Tones",
                             value = "${snap.moodKeywordMatches}",
-                            sub = "টোন পছন্দ ${snap.skinTonesRemembered}টি",
+                            sub = if (isBn) {
+                                "টোন পছন্দ ${snap.skinTonesRemembered}টি"
+                            } else {
+                                "${snap.skinTonesRemembered} skin tones"
+                            },
                             accent = Color(0xFFFFC857),
                             modifier = Modifier.weight(1f),
                         )
@@ -461,7 +514,7 @@ fun EmoLearningScreen(
 
                     if (snap.topEmojis.isNotEmpty()) {
                         Text(
-                            text = "আপনার সবচেয়ে প্রিয় ইমোজিগুলো",
+                            text = if (isBn) "আপনার সবচেয়ে প্রিয় ইমোজিগুলো" else "Your Top Emojis",
                             color = LearningPal.TextSub,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -495,7 +548,11 @@ fun EmoLearningScreen(
                         }
                     } else {
                         EmptyHintBox(
-                            text = "চ্যাট বা প্র্যাকটিস কিবোর্ডে ইমোজি ব্যবহার করলে EMO আপনার প্রিয় ইমোজিগুলো এখানে গুছিয়ে রাখবে।",
+                            text = if (isBn) {
+                                "চ্যাট বা প্র্যাকটিস কিবোর্ডে ইমোজি ব্যবহার করলে EMO আপনার প্রিয় ইমোজিগুলো এখানে গুছিয়ে রাখবে।"
+                            } else {
+                                "Use emojis while chatting or practicing so EMO can organize your favorites here."
+                            },
                         )
                     }
                 }
@@ -522,14 +579,18 @@ fun EmoLearningScreen(
                                 modifier = Modifier.size(20.dp),
                             )
                             Text(
-                                text = "লাইভ শেখানো (Teach EMO Now)",
+                                text = if (isBn) "লাইভ শেখানো" else "Teach EMO Live",
                                 color = LearningPal.TextPrimary,
                                 fontSize = 15.5.sp,
                                 fontWeight = FontWeight.Bold,
                             )
                         }
                         Text(
-                            text = "আপনার প্রিয় বাংলা/English শব্দ বা ইমোজি এখানে লিখে পাঠালে EMO তা সাথে সাথে শিখে প্রগ্রেস আপডেট করবে।",
+                            text = if (isBn) {
+                                "আপনার প্রিয় শব্দ বা ইমোজি এখানে লিখে পাঠালে EMO তা সাথে সাথে শিখে প্রগ্রেস আপডেট করবে।"
+                            } else {
+                                "Send your favorite words or emojis here so EMO learns them right away and updates progress."
+                            },
                             color = LearningPal.TextSub,
                             fontSize = 12.sp,
                             lineHeight = 16.sp,
@@ -539,7 +600,11 @@ fun EmoLearningScreen(
                             onValueChange = { sandboxText = it },
                             placeholder = {
                                 Text(
-                                    text = "যেমন: আমি বাংলায় লিখি 😍",
+                                    text = if (isBn) {
+                                        "যেমন: আমি বাংলায় লিখি 😍"
+                                    } else {
+                                        "Example: Happy typing today 😍"
+                                    },
                                     color = LearningPal.TextSub.copy(alpha = 0.7f),
                                 )
                             },
@@ -561,11 +626,19 @@ fun EmoLearningScreen(
                             onClick = {
                                 val trimmed = sandboxText.trim()
                                 if (trimmed.isEmpty()) {
-                                    Toast.makeText(context, "আগে কোনো শব্দ বা ইমোজি লিখুন", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(
+                                        context,
+                                        if (isBn) "আগে কোনো শব্দ বা ইমোজি লিখুন" else "Enter a word or emoji first",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
                                 } else {
                                     viewModel.teachFromSandbox(trimmed)
                                     sandboxText = ""
-                                    Toast.makeText(context, "EMO আপনার প্যাটার্নটি শিখে নিয়েছে!", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(
+                                        context,
+                                        if (isBn) "EMO আপনার প্যাটার্নটি শিখে নিয়েছে!" else "EMO learned your pattern!",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(
@@ -585,7 +658,7 @@ fun EmoLearningScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "EMO-কে শেখান",
+                                text = if (isBn) "EMO-কে শেখান" else "Teach EMO",
                                 fontWeight = FontWeight.Bold,
                             )
                         }
@@ -610,7 +683,7 @@ fun EmoLearningScreen(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "লার্নিং ডেটা রিসেট করুন",
+                        text = if (isBn) "লার্নিং ডেটা রিসেট করুন" else "Reset Learning Data",
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
@@ -650,13 +723,17 @@ fun EmoLearningScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text(
-                        text = "লার্নিং মেমোরি মুছবেন?",
+                        text = if (isBn) "লার্নিং মেমোরি মুছবেন?" else "Reset Learning Memory?",
                         color = LearningPal.TextPrimary,
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        text = "EMO-র শেখা শব্দ, পরের শব্দের প্যাটার্ন এবং প্রিয় ইমোজির হিসাব শূন্য থেকে শুরু হবে।",
+                        text = if (isBn) {
+                            "EMO-র শেখা শব্দ, পরের শব্দের প্যাটার্ন এবং প্রিয় ইমোজির হিসাব শূন্য থেকে শুরু হবে।"
+                        } else {
+                            "All learned words, next-word patterns, and favorite emoji counts will reset to zero."
+                        },
                         color = LearningPal.TextSub,
                         style = MaterialTheme.typography.bodyMedium,
                     )
@@ -668,20 +745,28 @@ fun EmoLearningScreen(
                             onClick = { showResetDialog = false },
                             modifier = Modifier.minimumInteractiveComponentSize(),
                         ) {
-                            Text("বাতিল", color = LearningPal.TextSub)
+                            Text(if (isBn) "বাতিল" else "Cancel", color = LearningPal.TextSub)
                         }
                         Spacer(modifier = Modifier.width(8.dp))
                         TextButton(
                             onClick = {
                                 viewModel.resetAll()
                                 showResetDialog = false
-                                Toast.makeText(context, "EMO লার্নিং ডেটা রিসেট হয়েছে", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(
+                                    context,
+                                    if (isBn) "EMO লার্নিং ডেটা রিসেট হয়েছে" else "EMO learning data reset",
+                                    Toast.LENGTH_SHORT
+                                ).show()
                             },
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .testTag("btn_confirm_reset_learning"),
                         ) {
-                            Text("মুছে ফেলুন", color = Color(0xFFFF5A6E), fontWeight = FontWeight.Bold)
+                            Text(
+                                if (isBn) "মুছে ফেলুন" else "Reset",
+                                color = Color(0xFFFF5A6E),
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     }
                 }

@@ -33,6 +33,25 @@ object EmoParticles {
         color = 0xFF36D1FF.toInt()
         style = Paint.Style.STROKE
     }
+    private val sparklePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFF9DF2FF.toInt()
+        style = Paint.Style.FILL
+    }
+    private val zzzPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFFA5D8FF.toInt()
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val musicPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFFC4A1FF.toInt()
+        style = Paint.Style.FILL
+    }
+    private val angerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFFFF5A76.toInt()
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
 
     fun draw(
         canvas: Canvas,
@@ -53,6 +72,10 @@ object EmoParticles {
         val activeEffect = when {
             isCrying -> BodyEffect.NONE
             mood == FaceId.DIZZY || mood == FaceId.SWIRL -> BodyEffect.STARS
+            mood == FaceId.REST -> BodyEffect.ZZZ
+            mood == FaceId.FURIOUS || mood == FaceId.ANGRY -> BodyEffect.ANGER_SPARK
+            mood == FaceId.GIGGLE || mood == FaceId.BEAMING || mood == FaceId.HYPED ->
+                if (effect != BodyEffect.NONE && effectAgeMs in 0L..2600L) effect else BodyEffect.SPARKLES
             effect != BodyEffect.NONE && effectAgeMs in 0L..2600L -> effect
             else -> BodyEffect.NONE
         }
@@ -61,6 +84,10 @@ object EmoParticles {
             BodyEffect.HEARTS -> drawRisingHearts(canvas, cx, cy, plateW, plateH, effectAgeMs)
             BodyEffect.WHISPER -> drawWhisperRings(canvas, cx, cy, plateW, plateH, nowMs)
             BodyEffect.TEARS -> if (!isCrying) drawTears(canvas, cx, cy, plateH, eyeGap, nowMs)
+            BodyEffect.SPARKLES -> drawTwinkleSparkles(canvas, cx, cy, plateW, plateH, nowMs)
+            BodyEffect.ZZZ -> drawSleepyZzz(canvas, cx, cy, plateW, plateH, nowMs)
+            BodyEffect.MUSIC -> drawMusicNotes(canvas, cx, cy, plateW, plateH, nowMs)
+            BodyEffect.ANGER_SPARK -> drawAngerSparks(canvas, cx, cy, plateW, plateH, nowMs)
             BodyEffect.NONE -> {}
         }
     }
@@ -114,19 +141,127 @@ object EmoParticles {
             val sx = cx + cos(a) * rx
             val sy = cy - plateH * 0.32f + sin(a) * ry * 0.45f
             starPaint.alpha = (165 + (sin(a) * 80).toInt()).coerceIn(60, 255)
-            val path = Path().apply {
-                moveTo(sx, sy - starR)
-                lineTo(sx + starR * 0.28f, sy - starR * 0.28f)
-                lineTo(sx + starR, sy)
-                lineTo(sx + starR * 0.28f, sy + starR * 0.28f)
-                lineTo(sx, sy + starR)
-                lineTo(sx - starR * 0.28f, sy + starR * 0.28f)
-                lineTo(sx - starR, sy)
-                lineTo(sx - starR * 0.28f, sy - starR * 0.28f)
-                close()
-            }
-            canvas.drawPath(path, starPaint)
+            drawFourPointStar(canvas, sx, sy, starR, starPaint)
         }
+    }
+
+    private fun drawTwinkleSparkles(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        plateW: Float,
+        plateH: Float,
+        nowMs: Long,
+    ) {
+        val spots = listOf(
+            Triple(-0.41f, -0.28f, 0.0f),
+            Triple(0.41f, -0.26f, 0.33f),
+            Triple(-0.34f, 0.26f, 0.66f),
+            Triple(0.36f, 0.24f, 0.18f),
+        )
+        val baseR = (plateH * 0.062f).coerceAtLeast(5f)
+        val phaseBase = (nowMs % 1800L) / 1800f
+        spots.forEach { (rx, ry, shift) ->
+            val p = (phaseBase + shift) % 1f
+            val pulse = sin(p * PI.toFloat()).coerceAtLeast(0f)
+            if (pulse > 0.08f) {
+                sparklePaint.alpha = (pulse * 225).toInt().coerceIn(0, 255)
+                drawFourPointStar(
+                    canvas,
+                    cx + plateW * rx,
+                    cy + plateH * ry - p * plateH * 0.06f,
+                    baseR * (0.55f + 0.65f * pulse),
+                    sparklePaint,
+                )
+            }
+        }
+    }
+
+    private fun drawSleepyZzz(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        plateW: Float,
+        plateH: Float,
+        nowMs: Long,
+    ) {
+        val cycleMs = 2600L
+        zzzPaint.strokeWidth = (plateH * 0.018f).coerceAtLeast(1.8f)
+        for (i in 0..2) {
+            val p = ((nowMs + i * 850L) % cycleMs).toFloat() / cycleMs
+            val zx = cx + plateW * (0.28f + i * 0.07f) + sin(p * PI.toFloat() * 2f) * plateW * 0.025f
+            val zy = cy - plateH * (0.14f + p * 0.36f)
+            val sz = (plateH * (0.055f + p * 0.045f)).coerceAtLeast(5f)
+            zzzPaint.alpha = ((1f - p) * 210).toInt().coerceIn(0, 255)
+            val path = Path().apply {
+                moveTo(zx - sz, zy - sz)
+                lineTo(zx + sz, zy - sz)
+                lineTo(zx - sz, zy + sz)
+                lineTo(zx + sz, zy + sz)
+            }
+            canvas.drawPath(path, zzzPaint)
+        }
+    }
+
+    private fun drawMusicNotes(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        plateW: Float,
+        plateH: Float,
+        nowMs: Long,
+    ) {
+        val cycleMs = 1900L
+        val r = (plateH * 0.048f).coerceAtLeast(4.5f)
+        val sides = listOf(-0.42f to 0L, 0.42f to 620L, -0.35f to 1180L)
+        sides.forEach { (rx, delay) ->
+            val p = ((nowMs + delay) % cycleMs).toFloat() / cycleMs
+            val nx = cx + plateW * rx + sin(p * PI.toFloat() * 3f) * r * 1.3f
+            val ny = cy + plateH * 0.10f - p * plateH * 0.56f
+            val alpha = (sin(p * PI.toFloat()) * 235).toInt().coerceIn(0, 255)
+            musicPaint.alpha = alpha
+            canvas.drawCircle(nx, ny, r, musicPaint)
+            musicPaint.strokeWidth = (r * 0.42f).coerceAtLeast(1.8f)
+            musicPaint.style = Paint.Style.STROKE
+            canvas.drawLine(nx + r * 0.72f, ny, nx + r * 0.72f, ny - r * 2.5f, musicPaint)
+            canvas.drawLine(nx + r * 0.72f, ny - r * 2.5f, nx + r * 1.9f, ny - r * 1.9f, musicPaint)
+            musicPaint.style = Paint.Style.FILL
+        }
+    }
+
+    private fun drawAngerSparks(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        plateW: Float,
+        plateH: Float,
+        nowMs: Long,
+    ) {
+        val pulse = 0.78f + 0.25f * sin((nowMs % 420L) / 420f * 2f * PI.toFloat())
+        val ax = cx + plateW * 0.36f
+        val ay = cy - plateH * 0.30f
+        val ar = (plateH * 0.075f * pulse).coerceAtLeast(6f)
+        angerPaint.strokeWidth = (plateH * 0.02f).coerceAtLeast(2f)
+        angerPaint.alpha = 225
+        canvas.drawArc(RectF(ax - ar * 1.35f, ay - ar * 1.35f, ax, ay), 15f, 75f, false, angerPaint)
+        canvas.drawArc(RectF(ax, ay - ar * 1.35f, ax + ar * 1.35f, ay), 90f, 75f, false, angerPaint)
+        canvas.drawArc(RectF(ax, ay, ax + ar * 1.35f, ay + ar * 1.35f), 195f, 75f, false, angerPaint)
+        canvas.drawArc(RectF(ax - ar * 1.35f, ay, ax, ay + ar * 1.35f), 285f, 75f, false, angerPaint)
+    }
+
+    private fun drawFourPointStar(canvas: Canvas, sx: Float, sy: Float, starR: Float, paint: Paint) {
+        val path = Path().apply {
+            moveTo(sx, sy - starR)
+            lineTo(sx + starR * 0.28f, sy - starR * 0.28f)
+            lineTo(sx + starR, sy)
+            lineTo(sx + starR * 0.28f, sy + starR * 0.28f)
+            lineTo(sx, sy + starR)
+            lineTo(sx - starR * 0.28f, sy + starR * 0.28f)
+            lineTo(sx - starR, sy)
+            lineTo(sx - starR * 0.28f, sy - starR * 0.28f)
+            close()
+        }
+        canvas.drawPath(path, paint)
     }
 
     private fun drawRisingHearts(

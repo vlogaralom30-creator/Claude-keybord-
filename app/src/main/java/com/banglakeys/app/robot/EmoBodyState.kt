@@ -6,6 +6,10 @@ enum class BodyEffect {
     STARS,
     HEARTS,
     WHISPER,
+    SPARKLES,
+    ZZZ,
+    MUSIC,
+    ANGER_SPARK,
 }
 
 /**

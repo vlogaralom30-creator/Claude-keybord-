@@ -10,6 +10,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.speech.tts.TextToSpeech
+import com.banglakeys.app.AppLocale
 import com.banglakeys.app.AssistantPrefs
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -151,25 +152,38 @@ class EmoVoiceEngine(context: Context) {
     @Volatile private var ready = false
     private var lastSpokeAt = 0L
 
+    private var lastAppliedBangla: Boolean? = null
+
     init {
         runCatching {
             tts = TextToSpeech(appCtx) { status ->
                 if (status == TextToSpeech.SUCCESS) {
                     val engine = tts ?: return@TextToSpeech
-                    val bnBd = Locale("bn", "BD")
-                    val res = engine.setLanguage(bnBd)
-                    if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
-                        val bn = Locale("bn")
-                        val resBn = engine.setLanguage(bn)
-                        if (resBn == TextToSpeech.LANG_MISSING_DATA || resBn == TextToSpeech.LANG_NOT_SUPPORTED) {
-                            engine.setLanguage(Locale.US)
-                        }
-                    }
+                    applyTtsLanguage(engine)
                     engine.setPitch(1.18f)
                     engine.setSpeechRate(1.04f)
                     ready = true
                 }
             }
+        }
+    }
+
+    private fun applyTtsLanguage(engine: TextToSpeech) {
+        val wantBn = AppLocale.isBangla(appCtx)
+        if (lastAppliedBangla == wantBn) return
+        lastAppliedBangla = wantBn
+        if (wantBn) {
+            val bnBd = Locale("bn", "BD")
+            val res = engine.setLanguage(bnBd)
+            if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+                val bn = Locale("bn")
+                val resBn = engine.setLanguage(bn)
+                if (resBn == TextToSpeech.LANG_MISSING_DATA || resBn == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    engine.setLanguage(Locale.US)
+                }
+            }
+        } else {
+            engine.setLanguage(Locale.US)
         }
     }
 
@@ -185,10 +199,11 @@ class EmoVoiceEngine(context: Context) {
 
     fun speak(text: String, soft: Boolean = false) {
         if (!AssistantPrefs.emoVoiceSfxEnabled(appCtx) || !ready) return
-        val clean = text.replace(Regex("[^\\p{L}\\p{N}\\s,.!?।]"), "").trim()
+        val clean = text.replace(Regex("[^\\p{L}\\p{N}\\s,.!?।']"), "").trim()
         if (clean.isEmpty()) return
         runCatching {
             val engine = tts ?: return
+            applyTtsLanguage(engine)
             engine.setPitch(if (soft) 1.05f else 1.2f)
             engine.setSpeechRate(if (soft) 0.94f else 1.05f)
             val bundle = android.os.Bundle().apply {

@@ -68,7 +68,10 @@ object AppResolver {
     fun ambiguousPrompt(spoken: String): String? {
         val q = spoken.trim().lowercase()
         if (q in AMBIGUOUS_MEDIA_WORDS) {
-            return "কোন app খুলবো? বলুন: Facebook, TikTok, Instagram বা YouTube"
+            return AppLocale.pickCurrent(
+                "Which app should I open? Say Facebook, TikTok, Instagram, or YouTube",
+                "কোন app খুলবো? বলুন: Facebook, TikTok, Instagram বা YouTube"
+            )
         }
         return null
     }

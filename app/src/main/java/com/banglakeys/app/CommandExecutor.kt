@@ -13,14 +13,20 @@ import android.provider.MediaStore
 import android.provider.Settings
 import android.widget.Toast
 
-/** Command পেলে আসল কাজটা করে এবং ছোট একটা feedback লেখা ফেরত দেয়। */
+/** Executes parsed EMO assistant commands and returns localized status feedback. */
 class CommandExecutor(private val appCtx: Context) {
 
     private val handler = Handler(Looper.getMainLooper())
     private val flowRunner = FlowRunner(appCtx)
     private val svc: AssistantAccessibilityService? get() = AssistantAccessibilityService.instance
 
-    private val needA11y = "⚠️ Accessibility চালু করুন (EMO কন্ট্রোল খুলুন)"
+    private fun pick(en: String, bn: String): String = AppLocale.pick(appCtx, en, bn)
+
+    private val needA11y: String
+        get() = pick(
+            "⚠️ Enable Accessibility (open EMO Control Center)",
+            "⚠️ Accessibility চালু করুন (EMO কন্ট্রোল খুলুন)"
+        )
 
     private fun withSvc(block: (AssistantAccessibilityService) -> String): String =
         svc?.let(block) ?: needA11y
@@ -45,19 +51,19 @@ class CommandExecutor(private val appCtx: Context) {
             is Command.AppChat -> {
                 val flow = cmd.appName?.let { AppFlows.find(it) }
                 if (cmd.appName != null && flow == null) {
-                    "❌ '${cmd.appName}' flow পাওয়া যায়নি"
+                    pick("❌ '${cmd.appName}' flow not found", "❌ '${cmd.appName}' flow পাওয়া যায়নি")
                 } else {
                     flowRunner.runAppChat(flow, cmd.text, cmd.send, onProgress)
                 }
             }
             is Command.AppCall -> {
                 val flow = AppFlows.find(cmd.appName)
-                    ?: return "❌ '${cmd.appName}' flow পাওয়া যায়নি"
+                    ?: return pick("❌ '${cmd.appName}' flow not found", "❌ '${cmd.appName}' flow পাওয়া যায়নি")
                 flowRunner.runAppCall(flow, cmd.contact, cmd.video, onProgress)
             }
             is Command.AppMessage -> {
                 val flow = AppFlows.find(cmd.appName)
-                    ?: return "❌ '${cmd.appName}' flow পাওয়া যায়নি"
+                    ?: return pick("❌ '${cmd.appName}' flow not found", "❌ '${cmd.appName}' flow পাওয়া যায়নি")
                 flowRunner.runAppMessage(flow, cmd.contact, cmd.text, cmd.send, onProgress)
             }
             is Command.ChromeNavigate ->
@@ -70,10 +76,10 @@ class CommandExecutor(private val appCtx: Context) {
             is Command.AppAction ->
                 flowRunner.runAppScreenAction(cmd.appKey, cmd.action, cmd.text, onProgress)
             Command.TakePhoto -> {
-                onProgress("ক্যামেরা খোলা হচ্ছে…")
+                onProgress(pick("Opening camera…", "ক্যামেরা খোলা হচ্ছে…"))
                 val cam = Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
                 if (!launch(cam)) {
-                    return "❌ ক্যামেরা খোলা যায়নি"
+                    return pick("❌ Could not open camera", "❌ ক্যামেরা খোলা যায়নি")
                 }
                 flowRunner.tapShutterIfPresent()
             }
@@ -93,26 +99,31 @@ class CommandExecutor(private val appCtx: Context) {
             is Command.MediaStep -> withSvc { mediaStep(it, cmd.next) }
             is Command.PlayScreenItem -> withSvc {
                 if (it.clickOrdinalVideo(cmd.index)) {
-                    "▶️ ${cmd.index + 1}নং ভিডিও চালু হয়েছে"
+                    pick("▶️ Playing video #${cmd.index + 1}", "▶️ ${cmd.index + 1}নং ভিডিও চালু হয়েছে")
                 } else {
-                    "⚠️ স্ক্রিনে ${cmd.index + 1}নং ভিডিও পাইনি"
+                    pick("⚠️ Video #${cmd.index + 1} not found on screen", "⚠️ স্ক্রিনে ${cmd.index + 1}নং ভিডিও পাইনি")
                 }
             }
             Command.SubmitActiveInput -> withSvc {
                 val inp = it.findEditable()
                 if (it.submitFromInput(inp, listOf("send", "search", "submit", "go", "post"))) {
-                    "📤 পাঠানো / সার্চ করা হয়েছে"
+                    pick("📤 Sent / Searched", "📤 পাঠানো / সার্চ করা হয়েছে")
                 } else {
-                    "⚠️ Send / Search বাটন পাইনি"
+                    pick("⚠️ Send / Search button not found", "⚠️ Send / Search বাটন পাইনি")
                 }
             }
             is Command.ClickText -> withSvc {
-                if (it.clickByText(cmd.text)) "👆 ${cmd.text}" else "'${cmd.text}' screen-এ পাইনি"
+                if (it.clickByText(cmd.text)) "👆 ${cmd.text}"
+                else pick("⚠️ '${cmd.text}' not found on screen", "'${cmd.text}' screen-এ পাইনি")
             }
             is Command.TypeText -> withSvc {
-                if (it.typeText(cmd.text)) "⌨️ ${cmd.text}" else "কোনো লেখার বক্সে cursor নেই"
+                if (it.typeText(cmd.text)) "⌨️ ${cmd.text}"
+                else pick("⚠️ No text field cursor focused", "কোনো লেখার বক্সে cursor নেই")
             }
-            Command.Enter -> withSvc { if (it.pressEnter()) "↵ Enter" else "Enter চাপা গেল না" }
+            Command.Enter -> withSvc {
+                if (it.pressEnter()) "↵ Enter"
+                else pick("⚠️ Could not press Enter", "Enter চাপা গেল না")
+            }
             Command.Like -> withSvc { like(it) }
             Command.PlayPause -> withSvc { playPause(it) }
             Command.DoubleTap -> withSvc { it.doubleTapCenter(); "👆👆 double tap" }
@@ -122,8 +133,14 @@ class CommandExecutor(private val appCtx: Context) {
             Command.Recents -> withSvc { it.recents(); "🗂 recents" }
             Command.Notifications -> withSvc { it.notifications(); "🔔 notifications" }
             Command.QuickSettings -> withSvc { it.quickSettings(); "⚙️ quick settings" }
-            Command.Lock -> withSvc { if (it.lockScreen()) "🔒 lock" else "Lock Android 9+ লাগে" }
-            Command.Screenshot -> withSvc { if (it.screenshot()) "📸 screenshot" else "Screenshot Android 9+ লাগে" }
+            Command.Lock -> withSvc {
+                if (it.lockScreen()) "🔒 lock"
+                else pick("⚠️ Screen lock requires Android 9+", "Lock Android 9+ লাগে")
+            }
+            Command.Screenshot -> withSvc {
+                if (it.screenshot()) "📸 screenshot"
+                else pick("⚠️ Screenshot requires Android 9+", "Screenshot Android 9+ লাগে")
+            }
             is Command.VolumeUp -> volume(AudioManager.ADJUST_RAISE, "🔊 volume up", cmd.steps)
             is Command.VolumeDown -> volume(AudioManager.ADJUST_LOWER, "🔉 volume down", cmd.steps)
             Command.Mute -> volume(AudioManager.ADJUST_MUTE, "🔇 mute", 1)
@@ -178,8 +195,16 @@ class CommandExecutor(private val appCtx: Context) {
 
     private fun openApp(name: String): String {
         AppResolver.ambiguousPrompt(name)?.let { return it }
-        val i = AppResolver.launchIntent(appCtx, name) ?: return "'$name' নামে app পাইনি"
-        return if (launch(i)) "📱 $name" else "'$name' খুলতে পারলাম না (Display over other apps permission দিন)"
+        val i = AppResolver.launchIntent(appCtx, name)
+            ?: return pick("❌ App '$name' not found", "'$name' নামে app পাইনি")
+        return if (launch(i)) {
+            "📱 $name"
+        } else {
+            pick(
+                "❌ Could not open '$name' (grant Display over other apps permission)",
+                "'$name' খুলতে পারলাম না (Display over other apps permission দিন)"
+            )
+        }
     }
 
     private fun swipe(s: AssistantAccessibilityService, dir: Dir, scale: ScrollScale = ScrollScale.NORMAL): String {
@@ -195,9 +220,9 @@ class CommandExecutor(private val appCtx: Context) {
         }
         s.swipe(real, scale)
         val scaleLabel = when (scale) {
-            ScrollScale.SLIGHT -> " (একটু)"
+            ScrollScale.SLIGHT -> pick(" (slight)", " (একটু)")
             ScrollScale.NORMAL -> ""
-            ScrollScale.FAR -> " (বেশি)"
+            ScrollScale.FAR -> pick(" (far)", " (বেশি)")
         }
         return when (dir) {
             Dir.UP -> "⬆️ up$scaleLabel"
@@ -211,7 +236,7 @@ class CommandExecutor(private val appCtx: Context) {
         val pkg = s.foregroundPackage()
         if (pkg in AssistantConfig.SHORT_VIDEO_APPS) {
             s.swipe(if (next) Dir.UP else Dir.DOWN, ScrollScale.NORMAL)
-            return if (next) "⏭️ পরের ভিডিও" else "⏮️ আগের ভিডিও"
+            return if (next) pick("⏭️ Next video", "⏭️ পরের ভিডিও") else pick("⏮️ Previous video", "⏮️ আগের ভিডিও")
         }
         val hints = if (next) {
             listOf("next video", "next", "পরের")
@@ -219,10 +244,10 @@ class CommandExecutor(private val appCtx: Context) {
             listOf("previous video", "previous", "আগের")
         }
         if (s.clickByHints(hints)) {
-            return if (next) "⏭️ পরের ভিডিও" else "⏮️ আগের ভিডিও"
+            return if (next) pick("⏭️ Next video", "⏭️ পরের ভিডিও") else pick("⏮️ Previous video", "⏮️ আগের ভিডিও")
         }
         s.swipe(if (next) Dir.UP else Dir.DOWN, ScrollScale.NORMAL)
-        return if (next) "⏭️ পরের ভিডিও" else "⏮️ আগের ভিডিও"
+        return if (next) pick("⏭️ Next video", "⏭️ পরের ভিডিও") else pick("⏮️ Previous video", "⏮️ আগের ভিডিও")
     }
 
     private fun like(s: AssistantAccessibilityService): String {
@@ -254,34 +279,37 @@ class CommandExecutor(private val appCtx: Context) {
         return msg
     }
 
-    // ---------------------------------------------------- app বন্ধ করা
+    // ---------------------------------------------------- app closing
 
-    /** "sob app close koro": Recents খুলে "Clear all / Close all" বাটন খুঁজে চাপে। */
     private fun closeAll(s: AssistantAccessibilityService): String {
         s.recents()
         handler.postDelayed({ clearRecents(0) }, 1000)
-        return "🧹 সব app বন্ধ করছি…"
+        return pick("🧹 Closing all apps…", "🧹 সব app বন্ধ করছি…")
     }
 
     private fun clearRecents(attempt: Int) {
         val s = svc ?: return
         if (s.clickByAnyText(AssistantConfig.CLEAR_ALL_LABELS)) {
-            toast("🧹 সব app বন্ধ")
+            toast(pick("🧹 All apps closed", "🧹 সব app বন্ধ"))
             return
         }
         if (attempt >= 4) {
-            toast("Recents-এ 'Clear all' বাটন পাইনি (AssistantConfig.CLEAR_ALL_LABELS এ আপনার ফোনের লেখা যোগ করুন)")
+            toast(
+                pick(
+                    "'Clear all' button not found in Recents",
+                    "Recents-এ 'Clear all' বাটন পাইনি"
+                )
+            )
             return
         }
         s.swipe(if (attempt < 2) Dir.RIGHT else Dir.LEFT)
         handler.postDelayed({ clearRecents(attempt + 1) }, 800)
     }
 
-    /** "ei app bondho koro": Recents খুলে চলতি app-এর কার্ড উপরে ঠেলে দেয়। */
     private fun closeCurrent(s: AssistantAccessibilityService): String {
         s.recents()
         handler.postDelayed({ svc?.dismissCurrentCard() }, 900)
-        return "❌ এই app বন্ধ করছি…"
+        return pick("❌ Closing this app…", "❌ এই app বন্ধ করছি…")
     }
 
     private fun toast(msg: String) {
@@ -296,14 +324,15 @@ class CommandExecutor(private val appCtx: Context) {
             target.filter { it.isDigit() || it == '+' }
         } else {
             if (!AssistantSetup.has(appCtx, android.Manifest.permission.READ_CONTACTS)) {
-                return "⚠️ Contacts permission দিন"
+                return pick("⚠️ Grant Contacts permission", "⚠️ Contacts permission দিন")
             }
-            ContactLookup.findNumber(appCtx, target) ?: return "'$target' নামে contact পাইনি"
+            ContactLookup.findNumber(appCtx, target)
+                ?: return pick("❌ Contact '$target' not found", "'$target' নামে contact পাইনি")
         }
         val uri = Uri.parse("tel:" + Uri.encode(number))
         val canCall = AssistantSetup.has(appCtx, android.Manifest.permission.CALL_PHONE)
         val i = Intent(if (canCall) Intent.ACTION_CALL else Intent.ACTION_DIAL, uri)
-        return if (launch(i)) "📞 $target" else "Call করা গেল না"
+        return if (launch(i)) "📞 $target" else pick("❌ Could not place call", "Call করা গেল না")
     }
 
     private fun youtube(cmd: Command.YoutubeSearch): String {
@@ -316,7 +345,7 @@ class CommandExecutor(private val appCtx: Context) {
                 fg in AssistantConfig.TIKTOK_PACKAGES ||
                 fg in AssistantConfig.CHROME_PACKAGES
             if (onVideoScreen && currentSvc.clickVisibleVideo(q)) {
-                return "▶️ স্ক্রিন থেকে চালু: $q"
+                return pick("▶️ Playing from screen: $q", "▶️ স্ক্রিন থেকে চালু: $q")
             }
         }
         val view = Intent(
@@ -329,7 +358,7 @@ class CommandExecutor(private val appCtx: Context) {
                 Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(q))
             )
         )
-        if (!ok) return "YouTube খুলতে পারলাম না"
+        if (!ok) return pick("❌ Could not open YouTube", "YouTube খুলতে পারলাম না")
         if (svc != null) handler.postDelayed({ pickVideo(cmd.mostViewed, 0) }, 4000)
         return "▶️ YouTube: $q" + if (cmd.mostViewed) " (most viewed)" else ""
     }
@@ -344,7 +373,7 @@ class CommandExecutor(private val appCtx: Context) {
         if (attempt < 4) {
             handler.postDelayed({ pickVideo(mostViewed, attempt + 1) }, 1500)
         } else {
-            Toast.makeText(appCtx, "ভিডিও খুঁজে পাইনি", Toast.LENGTH_SHORT).show()
+            Toast.makeText(appCtx, pick("Video not found", "ভিডিও খুঁজে পাইনি"), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -385,7 +414,10 @@ class CommandExecutor(private val appCtx: Context) {
 
     private fun createFolderSaf(cmd: Command.CreateFolder): String {
         val (treeUri, rootDocUri) = rootTreeDocUri()
-            ?: return "⚠️ আগে EMO সেটিংস থেকে Storage Folder বেছে নিন"
+            ?: return pick(
+                "⚠️ Select a Storage Folder in EMO Control Center first",
+                "⚠️ আগে EMO সেটিংস থেকে Storage Folder বেছে নিন"
+            )
         return try {
             var targetParent = rootDocUri
             val parentName = cmd.parentFolder?.trim()
@@ -397,7 +429,10 @@ class CommandExecutor(private val appCtx: Context) {
                         DocumentsContract.Document.MIME_TYPE_DIR,
                         parentName
                     )
-                    ?: return "❌ প্যারেন্ট ফোল্ডার '$parentName' তৈরি যায়নি"
+                    ?: return pick(
+                        "❌ Could not create parent folder '$parentName'",
+                        "❌ প্যারেন্ট ফোল্ডার '$parentName' তৈরি যায়নি"
+                    )
             }
             val created = DocumentsContract.createDocument(
                 appCtx.contentResolver,
@@ -405,16 +440,26 @@ class CommandExecutor(private val appCtx: Context) {
                 DocumentsContract.Document.MIME_TYPE_DIR,
                 cmd.name
             )
-            if (created != null) "📁 ফোল্ডার তৈরি: ${cmd.name}" else "❌ ফোল্ডার তৈরি যায়নি"
+            if (created != null) {
+                pick("📁 Folder created: ${cmd.name}", "📁 ফোল্ডার তৈরি: ${cmd.name}")
+            } else {
+                pick("❌ Could not create folder", "❌ ফোল্ডার তৈরি যায়নি")
+            }
         } catch (e: Exception) {
             AssistantLog.w("createFolderSaf failed", e)
-            "❌ ফোল্ডার তৈরি ব্যর্থ (Storage permission দিন)"
+            pick(
+                "❌ Folder creation failed (grant Storage permission)",
+                "❌ ফোল্ডার তৈরি ব্যর্থ (Storage permission দিন)"
+            )
         }
     }
 
     private fun createFileSaf(cmd: Command.CreateFile): String {
         val (_, rootDocUri) = rootTreeDocUri()
-            ?: return "⚠️ আগে EMO সেটিংস থেকে Storage Folder বেছে নিন"
+            ?: return pick(
+                "⚠️ Select a Storage Folder in EMO Control Center first",
+                "⚠️ আগে EMO সেটিংস থেকে Storage Folder বেছে নিন"
+            )
         val ext = cmd.ext.trim().lowercase().ifEmpty { "txt" }
         val mime = when (ext) {
             "csv" -> "text/csv"
@@ -429,7 +474,10 @@ class CommandExecutor(private val appCtx: Context) {
                 rootDocUri,
                 mime,
                 fileName
-            ) ?: return "❌ ফাইল '$fileName' তৈরি যায়নি"
+            ) ?: return pick(
+                "❌ Could not create file '$fileName'",
+                "❌ ফাইল '$fileName' তৈরি যায়নি"
+            )
 
             val body = cmd.text
             if (!body.isNullOrEmpty()) {
@@ -437,10 +485,13 @@ class CommandExecutor(private val appCtx: Context) {
                     out.write(body.toByteArray(Charsets.UTF_8))
                 }
             }
-            "📄 ফাইল তৈরি: $fileName"
+            pick("📄 File created: $fileName", "📄 ফাইল তৈরি: $fileName")
         } catch (e: Exception) {
             AssistantLog.w("createFileSaf failed", e)
-            "❌ ফাইল তৈরি ব্যর্থ (Storage permission দিন)"
+            pick(
+                "❌ File creation failed (grant Storage permission)",
+                "❌ ফাইল তৈরি ব্যর্থ (Storage permission দিন)"
+            )
         }
     }
 
@@ -448,7 +499,11 @@ class CommandExecutor(private val appCtx: Context) {
 
     private fun openCamera(): String {
         val intent = Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
-        return if (launch(intent)) "📷 ক্যামেরা" else "❌ ক্যামেরা খোলা যায়নি"
+        return if (launch(intent)) {
+            pick("📷 Camera", "📷 ক্যামেরা")
+        } else {
+            pick("❌ Could not open camera", "❌ ক্যামেরা খোলা যায়নি")
+        }
     }
 
     private fun setAlarm(cmd: Command.SetAlarm): String {
@@ -458,7 +513,11 @@ class CommandExecutor(private val appCtx: Context) {
             putExtra(AlarmClock.EXTRA_SKIP_UI, true)
         }
         val label = String.format("%02d:%02d", cmd.hour24, cmd.minute)
-        return if (launch(i)) "⏰ Alarm সেট: $label" else "❌ Alarm সেট করা যায়নি"
+        return if (launch(i)) {
+            pick("⏰ Alarm set: $label", "⏰ Alarm সেট: $label")
+        } else {
+            pick("❌ Could not set alarm", "❌ Alarm সেট করা যায়নি")
+        }
     }
 
     private fun setTimer(cmd: Command.SetTimer): String {
@@ -466,7 +525,11 @@ class CommandExecutor(private val appCtx: Context) {
             putExtra(AlarmClock.EXTRA_LENGTH, cmd.seconds)
             putExtra(AlarmClock.EXTRA_SKIP_UI, true)
         }
-        return if (launch(i)) "⏱ Timer: ${cmd.seconds} সেকেন্ড" else "❌ Timer সেট করা যায়নি"
+        return if (launch(i)) {
+            pick("⏱ Timer: ${cmd.seconds}s", "⏱ Timer: ${cmd.seconds} সেকেন্ড")
+        } else {
+            pick("❌ Could not set timer", "❌ Timer সেট করা যায়নি")
+        }
     }
 
     private fun navigate(place: String): String {
@@ -477,7 +540,7 @@ class CommandExecutor(private val appCtx: Context) {
             Intent.ACTION_VIEW,
             Uri.parse("https://www.google.com/maps/search/?api=1&query=" + Uri.encode(place))
         )
-        return if (launch(fallback)) "🗺️ Maps: $place" else "❌ Maps খোলা যায়নি"
+        return if (launch(fallback)) "🗺️ Maps: $place" else pick("❌ Could not open Maps", "❌ Maps খোলা যায়নি")
     }
 
     private fun webSearch(query: String): String {
@@ -485,7 +548,7 @@ class CommandExecutor(private val appCtx: Context) {
             Intent.ACTION_VIEW,
             Uri.parse("https://www.google.com/search?q=" + Uri.encode(query))
         )
-        return if (launch(i)) "🔍 Google: $query" else "❌ Browser খোলা যায়নি"
+        return if (launch(i)) "🔍 Google: $query" else pick("❌ Could not open browser", "❌ Browser খোলা যায়নি")
     }
 
     private fun playSong(query: String): String {
@@ -493,13 +556,13 @@ class CommandExecutor(private val appCtx: Context) {
             putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
             putExtra(android.app.SearchManager.QUERY, query)
         }
-        if (launch(ytMusic)) return "🎵 গান: $query"
+        if (launch(ytMusic)) return pick("🎵 Playing: $query", "🎵 গান: $query")
         return youtube(Command.YoutubeSearch(query, mostViewed = false))
     }
 
     private fun saveNote(text: String): String {
         Notes(appCtx).add(text)
-        return "📝 নোট সেভ: $text"
+        return pick("📝 Note saved: $text", "📝 নোট সেভ: $text")
     }
 
     private fun writeEmail(cmd: Command.WriteEmail): String {
@@ -513,7 +576,11 @@ class CommandExecutor(private val appCtx: Context) {
             if (cmd.subject.isNotEmpty()) putExtra(Intent.EXTRA_SUBJECT, cmd.subject)
             if (cmd.body.isNotEmpty()) putExtra(Intent.EXTRA_TEXT, cmd.body)
         }
-        return if (launch(i)) "✉️ ইমেইল ড্রাফট: $emailAddr" else "❌ ইমেইল অ্যাপ পাওয়া যায়নি"
+        return if (launch(i)) {
+            pick("✉️ Email draft: $emailAddr", "✉️ ইমেইল ড্রাফট: $emailAddr")
+        } else {
+            pick("❌ Email app not found", "❌ ইমেইল অ্যাপ পাওয়া যায়নি")
+        }
     }
 
     private fun writeSms(cmd: Command.WriteSms): String {
@@ -522,12 +589,17 @@ class CommandExecutor(private val appCtx: Context) {
         val number = if (onlyNumber) {
             target.filter { it.isDigit() || it == '+' }
         } else {
-            ContactLookup.findNumber(appCtx, target) ?: return "'$target' নামে contact পাইনি"
+            ContactLookup.findNumber(appCtx, target)
+                ?: return pick("❌ Contact '$target' not found", "'$target' নামে contact পাইনি")
         }
         val i = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(number))).apply {
             if (cmd.text.isNotEmpty()) putExtra("sms_body", cmd.text)
         }
-        return if (launch(i)) "💬 SMS ড্রাফট: $target" else "❌ SMS অ্যাপ পাওয়া যায়নি"
+        return if (launch(i)) {
+            pick("💬 SMS draft: $target", "💬 SMS ড্রাফট: $target")
+        } else {
+            pick("❌ SMS app not found", "❌ SMS অ্যাপ পাওয়া যায়নি")
+        }
     }
 
     private fun openSystemSettings(target: SettingsTarget): String {
@@ -537,6 +609,10 @@ class CommandExecutor(private val appCtx: Context) {
             SettingsTarget.DISPLAY -> Settings.ACTION_DISPLAY_SETTINGS
             SettingsTarget.SOUND -> Settings.ACTION_SOUND_SETTINGS
         }
-        return if (launch(Intent(action))) "⚙️ ${target.name} সেটিংস" else "❌ সেটিংস খোলা যায়নি"
+        return if (launch(Intent(action))) {
+            pick("⚙️ ${target.name} Settings", "⚙️ ${target.name} সেটিংস")
+        } else {
+            pick("❌ Could not open settings", "❌ সেটিংস খোলা যায়নি")
+        }
     }
 }

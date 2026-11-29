@@ -50,6 +50,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,7 +61,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -72,8 +72,13 @@ import com.example.ui.theme.ProvideSafeTextToolbar
 import kotlinx.coroutines.launch
 
 class NotepadActivity : ComponentActivity() {
+  override fun attachBaseContext(newBase: Context) {
+    super.attachBaseContext(AppLocale.wrap(newBase))
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    AppLocale.refresh(this)
     enableEdgeToEdge()
     setContent {
       BanglaKeysTheme {
@@ -87,6 +92,8 @@ class NotepadActivity : ComponentActivity() {
 @Composable
 fun NotepadScreen(onNavigateBack: () -> Unit) {
   val context = LocalContext.current
+  val appLang by AppLocale.state.collectAsState()
+  val isBn = appLang == AppLanguage.BN
   val snackbarHostState = remember { SnackbarHostState() }
   val scope = rememberCoroutineScope()
 
@@ -100,9 +107,10 @@ fun NotepadScreen(onNavigateBack: () -> Unit) {
   var editingOldText by rememberSaveable { mutableStateOf("") }
   var editingDraft by rememberSaveable { mutableStateOf("") }
 
-  val copiedMsg = stringResource(R.string.copied_snackbar)
+  val copiedMsg = appStr(R.string.copied_snackbar)
 
   fun reloadAll() {
+    AppLocale.refresh(context)
     notesRepo = Notes(context)
     clipboardRepo = ClipboardMemory(context)
     savedNotes = notesRepo.all()
@@ -115,7 +123,7 @@ fun NotepadScreen(onNavigateBack: () -> Unit) {
 
   fun copyText(text: String) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    cm.setPrimaryClip(ClipData.newPlainText("BanglaKeys", text))
+    cm.setPrimaryClip(ClipData.newPlainText("EMO Keys", text))
     clipboardRepo.add(text)
     recentClips = clipboardRepo.clips()
     scope.launch { snackbarHostState.showSnackbar(copiedMsg) }
@@ -127,7 +135,7 @@ fun NotepadScreen(onNavigateBack: () -> Unit) {
     snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
     topBar = {
       TopAppBar(
-        title = { Text(stringResource(R.string.notepad_title)) },
+        title = { Text(appStr(R.string.notepad_title)) },
         navigationIcon = {
           IconButton(
             onClick = onNavigateBack,
@@ -135,7 +143,7 @@ fun NotepadScreen(onNavigateBack: () -> Unit) {
           ) {
             Icon(
               imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-              contentDescription = stringResource(R.string.cd_back_icon),
+              contentDescription = appStr(R.string.cd_back_icon),
             )
           }
         },
@@ -173,13 +181,13 @@ fun NotepadScreen(onNavigateBack: () -> Unit) {
                 tint = MaterialTheme.colorScheme.primary,
               )
               Text(
-                text = stringResource(R.string.notepad_notes_title),
+                text = appStr(R.string.notepad_notes_title),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
               )
             }
             Text(
-              text = stringResource(R.string.notepad_notes_subtitle),
+              text = appStr(R.string.notepad_notes_subtitle),
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -192,7 +200,7 @@ fun NotepadScreen(onNavigateBack: () -> Unit) {
               OutlinedTextField(
                 value = newNoteText,
                 onValueChange = { newNoteText = it },
-                placeholder = { Text(stringResource(R.string.notepad_input_hint)) },
+                placeholder = { Text(appStr(R.string.notepad_input_hint)) },
                 singleLine = true,
                 modifier = Modifier.weight(1f).testTag("notepad_note_input"),
                 shape = RoundedCornerShape(14.dp),
@@ -210,13 +218,13 @@ fun NotepadScreen(onNavigateBack: () -> Unit) {
               ) {
                 Icon(imageVector = Icons.Filled.Add, contentDescription = null)
                 Spacer(modifier = Modifier.width(4.dp))
-                Text(stringResource(R.string.notepad_add_btn))
+                Text(appStr(R.string.notepad_add_btn))
               }
             }
 
             if (savedNotes.isEmpty()) {
               Text(
-                text = stringResource(R.string.notepad_empty_notes),
+                text = appStr(R.string.notepad_empty_notes),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(vertical = 8.dp),
@@ -270,7 +278,7 @@ fun NotepadScreen(onNavigateBack: () -> Unit) {
                   tint = MaterialTheme.colorScheme.primary,
                 )
                 Text(
-                  text = stringResource(R.string.notepad_clips_title),
+                  text = appStr(R.string.notepad_clips_title),
                   style = MaterialTheme.typography.titleMedium,
                   fontWeight = FontWeight.SemiBold,
                 )
@@ -283,19 +291,19 @@ fun NotepadScreen(onNavigateBack: () -> Unit) {
                   },
                   modifier = Modifier.minimumInteractiveComponentSize().testTag("clear_clips_button"),
                 ) {
-                  Text(stringResource(R.string.notepad_clear_all))
+                  Text(appStr(R.string.notepad_clear_all))
                 }
               }
             }
             Text(
-              text = stringResource(R.string.notepad_clips_subtitle),
+              text = appStr(R.string.notepad_clips_subtitle),
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
             if (recentClips.isEmpty()) {
               Text(
-                text = stringResource(R.string.notepad_empty_clips),
+                text = appStr(R.string.notepad_empty_clips),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(vertical = 8.dp),
@@ -311,7 +319,11 @@ fun NotepadScreen(onNavigateBack: () -> Unit) {
                       clipboardRepo.remove(clip)
                       savedNotes = notesRepo.all()
                       recentClips = clipboardRepo.clips()
-                      scope.launch { snackbarHostState.showSnackbar("📌 Pinned হয়েছে") }
+                      scope.launch {
+                        snackbarHostState.showSnackbar(
+                          if (isBn) "📌 পিন করা হয়েছে" else "📌 Pinned to Notes"
+                        )
+                      }
                     },
                     onEdit = {
                       editingKind = "clip"
@@ -338,7 +350,7 @@ fun NotepadScreen(onNavigateBack: () -> Unit) {
     if (editingKind != null) {
       AlertDialog(
         onDismissRequest = { editingKind = null },
-        title = { Text(stringResource(R.string.notepad_edit_title)) },
+        title = { Text(appStr(R.string.notepad_edit_title)) },
         text = {
           ProvideSafeTextToolbar {
             OutlinedTextField(
@@ -371,7 +383,7 @@ fun NotepadScreen(onNavigateBack: () -> Unit) {
             },
             modifier = Modifier.testTag("notepad_edit_save"),
           ) {
-            Text(stringResource(R.string.btn_save))
+            Text(appStr(R.string.btn_save))
           }
         },
         dismissButton = {
@@ -379,7 +391,7 @@ fun NotepadScreen(onNavigateBack: () -> Unit) {
             onClick = { editingKind = null },
             modifier = Modifier.testTag("notepad_edit_cancel"),
           ) {
-            Text(stringResource(R.string.btn_cancel))
+            Text(appStr(R.string.btn_cancel))
           }
         },
       )
@@ -424,7 +436,7 @@ private fun SnippetRow(
           ) {
             Icon(
               imageVector = Icons.Outlined.PushPin,
-              contentDescription = stringResource(R.string.cd_pin_icon),
+              contentDescription = appStr(R.string.cd_pin_icon),
               tint = MaterialTheme.colorScheme.primary,
             )
           }
@@ -435,7 +447,7 @@ private fun SnippetRow(
         ) {
           Icon(
             imageVector = Icons.Outlined.Edit,
-            contentDescription = stringResource(R.string.cd_edit_icon),
+            contentDescription = appStr(R.string.cd_edit_icon),
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
           )
         }
@@ -445,7 +457,7 @@ private fun SnippetRow(
         ) {
           Icon(
             imageVector = Icons.Filled.ContentCopy,
-            contentDescription = stringResource(R.string.cd_copy_icon),
+            contentDescription = appStr(R.string.cd_copy_icon),
             tint = MaterialTheme.colorScheme.primary,
           )
         }
@@ -455,7 +467,7 @@ private fun SnippetRow(
         ) {
           Icon(
             imageVector = Icons.Filled.DeleteOutline,
-            contentDescription = stringResource(R.string.cd_delete_icon),
+            contentDescription = appStr(R.string.cd_delete_icon),
             tint = MaterialTheme.colorScheme.error,
           )
         }

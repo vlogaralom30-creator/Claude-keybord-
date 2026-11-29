@@ -25,7 +25,7 @@ object SecretConfig {
 
     private const val KEY_STYLE = "style"
     private const val KEY_AUTODETECT = "autodetect"
-    private const val DEFAULT_CONTACT = "ডিফল্ট"
+    private const val DEFAULT_CONTACT = "Default"
     private const val MAX_CACHE_ITEMS = 25
 
     data class SecretCacheEntry(

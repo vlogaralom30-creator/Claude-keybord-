@@ -75,8 +75,13 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
     private lateinit var clipboardMemory: ClipboardMemory
     private lateinit var voice: VoiceInput
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLocale.wrap(newBase))
+    }
+
     override fun onCreate() {
         super.onCreate()
+        AppLocale.refresh(this)
         prefs = getSharedPreferences("bk", Context.MODE_PRIVATE)
         userBangla = prefs.getBoolean("bn", true)
         bangla = userBangla
@@ -107,6 +112,7 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
     }
 
     override fun onCreateInputView(): View {
+        AppLocale.refresh(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(
@@ -144,7 +150,11 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
                 ClipboardMemory.ignoreNext(plainText)
                 val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                 cm?.setPrimaryClip(ClipData.newPlainText("decoded", plainText))
-                Toast.makeText(this@BanglaIME, "📋 ডিকোড করা লেখা কপি হয়েছে", Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    this@BanglaIME,
+                    AppLocale.pick(this@BanglaIME, "📋 Decoded text copied", "📋 ডিকোড করা লেখা কপি হয়েছে"),
+                    Toast.LENGTH_SHORT
+                ).show()
             }
 
             override fun onOpenVaultClicked() {
@@ -190,7 +200,11 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
                 notes = Notes(this@BanglaIME)
                 notes.add(text)
                 refreshPanelData()
-                Toast.makeText(this@BanglaIME, "📌 Pinned হিসেবে সেভ হয়েছে", Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    this@BanglaIME,
+                    AppLocale.pick(this@BanglaIME, "📌 Saved as Pinned", "📌 Pinned হিসেবে সেভ হয়েছে"),
+                    Toast.LENGTH_SHORT
+                ).show()
             }
 
             override fun onUnpinNote(index: Int, text: String) {
@@ -314,6 +328,7 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        AppLocale.refresh(this)
         if (!restarting) {
             ThemeAutoSwitcher.onKeyboardOpen(this)
         }
@@ -791,7 +806,7 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
         }
         updateAutoShift()
         if (showFeedbackToast) {
-            Toast.makeText(this, mode.toastLabel(), Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, mode.toastLabel(AppLocale.isBangla(this)), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -858,10 +873,18 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
     override fun onSuggestionLongPress(word: String) {
         val removed = suggestions.forget(word, bangla)
         if (removed) {
-            Toast.makeText(this, "“$word” suggestion তালিকা থেকে সরানো হয়েছে", Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                this,
+                AppLocale.pick(this, "Removed “$word” from suggestions", "“$word” suggestion তালিকা থেকে সরানো হয়েছে"),
+                Toast.LENGTH_SHORT
+            ).show()
             refreshStrip()
         } else {
-            Toast.makeText(this, "ডিফল্ট শব্দ মুছে ফেলা যায় না", Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                this,
+                AppLocale.pick(this, "Default words cannot be removed", "ডিফল্ট শব্দ মুছে ফেলা যায় না"),
+                Toast.LENGTH_SHORT
+            ).show()
         }
     }
 
@@ -911,7 +934,11 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
         commitNoteEditRoman()
         val finalText = noteEditBuf.toString().trim()
         if (finalText.isEmpty()) {
-            Toast.makeText(this, "খালি নোট সেভ করা যাবে না", Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                this,
+                AppLocale.pick(this, "Cannot save an empty note", "খালি নোট সেভ করা যাবে না"),
+                Toast.LENGTH_SHORT
+            ).show()
             return
         }
         when (noteEditTarget) {
@@ -933,7 +960,11 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
             }
         }
         exitNoteEdit(returnToPanel = true)
-        Toast.makeText(this, "✓ নোট সেভ হয়েছে", Toast.LENGTH_SHORT).show()
+        Toast.makeText(
+            this,
+            AppLocale.pick(this, "✓ Note saved", "✓ নোট সেভ হয়েছে"),
+            Toast.LENGTH_SHORT
+        ).show()
     }
 
     override fun onNoteEditCancel() {
@@ -991,7 +1022,9 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
 
     private fun updateNoteEditStrip() {
         val text = noteEditDisplayText()
-        kv?.setComposing(if (text.isEmpty()) "✏️ নতুন নোট লিখুন" else "✏️ $text")
+        kv?.setComposing(
+            if (text.isEmpty()) AppLocale.pick(this, "✏️ Write a new note", "✏️ নতুন নোট লিখুন") else "✏️ $text"
+        )
     }
 
     private fun commitSecretRoman() {
@@ -1144,7 +1177,11 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
         if (!secretMode) return
         val contacts = SecretConfig.getContacts(this)
         if (contacts.size <= 1) {
-            Toast.makeText(this, "একটি মাত্র contact সেভ আছে", Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                this,
+                AppLocale.pick(this, "Only one contact is saved", "একটি মাত্র contact সেভ আছে"),
+                Toast.LENGTH_SHORT
+            ).show()
             return
         }
         val names = contacts.keys.toList()
@@ -1152,7 +1189,11 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
         val next = names[(names.indexOf(cur) + 1).mod(names.size)]
         SecretConfig.setActiveContact(this, next)
         kv?.setSecretMode(true, next)
-        Toast.makeText(this, "🔐 এখন: $next-এর জন্য", Toast.LENGTH_SHORT).show()
+        Toast.makeText(
+            this,
+            AppLocale.pick(this, "🔐 Active contact: $next", "🔐 এখন: $next-এর জন্য"),
+            Toast.LENGTH_SHORT
+        ).show()
     }
 
     override fun onSecretCancel() {
@@ -1177,7 +1218,15 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
 
         val target = secretTarget()
         if (target == null) {
-            Toast.makeText(this, "আগে Secret Message screen-এ contact/passphrase সেভ করুন", Toast.LENGTH_LONG).show()
+            Toast.makeText(
+                this,
+                AppLocale.pick(
+                    this,
+                    "Save a contact and passphrase in Secret Message first",
+                    "আগে Secret Message screen-এ contact/passphrase সেভ করুন"
+                ),
+                Toast.LENGTH_LONG
+            ).show()
             return
         }
         val (name, passphrase) = target
@@ -1185,7 +1234,11 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
         val glyph = try {
             GlyphAlphabet.encode(SecretCipher.encrypt(text, passphrase), style)
         } catch (e: Exception) {
-            Toast.makeText(this, "Encrypt করা যায়নি", Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                this,
+                AppLocale.pick(this, "Could not encrypt", "Encrypt করা যায়নি"),
+                Toast.LENGTH_SHORT
+            ).show()
             return
         }
         secretDetector.ignoreOutgoingCipher(glyph)
@@ -1202,9 +1255,21 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
         if (!ok) {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText("secret", glyph))
-            Toast.makeText(this, "লেখার জায়গা পাইনি — secret লেখা Copy হয়েছে, Paste করুন", Toast.LENGTH_LONG).show()
+            Toast.makeText(
+                this,
+                AppLocale.pick(
+                    this,
+                    "No text field found — secret copied, paste it",
+                    "লেখার জায়গা পাইনি — secret লেখা Copy হয়েছে, Paste করুন"
+                ),
+                Toast.LENGTH_LONG
+            ).show()
         } else {
-            Toast.makeText(this, "🔒 $name-এর জন্য encrypt হয়ে বসেছে", Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                this,
+                AppLocale.pick(this, "🔒 Encrypted for $name", "🔒 $name-এর জন্য encrypt হয়ে বসেছে"),
+                Toast.LENGTH_SHORT
+            ).show()
         }
     }
 
@@ -1220,7 +1285,11 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
         AssistantListenerService.setPaused(false)
         AssistantListenerService.triggerPtt(this)
         kv?.triggerEmoListeningVisual(true) ?: EmoBrainHub.onListeningStarted(isPtt = true)
-        Toast.makeText(this, "🤖 EMO শুনছে — বলুন", Toast.LENGTH_SHORT).show()
+        Toast.makeText(
+            this,
+            AppLocale.pick(this, "🤖 EMO is listening — speak", "🤖 EMO শুনছে — বলুন"),
+            Toast.LENGTH_SHORT
+        ).show()
     }
 
     override fun onVoice() {
@@ -1252,12 +1321,12 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
         commitComposing()
         AssistantListenerService.setPaused(true)
         kv?.setSuggestions(emptyList())
-        kv?.setComposing("🎤 মাইক চালু হচ্ছে…")
+        kv?.setComposing(AppLocale.pick(this, "🎤 Starting mic…", "🎤 মাইক চালু হচ্ছে…"))
         voice.start(bangla)
     }
 
     override fun onVoiceReady() {
-        kv?.setComposing("🎤 বলুন…  (আবার 🎤 চাপলে বন্ধ)")
+        kv?.setComposing(AppLocale.pick(this, "🎤 Speak… (tap 🎤 again to stop)", "🎤 বলুন…  (আবার 🎤 চাপলে বন্ধ)"))
     }
 
     override fun onVoicePartial(text: String) {
@@ -1267,7 +1336,7 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
 
     override fun onVoiceResult(text: String) {
         currentInputConnection?.commitText("$text ", 1)
-        kv?.setComposing("🎤 বলুন…")
+        kv?.setComposing(AppLocale.pick(this, "🎤 Speak…", "🎤 বলুন…"))
     }
 
     override fun onVoiceError(message: String) {
@@ -1319,7 +1388,11 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
         val original = source
         val reqId = ++translateRequestId
         translating = true
-        Toast.makeText(this, "🌐 অনুবাদ হচ্ছে…", Toast.LENGTH_SHORT).show()
+        Toast.makeText(
+            this,
+            AppLocale.pick(this, "🌐 Translating…", "🌐 অনুবাদ হচ্ছে…"),
+            Toast.LENGTH_SHORT
+        ).show()
         Translator.translateEx(original, from, to) { outcome ->
             if (reqId != translateRequestId) return@translateEx
             translating = false

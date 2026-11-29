@@ -300,18 +300,22 @@ class NotepadClipboardPanelView(context: Context) : FrameLayout(context) {
     }
 
     private fun updateManageButtonStyle() {
+        val isBn = AppLocale.isBangla(context)
         if (manageMode) {
-            manageBtn.text = "Done"
+            manageBtn.text = if (isBn) "শেষ" else "Done"
             manageBtn.setTextColor(theme.onAccent)
             manageBtn.background = pillRipple(theme.accent, theme.accent, 10f)
         } else {
-            manageBtn.text = "Manage"
+            manageBtn.text = if (isBn) "ম্যানেজ" else "Manage"
             manageBtn.setTextColor(theme.text)
             manageBtn.background = pillRipple(theme.actionBg, cardStrokeColor(false), 10f)
         }
     }
 
     private fun render() {
+        val isBn = AppLocale.isBangla(context)
+        titleView.text = if (isBn) "📋 ক্লিপবোর্ড ও নোটস" else "📋 Clipboard & Notes"
+        addNoteBtn.text = if (isBn) "+ নোট" else "+ Note"
         updateManageButtonStyle()
         listContainer.removeAllViews()
 
@@ -326,21 +330,22 @@ class NotepadClipboardPanelView(context: Context) : FrameLayout(context) {
                 )
             }
             emptyBox.addView(TextView(context).apply {
-                text = "কোনো Pinned Note বা Clipboard আইটেম নেই"
+                text = if (isBn) "কোনো Pinned Note বা Clipboard আইটেম নেই" else "No Pinned Notes or Clipboard items yet"
                 setTextColor(theme.text)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
             })
             emptyBox.addView(TextView(context).apply {
-                text = "যেকোনো লেখা Copy করলে বা '+ Note' চাপলে এখানে বড় কার্ডে দেখাবে।"
+                text = if (isBn) "যেকোনো লেখা Copy করলে বা '+ নোট' চাপলে এখানে বড় কার্ডে দেখাবে।"
+                else "Copy any text or tap '+ Note' to see large cards here."
                 setTextColor(theme.hint)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                 gravity = Gravity.CENTER
                 setPadding(0, dp(6f), 0, dp(14f))
             })
             emptyBox.addView(TextView(context).apply {
-                text = "+ নতুন Note লিখুন"
+                text = if (isBn) "+ নতুন Note লিখুন" else "+ Write a New Note"
                 setTextColor(theme.onAccent)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                 typeface = Typeface.DEFAULT_BOLD
@@ -353,17 +358,19 @@ class NotepadClipboardPanelView(context: Context) : FrameLayout(context) {
         }
 
         if (pinnedItems.isNotEmpty()) {
-            listContainer.addView(sectionHeader("📌 Pinned (${pinnedItems.size})", showClear = false))
+            val label = if (isBn) "📌 পিন করা (${pinnedItems.size})" else "📌 Pinned (${pinnedItems.size})"
+            listContainer.addView(sectionHeader(label, showClear = false, isBn = isBn))
             addTwoColumnGrid(pinnedItems, isPinned = true)
         }
 
         if (recentItems.isNotEmpty()) {
-            listContainer.addView(sectionHeader("🕒 Recent (${recentItems.size})", showClear = true))
+            val label = if (isBn) "🕒 সাম্প্রতিক (${recentItems.size})" else "🕒 Recent (${recentItems.size})"
+            listContainer.addView(sectionHeader(label, showClear = true, isBn = isBn))
             addTwoColumnGrid(recentItems, isPinned = false)
         }
     }
 
-    private fun sectionHeader(label: String, showClear: Boolean): View {
+    private fun sectionHeader(label: String, showClear: Boolean, isBn: Boolean): View {
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -378,7 +385,7 @@ class NotepadClipboardPanelView(context: Context) : FrameLayout(context) {
         })
         if (showClear) {
             row.addView(TextView(context).apply {
-                text = "Clear Recent"
+                text = if (isBn) "সাম্প্রতিক মুছুন" else "Clear Recent"
                 setTextColor(theme.accent)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 typeface = Typeface.DEFAULT_BOLD
@@ -453,6 +460,7 @@ class NotepadClipboardPanelView(context: Context) : FrameLayout(context) {
             }
         }
 
+        val isBn = AppLocale.isBangla(context)
         val isGlyph = GlyphAlphabet.looksLikeGlyphText(rawText)
         if (isPinned || isGlyph) {
             val tagRow = LinearLayout(context).apply {
@@ -466,9 +474,9 @@ class NotepadClipboardPanelView(context: Context) : FrameLayout(context) {
             }
             val tagView = TextView(context).apply {
                 text = when {
-                    isPinned && isGlyph -> "📌 🔐 Cipher"
-                    isPinned -> "📌 Pinned"
-                    else -> "🔐 Secret Cipher"
+                    isPinned && isGlyph -> if (isBn) "📌 🔐 গোপন কোড" else "📌 🔐 Cipher"
+                    isPinned -> if (isBn) "📌 পিন করা" else "📌 Pinned"
+                    else -> if (isBn) "🔐 গোপন বার্তা" else "🔐 Secret Cipher"
                 }
                 setTextColor(theme.accent)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
@@ -480,7 +488,7 @@ class NotepadClipboardPanelView(context: Context) : FrameLayout(context) {
             tagRow.addView(tagView)
             if (isGlyph) {
                 tagRow.addView(miniActionBtn(
-                    label = "🔓 Decode",
+                    label = if (isBn) "🔓 ডিকোড" else "🔓 Decode",
                     accent = true,
                     onClick = { listener?.onDecodeCipher(rawText) }
                 ).apply {
@@ -515,7 +523,7 @@ class NotepadClipboardPanelView(context: Context) : FrameLayout(context) {
             }
 
             actions.addView(miniActionBtn(
-                label = if (isPinned) "Unpin" else "Pin",
+                label = if (isPinned) (if (isBn) "আনপিন" else "Unpin") else (if (isBn) "পিন" else "Pin"),
                 accent = !isPinned,
                 onClick = {
                     if (isPinned) listener?.onUnpinNote(index, rawText)
@@ -525,7 +533,7 @@ class NotepadClipboardPanelView(context: Context) : FrameLayout(context) {
                 tag = if (isPinned) "panel_unpin_$index" else "panel_pin_$index"
             })
             actions.addView(miniActionBtn(
-                label = "Edit",
+                label = if (isBn) "এডিট" else "Edit",
                 accent = false,
                 onClick = {
                     if (isPinned) listener?.onEditPinned(index, rawText)

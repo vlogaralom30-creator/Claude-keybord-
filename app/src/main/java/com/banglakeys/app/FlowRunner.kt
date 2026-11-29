@@ -7,8 +7,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import kotlinx.coroutines.delay
 
 /**
- * Coroutine-ভিত্তিক Multi-step App Flow Runner (Pack G, Pack H, Camera shutter)।
- * Main thread ব্লক না করে 300ms পরপর screen poll করে।
+ * Coroutine-based Multi-step App Flow Runner (AI chat, messaging, calls, Chrome, search, shutter).
  */
 class FlowRunner(private val ctx: Context) {
 
@@ -20,6 +19,18 @@ class FlowRunner(private val ctx: Context) {
         private val DEFAULT_SEND_HINTS = listOf("send", "send message", "submit", "পাঠান", "পাঠাও")
         private val SHUTTER_HINTS = listOf("shutter", "capture", "take photo", "take picture", "ছবি তুলুন", "ক্যাপচার")
     }
+
+    private fun pick(en: String, bn: String): String = AppLocale.pick(ctx, en, bn)
+
+    private fun needA11y(): String = pick(
+        "⚠️ Enable Accessibility (open EMO Control Center)",
+        "⚠️ Accessibility চালু করুন (EMO কন্ট্রোল খুলুন)"
+    )
+
+    private fun blockedMsg(): String = pick(
+        "🔒 Assistant blocked in this app",
+        "🔒 এই app-এ assistant বন্ধ"
+    )
 
     suspend fun waitFor(timeoutMs: Long, pollMs: Long = POLL_MS, condition: () -> Boolean): Boolean {
         val deadline = System.currentTimeMillis() + timeoutMs
@@ -74,29 +85,28 @@ class FlowRunner(private val ctx: Context) {
         send: Boolean,
         onProgress: (String) -> Unit = {}
     ): String {
-        val svc = AssistantAccessibilityService.instance
-            ?: return "⚠️ Accessibility চালু করুন (EMO কন্ট্রোল খুলুন)"
-        val appLabel = flow?.key ?: "এই app"
+        val svc = AssistantAccessibilityService.instance ?: return needA11y()
+        val appLabel = flow?.key ?: pick("this app", "এই app")
         val openTimeout = maxOf(flow?.openTimeoutMs ?: 4000L, AssistantPrefs.appFlowTimeoutMs(ctx))
         val stepTimeout = maxOf(flow?.stepTimeoutMs ?: 4000L, AssistantPrefs.appFlowTimeoutMs(ctx))
 
         if (flow != null) {
             AssistantLog.d("FlowRunner.runAppChat: launching ${flow.key}, send=$send")
-            onProgress("${flow.key} খোলা হচ্ছে...")
+            onProgress(pick("Opening ${flow.key}…", "${flow.key} খোলা হচ্ছে..."))
             if (!openFlowApp(flow)) {
-                return "❌ ${flow.key} অ্যাপটি ফোনে পাইনি"
+                return pick("❌ ${flow.key} app not installed", "❌ ${flow.key} অ্যাপটি ফোনে পাইনি")
             }
             val inFg = svc.waitForPackage(flow.packages, openTimeout)
             AssistantLog.d("FlowRunner.runAppChat: waitForPackage(${flow.packages}) -> $inFg (fg=${svc.foregroundPackage()})")
             if (!inFg) {
-                return "⏱ ${flow.key} খুলতে সময় বেশি লেগেছে"
+                return pick("⏱ ${flow.key} took too long to open", "⏱ ${flow.key} খুলতে সময় বেশি লেগেছে")
             }
             delay(400)
         }
 
-        if (isBlocked(svc)) return "🔒 এই app-এ assistant বন্ধ"
+        if (isBlocked(svc)) return blockedMsg()
 
-        onProgress("$appLabel-এ লেখার বক্স খোঁজা হচ্ছে...")
+        onProgress(pick("Finding text box in $appLabel…", "$appLabel-এ লেখার বক্স খোঁজা হচ্ছে..."))
         val hints = flow?.inputHints ?: DEFAULT_INPUT_HINTS
         val inputNode = waitForValue(stepTimeout) {
             svc.findEditable()
@@ -105,33 +115,36 @@ class FlowRunner(private val ctx: Context) {
         }
         if (inputNode == null) {
             AssistantLog.d("FlowRunner.runAppChat: input not found for $appLabel (hints=$hints)")
-            return "❌ $appLabel-এ লেখার বক্স পাইনি"
+            return pick("❌ Text box not found in $appLabel", "❌ $appLabel-এ লেখার বক্স পাইনি")
         }
 
-        onProgress("লেখা বসানো হচ্ছে...")
+        onProgress(pick("Typing text…", "লেখা বসানো হচ্ছে..."))
         val typed = svc.enterText(inputNode, text)
         AssistantLog.d("FlowRunner.runAppChat: enterText -> $typed")
         if (!typed) {
-            return "❌ $appLabel-এ লেখা বসানো যায়নি"
+            return pick("❌ Could not type text in $appLabel", "❌ $appLabel-এ লেখা বসানো যায়নি")
         }
 
         if (!send) {
-            return "⌨️ $appLabel-এ লেখা হয়েছে: $text"
+            return pick("⌨️ Typed in $appLabel: $text", "⌨️ $appLabel-এ লেখা হয়েছে: $text")
         }
 
         delay(SEND_SETTLE_MS)
-        if (isBlocked(svc)) return "🔒 এই app-এ assistant বন্ধ"
+        if (isBlocked(svc)) return blockedMsg()
 
-        onProgress("Send বাটন চাপা হচ্ছে...")
+        onProgress(pick("Tapping Send…", "Send বাটন চাপা হচ্ছে..."))
         val sendHints = flow?.sendHints ?: DEFAULT_SEND_HINTS
         val sent = waitFor(2500L) {
             svc.submitFromInput(svc.findEditable() ?: inputNode, sendHints)
         }
         AssistantLog.d("FlowRunner.runAppChat: submitFromInput(send=$sendHints) -> $sent")
         return if (sent) {
-            "✅ $appLabel-এ পাঠানো হয়েছে"
+            pick("✅ Sent in $appLabel", "✅ $appLabel-এ পাঠানো হয়েছে")
         } else {
-            "⚠️ $appLabel-এ send বাটন পাইনি (লেখা বসানো আছে)"
+            pick(
+                "⚠️ Send button not found in $appLabel (text entered)",
+                "⚠️ $appLabel-এ send বাটন পাইনি (লেখা বসানো আছে)"
+            )
         }
     }
 
@@ -142,10 +155,9 @@ class FlowRunner(private val ctx: Context) {
         isUrl: Boolean,
         onProgress: (String) -> Unit = {}
     ): String {
-        val svc = AssistantAccessibilityService.instance
-            ?: return "⚠️ Accessibility চালু করুন (EMO কন্ট্রোল খুলুন)"
+        val svc = AssistantAccessibilityService.instance ?: return needA11y()
         val chromeFlow = AppFlows.find("chrome")
-            ?: return "❌ Chrome flow পাওয়া যায়নি"
+            ?: return pick("❌ Chrome flow not found", "❌ Chrome flow পাওয়া যায়নি")
         val openTimeout = maxOf(chromeFlow.openTimeoutMs, AssistantPrefs.appFlowTimeoutMs(ctx))
         val stepTimeout = maxOf(chromeFlow.stepTimeoutMs, AssistantPrefs.appFlowTimeoutMs(ctx))
 
@@ -155,12 +167,12 @@ class FlowRunner(private val ctx: Context) {
             } else {
                 "https://$urlOrQuery"
             }
-            onProgress("Chrome-এ $urlOrQuery খোলা হচ্ছে...")
+            onProgress(pick("Opening $urlOrQuery in Chrome…", "Chrome-এ $urlOrQuery খোলা হচ্ছে..."))
             val installedChromePkg = AssistantConfig.CHROME_PACKAGES.firstOrNull { pkg ->
                 runCatching { ctx.packageManager.getLaunchIntentForPackage(pkg) != null }.getOrDefault(false)
             }
-            val directIntent = android.content.Intent(
-                android.content.Intent.ACTION_VIEW,
+            val directIntent = Intent(
+                Intent.ACTION_VIEW,
                 android.net.Uri.parse(normalizedUrl)
             ).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -177,18 +189,18 @@ class FlowRunner(private val ctx: Context) {
 
         val currentPkg = svc.foregroundPackage()
         if (currentPkg.isEmpty() || chromeFlow.packages.none { currentPkg.contains(it, true) }) {
-            onProgress("Chrome খোলা হচ্ছে...")
+            onProgress(pick("Opening Chrome…", "Chrome খোলা হচ্ছে..."))
             if (!openFlowApp(chromeFlow)) {
-                return "❌ Chrome অ্যাপটি ফোনে পাইনি"
+                return pick("❌ Chrome app not installed", "❌ Chrome অ্যাপটি ফোনে পাইনি")
             }
             if (!svc.waitForPackage(chromeFlow.packages, openTimeout)) {
-                return "⏱ Chrome খুলতে সময় বেশি লেগেছে"
+                return pick("⏱ Chrome took too long to open", "⏱ Chrome খুলতে সময় বেশি লেগেছে")
             }
             delay(350)
         }
-        if (isBlocked(svc)) return "🔒 এই app-এ assistant বন্ধ"
+        if (isBlocked(svc)) return blockedMsg()
 
-        onProgress("Chrome address bar খোঁজা হচ্ছে...")
+        onProgress(pick("Finding Chrome address bar…", "Chrome address bar খোঁজা হচ্ছে..."))
         var addrInput = svc.findEditable()
         if (addrInput == null) {
             waitFor(stepTimeout) {
@@ -216,23 +228,26 @@ class FlowRunner(private val ctx: Context) {
             return if (ok) {
                 if (isUrl) "🌐 Chrome: $urlOrQuery" else "🔍 Chrome: $urlOrQuery"
             } else {
-                "⚠️ Chrome-এ address bar পাইনি"
+                pick("⚠️ Address bar not found in Chrome", "⚠️ Chrome-এ address bar পাইনি")
             }
         }
 
-        onProgress("লেখা বসানো হচ্ছে...")
+        onProgress(pick("Typing query…", "লেখা বসানো হচ্ছে..."))
         if (!svc.enterText(addrInput, urlOrQuery)) {
-            return "⚠️ Chrome-এ লেখা বসানো যায়নি"
+            return pick("⚠️ Could not type in Chrome", "⚠️ Chrome-এ লেখা বসানো যায়নি")
         }
         delay(250)
-        onProgress("Search / Go চাপা হচ্ছে...")
+        onProgress(pick("Pressing Search / Go…", "Search / Go চাপা হচ্ছে..."))
         val submitted = waitFor(2000L) {
             svc.submitFromInput(svc.findEditable() ?: addrInput, chromeFlow.sendHints)
         }
         return if (submitted) {
-            if (isUrl) "🌐 Chrome: $urlOrQuery" else "🔍 Chrome সার্চ: $urlOrQuery"
+            if (isUrl) "🌐 Chrome: $urlOrQuery" else pick("🔍 Chrome search: $urlOrQuery", "🔍 Chrome সার্চ: $urlOrQuery")
         } else {
-            "⚠️ Chrome-এ Go/Search চাপা যায়নি (লেখা বসানো আছে)"
+            pick(
+                "⚠️ Could not press Go/Search in Chrome (text entered)",
+                "⚠️ Chrome-এ Go/Search চাপা যায়নি (লেখা বসানো আছে)"
+            )
         }
     }
 
@@ -241,28 +256,27 @@ class FlowRunner(private val ctx: Context) {
         query: String,
         onProgress: (String) -> Unit = {}
     ): String {
-        val svc = AssistantAccessibilityService.instance
-            ?: return "⚠️ Accessibility চালু করুন (EMO কন্ট্রোল খুলুন)"
-        val appLabel = flow?.key ?: "স্ক্রিন"
+        val svc = AssistantAccessibilityService.instance ?: return needA11y()
+        val appLabel = flow?.key ?: pick("Screen", "স্ক্রিন")
         val openTimeout = maxOf(flow?.openTimeoutMs ?: 4000L, AssistantPrefs.appFlowTimeoutMs(ctx))
         val stepTimeout = maxOf(flow?.stepTimeoutMs ?: 4000L, AssistantPrefs.appFlowTimeoutMs(ctx))
 
         if (flow != null) {
             val currentPkg = svc.foregroundPackage()
             if (currentPkg.isEmpty() || flow.packages.none { currentPkg.contains(it, true) }) {
-                onProgress("${flow.key} খোলা হচ্ছে...")
+                onProgress(pick("Opening ${flow.key}…", "${flow.key} খোলা হচ্ছে..."))
                 if (!openFlowApp(flow)) {
-                    return "❌ ${flow.key} অ্যাপটি ফোনে পাইনি"
+                    return pick("❌ ${flow.key} app not installed", "❌ ${flow.key} অ্যাপটি ফোনে পাইনি")
                 }
                 if (!svc.waitForPackage(flow.packages, openTimeout)) {
-                    return "⏱ ${flow.key} খুলতে সময় বেশি লেগেছে"
+                    return pick("⏱ ${flow.key} took too long to open", "⏱ ${flow.key} খুলতে সময় বেশি লেগেছে")
                 }
                 delay(450)
             }
         }
-        if (isBlocked(svc)) return "🔒 এই app-এ assistant বন্ধ"
+        if (isBlocked(svc)) return blockedMsg()
 
-        onProgress("$appLabel-এ Search খোঁজা হচ্ছে...")
+        onProgress(pick("Finding Search in $appLabel…", "$appLabel-এ Search খোঁজা হচ্ছে..."))
         val searchHints = flow?.searchHints?.ifEmpty { null }
             ?: listOf("search", "search youtube", "search facebook", "discover", "সার্চ", "খুঁজুন")
         var inputNode = svc.findEditable()
@@ -271,28 +285,28 @@ class FlowRunner(private val ctx: Context) {
                 svc.clickByHints(searchHints)
             }
             if (!clickedSearch) {
-                return "⚠️ $appLabel-এ search বাটন পাইনি"
+                return pick("⚠️ Search button not found in $appLabel", "⚠️ $appLabel-এ search বাটন পাইনি")
             }
             delay(350)
             inputNode = waitForValue(stepTimeout) { svc.findEditable() }
         }
         if (inputNode == null) {
-            return "⚠️ $appLabel-এ search বক্স পাইনি"
+            return pick("⚠️ Search box not found in $appLabel", "⚠️ $appLabel-এ search বক্স পাইনি")
         }
 
-        onProgress("সার্চ লেখা বসানো হচ্ছে...")
+        onProgress(pick("Typing search query…", "সার্চ লেখা বসানো হচ্ছে..."))
         if (!svc.enterText(inputNode, query)) {
-            return "⚠️ $appLabel-এ লেখা বসানো যায়নি"
+            return pick("⚠️ Could not type in $appLabel", "⚠️ $appLabel-এ লেখা বসানো যায়নি")
         }
         delay(250)
-        onProgress("সার্চ করা হচ্ছে...")
+        onProgress(pick("Searching…", "সার্চ করা হচ্ছে..."))
         val submitted = waitFor(2500L) {
             svc.submitFromInput(svc.findEditable() ?: inputNode, flow?.sendHints ?: listOf("search", "go", "submit"))
         }
         return if (submitted) {
-            "🔍 $appLabel সার্চ: $query"
+            pick("🔍 $appLabel search: $query", "🔍 $appLabel সার্চ: $query")
         } else {
-            "⚠️ $appLabel-এ search submit করা যায়নি"
+            pick("⚠️ Could not submit search in $appLabel", "⚠️ $appLabel-এ search submit করা যায়নি")
         }
     }
 
@@ -301,36 +315,35 @@ class FlowRunner(private val ctx: Context) {
         text: String?,
         onProgress: (String) -> Unit = {}
     ): String {
-        val svc = AssistantAccessibilityService.instance
-            ?: return "⚠️ Accessibility চালু করুন (EMO কন্ট্রোল খুলুন)"
-        val appLabel = flow?.key ?: AssistantMemory.appKeyFromPackage(svc.foregroundPackage()) ?: "অ্যাপ"
+        val svc = AssistantAccessibilityService.instance ?: return needA11y()
+        val appLabel = flow?.key ?: AssistantMemory.appKeyFromPackage(svc.foregroundPackage()) ?: pick("App", "অ্যাপ")
         val openTimeout = maxOf(flow?.openTimeoutMs ?: 4000L, AssistantPrefs.appFlowTimeoutMs(ctx))
         val stepTimeout = maxOf(flow?.stepTimeoutMs ?: 4000L, AssistantPrefs.appFlowTimeoutMs(ctx))
 
         if (flow != null) {
             val currentPkg = svc.foregroundPackage()
             if (currentPkg.isEmpty() || flow.packages.none { currentPkg.contains(it, true) }) {
-                onProgress("${flow.key} খোলা হচ্ছে...")
+                onProgress(pick("Opening ${flow.key}…", "${flow.key} খোলা হচ্ছে..."))
                 if (!openFlowApp(flow)) {
-                    return "❌ ${flow.key} অ্যাপটি ফোনে পাইনি"
+                    return pick("❌ ${flow.key} app not installed", "❌ ${flow.key} অ্যাপটি ফোনে পাইনি")
                 }
                 if (!svc.waitForPackage(flow.packages, openTimeout)) {
-                    return "⏱ ${flow.key} খুলতে সময় বেশি লেগেছে"
+                    return pick("⏱ ${flow.key} took too long to open", "⏱ ${flow.key} খুলতে সময় বেশি লেগেছে")
                 }
                 delay(400)
             }
         }
-        if (isBlocked(svc)) return "🔒 এই app-এ assistant বন্ধ"
+        if (isBlocked(svc)) return blockedMsg()
 
         val commentBoxHints = listOf("add a comment", "add comment", "write a comment", "comment", "কমেন্ট")
         var commentInput = svc.findEditable()
         if (commentInput == null) {
-            onProgress("$appLabel-এ কমেন্ট বাটন খোঁজা হচ্ছে...")
+            onProgress(pick("Finding Comment button in $appLabel…", "$appLabel-এ কমেন্ট বাটন খোঁজা হচ্ছে..."))
             val opened = waitFor(stepTimeout) {
                 svc.clickByHints(listOf("comments", "comment", "add a comment", "write a comment", "কমেন্ট"))
             }
             if (!opened) {
-                return "⚠️ $appLabel-এ কমেন্ট বাটন পাইনি"
+                return pick("⚠️ Comment button not found in $appLabel", "⚠️ $appLabel-এ কমেন্ট বাটন পাইনি")
             }
             delay(450)
             commentInput = waitForValue(stepTimeout) {
@@ -338,26 +351,33 @@ class FlowRunner(private val ctx: Context) {
             }
         }
         if (text == null) {
-            return if (commentInput != null) "💬 $appLabel কমেন্ট বক্স খোলা হয়েছে" else "💬 কমেন্ট খোলা হয়েছে"
+            return if (commentInput != null) {
+                pick("💬 Opened $appLabel comment box", "💬 $appLabel কমেন্ট বক্স খোলা হয়েছে")
+            } else {
+                pick("💬 Opened comments", "💬 কমেন্ট খোলা হয়েছে")
+            }
         }
         if (commentInput == null) {
-            return "⚠️ $appLabel-এ কমেন্ট লেখার বক্স পাইনি"
+            return pick("⚠️ Comment box not found in $appLabel", "⚠️ $appLabel-এ কমেন্ট লেখার বক্স পাইনি")
         }
 
-        onProgress("কমেন্ট লেখা হচ্ছে...")
+        onProgress(pick("Writing comment…", "কমেন্ট লেখা হচ্ছে..."))
         if (!svc.enterText(commentInput, text)) {
-            return "⚠️ $appLabel-এ কমেন্ট লেখা যায়নি"
+            return pick("⚠️ Could not write comment in $appLabel", "⚠️ $appLabel-এ কমেন্ট লেখা যায়নি")
         }
         delay(SEND_SETTLE_MS)
-        onProgress("কমেন্ট পোস্ট করা হচ্ছে...")
+        onProgress(pick("Posting comment…", "কমেন্ট পোস্ট করা হচ্ছে..."))
         val sendHints = flow?.sendHints ?: listOf("send", "post", "comment", "পাঠান", "পোস্ট")
         val sent = waitFor(2500L) {
             svc.submitFromInput(svc.findEditable() ?: commentInput, sendHints)
         }
         return if (sent) {
-            "💬 $appLabel-এ কমেন্ট পোস্ট: $text"
+            pick("💬 Comment posted in $appLabel: $text", "💬 $appLabel-এ কমেন্ট পোস্ট: $text")
         } else {
-            "⚠️ $appLabel-এ কমেন্ট send বাটন পাইনি (লেখা বসানো আছে)"
+            pick(
+                "⚠️ Comment Send button not found in $appLabel (text entered)",
+                "⚠️ $appLabel-এ কমেন্ট send বাটন পাইনি (লেখা বসানো আছে)"
+            )
         }
     }
 
@@ -367,9 +387,8 @@ class FlowRunner(private val ctx: Context) {
         text: String? = null,
         onProgress: (String) -> Unit = {}
     ): String {
-        val svc = AssistantAccessibilityService.instance
-            ?: return "⚠️ Accessibility চালু করুন (EMO কন্ট্রোল খুলুন)"
-        if (isBlocked(svc)) return "🔒 এই app-এ assistant বন্ধ"
+        val svc = AssistantAccessibilityService.instance ?: return needA11y()
+        if (isBlocked(svc)) return blockedMsg()
 
         val flow = appKey?.let { AppFlows.find(it) }
             ?: AssistantMemory.appKeyFromPackage(svc.foregroundPackage())?.let { AppFlows.find(it) }
@@ -397,48 +416,56 @@ class FlowRunner(private val ctx: Context) {
                 val ok = waitFor(stepTimeout) {
                     svc.clickByHints(listOf("subscribe", "সাবস্ক্রাইব"))
                 }
-                if (ok) "🔔 Subscribe করা হয়েছে" else "⚠️ Subscribe বাটন স্ক্রিনে পাইনি"
+                if (ok) {
+                    pick("🔔 Subscribed", "🔔 Subscribe করা হয়েছে")
+                } else {
+                    pick("⚠️ Subscribe button not found on screen", "⚠️ Subscribe বাটন স্ক্রিনে পাইনি")
+                }
             }
             AppActionType.FOLLOW -> {
                 val ok = waitFor(stepTimeout) {
                     svc.clickByHints(listOf("follow", "ফলো"))
                 }
-                if (ok) "➕ Follow করা হয়েছে" else "⚠️ Follow বাটন স্ক্রিনে পাইনি"
+                if (ok) {
+                    pick("➕ Followed", "➕ Follow করা হয়েছে")
+                } else {
+                    pick("⚠️ Follow button not found on screen", "⚠️ Follow বাটন স্ক্রিনে পাইনি")
+                }
             }
             AppActionType.REFRESH -> {
                 if (svc.clickByHints(listOf("refresh", "reload", "রিফ্রেশ"))) {
-                    return "🔄 পেজ রিফ্রেশ হয়েছে"
+                    return pick("🔄 Page refreshed", "🔄 পেজ রিফ্রেশ হয়েছে")
                 }
                 if (svc.clickByHints(listOf("more options", "more", "menu"))) {
                     delay(350)
                     if (svc.clickByHints(listOf("refresh", "reload", "রিফ্রেশ"))) {
-                        return "🔄 পেজ রিফ্রেশ হয়েছে"
+                        return pick("🔄 Page refreshed", "🔄 পেজ রিফ্রেশ হয়েছে")
                     }
                 }
-                "⚠️ Refresh বাটন পাইনি"
+                pick("⚠️ Refresh button not found", "⚠️ Refresh বাটন পাইনি")
             }
             AppActionType.NEW_TAB -> {
                 if (svc.clickByHints(listOf("new tab", "নতুন ট্যাব"))) {
-                    return "🗂️ নতুন ট্যাব খোলা হয়েছে"
+                    return pick("🗂️ New tab opened", "🗂️ নতুন ট্যাব খোলা হয়েছে")
                 }
                 if (svc.clickByHints(listOf("more options", "more", "tab_switcher_button", "switch or close tabs"))) {
                     delay(350)
                     if (svc.clickByHints(listOf("new tab", "নতুন ট্যাব", "create new tab"))) {
-                        return "🗂️ নতুন ট্যাব খোলা হয়েছে"
+                        return pick("🗂️ New tab opened", "🗂️ নতুন ট্যাব খোলা হয়েছে")
                     }
                 }
-                "⚠️ New Tab বাটন পাইনি"
+                pick("⚠️ New Tab button not found", "⚠️ New Tab বাটন পাইনি")
             }
             AppActionType.FULLSCREEN -> {
                 if (svc.clickByHints(listOf("enter fullscreen", "fullscreen", "full screen", "exit fullscreen", "ফুলস্ক্রিন"))) {
-                    "⛶ Fullscreen বদলানো হয়েছে"
+                    pick("⛶ Fullscreen toggled", "⛶ Fullscreen বদলানো হয়েছে")
                 } else {
                     svc.tapCenter()
                     delay(200)
                     if (svc.clickByHints(listOf("enter fullscreen", "fullscreen", "full screen", "exit fullscreen"))) {
-                        "⛶ Fullscreen বদলানো হয়েছে"
+                        pick("⛶ Fullscreen toggled", "⛶ Fullscreen বদলানো হয়েছে")
                     } else {
-                        "⚠️ Fullscreen বাটন পাইনি"
+                        pick("⚠️ Fullscreen button not found", "⚠️ Fullscreen বাটন পাইনি")
                     }
                 }
             }
@@ -446,17 +473,25 @@ class FlowRunner(private val ctx: Context) {
                 val ok = waitFor(2500L) {
                     svc.clickByHints(listOf("end call", "hang up", "disconnect", "decline", "call_end", "কল কাটুন"))
                 }
-                if (ok) "📵 কল কাটা হয়েছে" else "⚠️ কল কাটার বাটন স্ক্রিনে পাইনি"
+                if (ok) {
+                    pick("📵 Call ended", "📵 কল কাটা হয়েছে")
+                } else {
+                    pick("⚠️ End Call button not found on screen", "⚠️ কল কাটার বাটন স্ক্রিনে পাইনি")
+                }
             }
             AppActionType.SPEAKER_ON, AppActionType.SPEAKER_OFF -> {
                 val ok = svc.clickByHints(listOf("speaker", "speakerphone", "audio output", "স্পিকার"))
                 if (ok) {
-                    if (action == AppActionType.SPEAKER_ON) "🔊 Speaker চালু করা হয়েছে" else "🔈 Speaker বদলানো হয়েছে"
+                    if (action == AppActionType.SPEAKER_ON) {
+                        pick("🔊 Speaker enabled", "🔊 Speaker চালু করা হয়েছে")
+                    } else {
+                        pick("🔈 Speaker toggled", "🔈 Speaker বদলানো হয়েছে")
+                    }
                 } else {
-                    "⚠️ Speaker বাটন স্ক্রিনে পাইনি"
+                    pick("⚠️ Speaker button not found on screen", "⚠️ Speaker বাটন স্ক্রিনে পাইনি")
                 }
             }
-            AppActionType.COMMENT -> "💬 কমেন্ট"
+            AppActionType.COMMENT -> pick("💬 Comment", "💬 কমেন্ট")
         }
     }
 
@@ -521,23 +556,23 @@ class FlowRunner(private val ctx: Context) {
         onProgress: (String) -> Unit
     ): String? {
         AssistantLog.d("FlowRunner: opening ${flow.key} for contact='$contact'")
-        onProgress("${flow.key} খোলা হচ্ছে...")
+        onProgress(pick("Opening ${flow.key}…", "${flow.key} খোলা হচ্ছে..."))
         if (!openFlowApp(flow)) {
-            return "❌ ${flow.key} অ্যাপটি ফোনে পাইনি"
+            return pick("❌ ${flow.key} app not installed", "❌ ${flow.key} অ্যাপটি ফোনে পাইনি")
         }
         if (!svc.waitForPackage(flow.packages, openTimeout)) {
-            return "⏱ ${flow.key} খুলতে সময় বেশি লেগেছে"
+            return pick("⏱ ${flow.key} took too long to open", "⏱ ${flow.key} খুলতে সময় বেশি লেগেছে")
         }
-        if (isBlocked(svc)) return "🔒 এই app-এ assistant বন্ধ"
+        if (isBlocked(svc)) return blockedMsg()
         delay(500)
 
-        onProgress("${flow.key}-তে Search খোঁজা হচ্ছে...")
+        onProgress(pick("Finding Search in ${flow.key}…", "${flow.key}-তে Search খোঁজা হচ্ছে..."))
         val searchClicked = waitFor(stepTimeout) {
             svc.clickByHints(flow.searchHints)
         }
         AssistantLog.d("FlowRunner(${flow.key}): click search(${flow.searchHints}) -> $searchClicked")
         if (!searchClicked) {
-            return "⚠️ ${flow.key}-তে search বাটন পাইনি"
+            return pick("⚠️ Search button not found in ${flow.key}", "⚠️ ${flow.key}-তে search বাটন পাইনি")
         }
         delay(350)
 
@@ -546,16 +581,16 @@ class FlowRunner(private val ctx: Context) {
         }
         if (searchInput == null) {
             AssistantLog.d("FlowRunner(${flow.key}): search input not found")
-            return "⚠️ ${flow.key}-তে search বক্স পাইনি"
+            return pick("⚠️ Search box not found in ${flow.key}", "⚠️ ${flow.key}-তে search বক্স পাইনি")
         }
-        onProgress("$contact খোঁজা হচ্ছে...")
+        onProgress(pick("Searching $contact…", "$contact খোঁজা হচ্ছে..."))
         val variants = contactVariants(contact)
         val queryName = variants.firstOrNull { it != contact && it.length >= 2 && it.any { ch -> ch in 'a'..'z' || ch in 'A'..'Z' } }
             ?: contact
         val entered = svc.enterText(searchInput, queryName)
         AssistantLog.d("FlowRunner(${flow.key}): enterText(<redacted>) -> $entered")
         if (!entered) {
-            return "⚠️ ${flow.key}-তে নাম লেখা যায়নি"
+            return pick("⚠️ Could not type name in ${flow.key}", "⚠️ ${flow.key}-তে নাম লেখা যায়নি")
         }
         delay(600)
 
@@ -571,13 +606,13 @@ class FlowRunner(private val ctx: Context) {
         }
         if (resultNode == null) {
             AssistantLog.d("FlowRunner(${flow.key}): contact '$contact' not found in results (variants=$variants)")
-            return "⚠️ ${flow.key}-তে '$contact' খুঁজে পাইনি"
+            return pick("⚠️ '$contact' not found in ${flow.key}", "⚠️ ${flow.key}-তে '$contact' খুঁজে পাইনি")
         }
-        onProgress("$contact-এ ক্লিক করা হচ্ছে...")
+        onProgress(pick("Opening chat with $contact…", "$contact-এ ক্লিক করা হচ্ছে..."))
         val clickedContact = svc.clickNode(resultNode)
         AssistantLog.d("FlowRunner(${flow.key}): click contact node -> $clickedContact")
         if (!clickedContact) {
-            return "⚠️ ${flow.key}-তে '$contact'-এ ক্লিক করা যায়নি"
+            return pick("⚠️ Could not open '$contact' in ${flow.key}", "⚠️ ${flow.key}-তে '$contact'-এ ক্লিক করা যায়নি")
         }
         delay(500)
         return null
@@ -589,8 +624,7 @@ class FlowRunner(private val ctx: Context) {
         video: Boolean,
         onProgress: (String) -> Unit = {}
     ): String {
-        val svc = AssistantAccessibilityService.instance
-            ?: return "⚠️ Accessibility চালু করুন (EMO কন্ট্রোল খুলুন)"
+        val svc = AssistantAccessibilityService.instance ?: return needA11y()
         val openTimeout = maxOf(flow.openTimeoutMs, AssistantPrefs.appFlowTimeoutMs(ctx))
         val stepTimeout = maxOf(flow.stepTimeoutMs, AssistantPrefs.appFlowTimeoutMs(ctx))
 
@@ -599,15 +633,21 @@ class FlowRunner(private val ctx: Context) {
 
         val callHints = if (video) flow.videoCallHints else flow.audioCallHints
         val callLabel = if (video) "video call" else "audio call"
-        onProgress("${flow.key}-তে $callLabel করা হচ্ছে...")
+        onProgress(pick("Starting $callLabel on ${flow.key}…", "${flow.key}-তে $callLabel করা হচ্ছে..."))
         val callClicked = waitFor(stepTimeout) {
             svc.clickByHints(callHints)
         }
         AssistantLog.d("FlowRunner(${flow.key}): click $callLabel($callHints) -> $callClicked")
         return if (callClicked) {
-            "📞 ${flow.key}-তে $contact-কে $callLabel শুরু হয়েছে (best effort)"
+            pick(
+                "📞 Started $callLabel to $contact on ${flow.key}",
+                "📞 ${flow.key}-তে $contact-কে $callLabel শুরু হয়েছে (best effort)"
+            )
         } else {
-            "⚠️ ${flow.key}-তে $callLabel বাটন পাইনি"
+            pick(
+                "⚠️ $callLabel button not found on ${flow.key}",
+                "⚠️ ${flow.key}-তে $callLabel বাটন পাইনি"
+            )
         }
     }
 
@@ -618,44 +658,49 @@ class FlowRunner(private val ctx: Context) {
         send: Boolean,
         onProgress: (String) -> Unit = {}
     ): String {
-        val svc = AssistantAccessibilityService.instance
-            ?: return "⚠️ Accessibility চালু করুন (EMO কন্ট্রোল খুলুন)"
+        val svc = AssistantAccessibilityService.instance ?: return needA11y()
         val openTimeout = maxOf(flow.openTimeoutMs, AssistantPrefs.appFlowTimeoutMs(ctx))
         val stepTimeout = maxOf(flow.stepTimeoutMs, AssistantPrefs.appFlowTimeoutMs(ctx))
 
         val err = openSearchAndSelectContact(svc, flow, contact, openTimeout, stepTimeout, onProgress)
         if (err != null) return err
 
-        if (isBlocked(svc)) return "🔒 এই app-এ assistant বন্ধ"
+        if (isBlocked(svc)) return blockedMsg()
 
-        onProgress("মেসেজ বক্স খোঁজা হচ্ছে...")
+        onProgress(pick("Finding message box…", "মেসেজ বক্স খোঁজা হচ্ছে..."))
         val msgInput = waitForValue(stepTimeout) {
             svc.findEditable() ?: svc.findByHints(flow.inputHints)
         }
         if (msgInput == null) {
             AssistantLog.d("FlowRunner(${flow.key}): message input not found")
-            return "⚠️ ${flow.key}-তে মেসেজ লেখার বক্স পাইনি"
+            return pick("⚠️ Message box not found in ${flow.key}", "⚠️ ${flow.key}-তে মেসেজ লেখার বক্স পাইনি")
         }
-        onProgress("মেসেজ লেখা হচ্ছে...")
+        onProgress(pick("Typing message…", "মেসেজ লেখা হচ্ছে..."))
         if (!svc.enterText(msgInput, text)) {
-            return "⚠️ ${flow.key}-তে মেসেজ লেখা যায়নি"
+            return pick("⚠️ Could not type message in ${flow.key}", "⚠️ ${flow.key}-তে মেসেজ লেখা যায়নি")
         }
         if (!send) {
-            return "⌨️ ${flow.key}-তে $contact-এর বক্সে লেখা হয়েছে"
+            return pick(
+                "⌨️ Typed message to $contact on ${flow.key}",
+                "⌨️ ${flow.key}-তে $contact-এর বক্সে লেখা হয়েছে"
+            )
         }
 
         delay(SEND_SETTLE_MS)
-        if (isBlocked(svc)) return "🔒 এই app-এ assistant বন্ধ"
+        if (isBlocked(svc)) return blockedMsg()
 
-        onProgress("মেসেজ পাঠানো হচ্ছে...")
+        onProgress(pick("Sending message…", "মেসেজ পাঠানো হচ্ছে..."))
         val sent = waitFor(2500L) {
             svc.submitFromInput(svc.findEditable() ?: msgInput, flow.sendHints)
         }
         AssistantLog.d("FlowRunner(${flow.key}): submitFromInput(send=$send) -> $sent")
         return if (sent) {
-            "✅ ${flow.key}-তে $contact-কে পাঠানো হয়েছে"
+            pick("✅ Sent to $contact on ${flow.key}", "✅ ${flow.key}-তে $contact-কে পাঠানো হয়েছে")
         } else {
-            "⚠️ ${flow.key}-তে send বাটন পাইনি (লেখা বসানো আছে)"
+            pick(
+                "⚠️ Send button not found on ${flow.key} (message typed)",
+                "⚠️ ${flow.key}-তে send বাটন পাইনি (লেখা বসানো আছে)"
+            )
         }
     }
 
@@ -663,11 +708,15 @@ class FlowRunner(private val ctx: Context) {
 
     suspend fun tapShutterIfPresent(): String {
         val svc = AssistantAccessibilityService.instance
-            ?: return "📷 ক্যামেরা খোলা হয়েছে"
+            ?: return pick("📷 Camera opened", "📷 ক্যামেরা খোলা হয়েছে")
         val clicked = waitFor(2500L) {
             svc.clickByHints(SHUTTER_HINTS)
         }
         AssistantLog.d("FlowRunner.tapShutterIfPresent -> $clicked")
-        return if (clicked) "📸 ছবি তোলা হয়েছে" else "📷 ক্যামেরা খোলা হয়েছে (shutter বাটন পাননি)"
+        return if (clicked) {
+            pick("📸 Photo taken", "📸 ছবি তোলা হয়েছে")
+        } else {
+            pick("📷 Camera opened (shutter button not found)", "📷 ক্যামেরা খোলা হয়েছে (shutter বাটন পাননি)")
+        }
     }
 }

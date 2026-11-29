@@ -1,6 +1,7 @@
 package com.banglakeys.app.robot
 
 import android.app.Activity
+import android.content.Context
 import android.graphics.Color
 import android.os.Bundle
 import android.view.Gravity
@@ -10,6 +11,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.banglakeys.app.AppLocale
 
 /**
  * Phase 1 standalone test — উপরে RobotBrain-চালিত face (`RobotFaceView`),
@@ -23,8 +25,14 @@ class RobotFaceDemoActivity : Activity() {
     private val d get() = resources.displayMetrics.density
     private fun dp(v: Int): Int = (v * d).toInt()
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLocale.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        AppLocale.refresh(this)
         super.onCreate(savedInstanceState)
+        val isBn = AppLocale.isBangla(this)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -55,7 +63,7 @@ class RobotFaceDemoActivity : Activity() {
             setPadding(dp(8), dp(6), dp(12), dp(4))
         }
         val backBtn = Button(this).apply {
-            text = "← ফিরে যান"
+            text = if (isBn) "← ফিরে যান" else "← Back"
             textSize = 12f
             tag = "robot_demo_back_btn"
             setTextColor(Color.WHITE)
@@ -89,7 +97,7 @@ class RobotFaceDemoActivity : Activity() {
             setPadding(dp(12), dp(8), dp(12), dp(12))
         }
         buttonArea.addView(TextView(this).apply {
-            text = "🧪 Fake Event (ট্যাপ করে Brain পরীক্ষা করুন)"
+            text = if (isBn) "🧪 ফেক ইভেন্ট (ট্যাপ করে Brain পরীক্ষা করুন)" else "🧪 Test Events (Tap to test Brain)"
             setTextColor(Color.parseColor("#CFD8E3"))
             textSize = 13.5f
             setPadding(dp(4), 0, 0, dp(6))
@@ -97,24 +105,24 @@ class RobotFaceDemoActivity : Activity() {
 
         val events: List<Triple<String, String, RobotEvent>> = listOf(
             Triple("event_tap", "👋 Tap", RobotEvent.Tap),
-            Triple("event_long_press", "🤗 Long press (আদর)", RobotEvent.LongPress),
-            Triple("event_shake", "📳 Shake (ঝাঁকি)", RobotEvent.Shake),
-            Triple("event_lift", "✋ Lift (তোলা)", RobotEvent.Lift),
-            Triple("event_face_down", "⬇️ Face down (জোর ঘুম)", RobotEvent.FaceDown),
-            Triple("event_face_up", "⬆️ Face up (জাগা)", RobotEvent.FaceUp),
-            Triple("event_clap", "👏 Clap", RobotEvent.Clap),
-            Triple("event_loud_sound", "🔊 Loud sound", RobotEvent.LoudSound),
-            Triple("event_voice_heard", "🎙️ Voice heard", RobotEvent.VoiceHeard),
-            Triple("event_battery_low", "🔋 Battery low", RobotEvent.BatteryLow),
-            Triple("event_charging", "⚡ Charging", RobotEvent.Charging),
-            Triple("event_dark", "🌑 Dark", RobotEvent.Dark),
-            Triple("event_bright", "☀️ Bright", RobotEvent.Bright),
-            Triple("event_typing_fast", "⌨️ Typing fast", RobotEvent.TypingFast),
-            Triple("event_typing_slow", "🐢 Typing slow", RobotEvent.TypingSlow),
-            Triple("event_backspace_burst", "⌫ Backspace burst", RobotEvent.BackspaceBurst),
-            Triple("event_keyword_love", "❤️ Keyword: love", RobotEvent.KeywordLove),
-            Triple("event_keyword_anger", "😡 Keyword: anger", RobotEvent.KeywordAnger),
-            Triple("event_message_sent", "📤 Message sent", RobotEvent.MessageSent),
+            Triple("event_long_press", if (isBn) "🤗 লং প্রেস (আদর)" else "🤗 Long press (Pet)", RobotEvent.LongPress),
+            Triple("event_shake", if (isBn) "📳 শেক (ঝাঁকি)" else "📳 Shake", RobotEvent.Shake),
+            Triple("event_lift", if (isBn) "✋ লিফট (তোলা)" else "✋ Lift", RobotEvent.Lift),
+            Triple("event_face_down", if (isBn) "⬇️ উপুড় (জোর ঘুম)" else "⬇️ Face down (Sleep)", RobotEvent.FaceDown),
+            Triple("event_face_up", if (isBn) "⬆️ চিৎ (জাগা)" else "⬆️ Face up (Wake)", RobotEvent.FaceUp),
+            Triple("event_clap", if (isBn) "👏 তালি" else "👏 Clap", RobotEvent.Clap),
+            Triple("event_loud_sound", if (isBn) "🔊 জোরে শব্দ" else "🔊 Loud sound", RobotEvent.LoudSound),
+            Triple("event_voice_heard", if (isBn) "🎙️ ভয়েস শোনা" else "🎙️ Voice heard", RobotEvent.VoiceHeard),
+            Triple("event_battery_low", if (isBn) "🔋 ব্যাটারি কম" else "🔋 Battery low", RobotEvent.BatteryLow),
+            Triple("event_charging", if (isBn) "⚡ চার্জিং" else "⚡ Charging", RobotEvent.Charging),
+            Triple("event_dark", if (isBn) "🌑 অন্ধকার" else "🌑 Dark", RobotEvent.Dark),
+            Triple("event_bright", if (isBn) "☀️ আলো" else "☀️ Bright", RobotEvent.Bright),
+            Triple("event_typing_fast", if (isBn) "⌨️ দ্রুত টাইপ" else "⌨️ Typing fast", RobotEvent.TypingFast),
+            Triple("event_typing_slow", if (isBn) "🐢 ধীর টাইপ" else "🐢 Typing slow", RobotEvent.TypingSlow),
+            Triple("event_backspace_burst", if (isBn) "⌫ বেশি ব্যাকস্পেস" else "⌫ Backspace burst", RobotEvent.BackspaceBurst),
+            Triple("event_keyword_love", if (isBn) "❤️ শব্দ: ভালোবাসা" else "❤️ Keyword: love", RobotEvent.KeywordLove),
+            Triple("event_keyword_anger", if (isBn) "😡 শব্দ: রাগ" else "😡 Keyword: anger", RobotEvent.KeywordAnger),
+            Triple("event_message_sent", if (isBn) "📤 মেসেজ পাঠানো" else "📤 Message sent", RobotEvent.MessageSent),
         )
 
         val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -145,7 +153,7 @@ class RobotFaceDemoActivity : Activity() {
         buttonArea.addView(grid)
 
         buttonArea.addView(Button(this).apply {
-            text = "🗑️ সব Memory মুছে ফেলো (reset)"
+            text = if (isBn) "🗑️ সব মেমোরি রিসেট করুন" else "🗑️ Reset All Memory"
             tag = "btn_reset_memory"
             minimumHeight = dp(48)
             setOnClickListener {

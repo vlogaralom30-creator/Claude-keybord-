@@ -33,6 +33,8 @@ object RobotBodyRenderer {
         strokeCap = Paint.Cap.ROUND
     }
     private val collarPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val specularPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val visorGlarePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
 
     fun draw(
         canvas: Canvas,
@@ -118,6 +120,18 @@ object RobotBodyRenderer {
             pose = pose,
         )
 
+        // 3b. Cute Ear Nubs (Plush ear domes for Lavender 3D, Cyber LED Headphones for Classic Cyan)
+        drawEarAccents(
+            canvas = canvas,
+            torsoCx = torsoCx,
+            torsoCy = torsoCy,
+            bodyW = bodyW,
+            bodyH = bodyH,
+            unit = unit,
+            skin = skin,
+            nowMs = nowMs,
+        )
+
         // 4. Chubby Rounded 3D Torso Silhouette
         val torsoPath = buildChubbyTorsoPath(torsoCx, torsoCy, bodyW, bodyH, pose.legsTuckedNorm)
         bodyPaint.shader = RadialGradient(
@@ -131,9 +145,51 @@ object RobotBodyRenderer {
         canvas.drawPath(torsoPath, bodyPaint)
         bodyPaint.shader = null
 
+        // 4b. HD 3D Soft Top-Left Dome Specular Highlight + Bottom Rim Bounce Light
+        canvas.save()
+        canvas.clipPath(torsoPath)
+        val topGlareRect = RectF(
+            torsoCx - bodyW * 0.36f,
+            torsoCy - bodyH * 0.48f,
+            torsoCx + bodyW * 0.16f,
+            torsoCy - bodyH * 0.16f,
+        )
+        specularPaint.shader = RadialGradient(
+            topGlareRect.centerX(),
+            topGlareRect.centerY(),
+            (bodyW * 0.32f).coerceAtLeast(8f),
+            intArrayOf(
+                if (skin.isLightVisor) 0x58FFFFFF else 0x30AEEFFF,
+                0x00FFFFFF,
+            ),
+            floatArrayOf(0f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        canvas.drawOval(topGlareRect, specularPaint)
+        specularPaint.shader = null
+
+        val botBounceRect = RectF(
+            torsoCx - bodyW * 0.38f,
+            torsoCy + bodyH * 0.28f,
+            torsoCx + bodyW * 0.38f,
+            torsoCy + bodyH * 0.54f,
+        )
+        specularPaint.shader = LinearGradient(
+            torsoCx,
+            botBounceRect.top,
+            torsoCx,
+            botBounceRect.bottom,
+            0x00000000,
+            if (skin.isLightVisor) 0x22FFFFFF else 0x2E36D1FF,
+            Shader.TileMode.CLAMP,
+        )
+        canvas.drawOval(botBounceRect, specularPaint)
+        specularPaint.shader = null
+        canvas.restore()
+
         bodyRimPaint.color = skin.bodyRim
-        bodyRimPaint.alpha = if (skin.isLightVisor) 115 else 190
-        bodyRimPaint.strokeWidth = (unit * (if (skin.isLightVisor) 0.011f else 0.015f)).coerceAtLeast(1.6f)
+        bodyRimPaint.alpha = if (skin.isLightVisor) 130 else 205
+        bodyRimPaint.strokeWidth = (unit * (if (skin.isLightVisor) 0.012f else 0.016f)).coerceAtLeast(1.6f)
         canvas.drawPath(torsoPath, bodyRimPaint)
 
         // 5. Recessed Pill Visor + Live HD Eyes / Classic Faces + Particles
@@ -161,20 +217,47 @@ object RobotBodyRenderer {
         canvas.drawRoundRect(visorRect, visorRadius, visorRadius, visorPaint)
         visorPaint.shader = null
 
+        // Curved Top Visor Glass Glare Reflection
+        canvas.save()
+        val visorClip = Path().apply { addRoundRect(visorRect, visorRadius, visorRadius, Path.Direction.CW) }
+        canvas.clipPath(visorClip)
+        val glareRect = RectF(
+            visorRect.left + visorW * 0.08f,
+            visorRect.top - visorH * 0.16f,
+            visorRect.right - visorW * 0.08f,
+            visorRect.top + visorH * 0.34f,
+        )
+        visorGlarePaint.shader = LinearGradient(
+            visorCx,
+            visorRect.top,
+            visorCx,
+            glareRect.bottom,
+            if (skin.isLightVisor) 0x55FFFFFF else 0x2AE0F8FF,
+            0x00FFFFFF,
+            Shader.TileMode.CLAMP,
+        )
+        canvas.drawOval(glareRect, visorGlarePaint)
+        visorGlarePaint.shader = null
+        canvas.restore()
+
         visorOutlinePaint.color = skin.visorOutline
-        visorOutlinePaint.strokeWidth = (unit * 0.012f).coerceAtLeast(1.5f)
+        visorOutlinePaint.strokeWidth = (unit * 0.013f).coerceAtLeast(1.6f)
         canvas.drawRoundRect(visorRect, visorRadius, visorRadius, visorOutlinePaint)
 
-        // Subtle cheek blush inside visor when happy/curious/petted
+        // Subtle cheek blush inside visor when happy/curious/petted (with cute shine dots)
         if (pose.showCheekBlush) {
             blushPaint.color = skin.blushColor
-            blushPaint.alpha = if (skin.isLightVisor) 115 else 85
+            blushPaint.alpha = if (skin.isLightVisor) 128 else 92
             val cheekY = visorCy + visorH * 0.19f
             val cheekDx = visorW * 0.30f
             val cheekRx = visorW * 0.085f
             val cheekRy = visorH * 0.075f
             canvas.drawOval(RectF(visorCx - cheekDx - cheekRx, cheekY - cheekRy, visorCx - cheekDx + cheekRx, cheekY + cheekRy), blushPaint)
             canvas.drawOval(RectF(visorCx + cheekDx - cheekRx, cheekY - cheekRy, visorCx + cheekDx + cheekRx, cheekY + cheekRy), blushPaint)
+            specularPaint.color = 0x99FFFFFF.toInt()
+            val dotR = (cheekRy * 0.32f).coerceAtLeast(1.4f)
+            canvas.drawCircle(visorCx - cheekDx - cheekRx * 0.25f, cheekY - cheekRy * 0.2f, dotR, specularPaint)
+            canvas.drawCircle(visorCx + cheekDx - cheekRx * 0.25f, cheekY - cheekRy * 0.2f, dotR, specularPaint)
         }
 
         val eyeGap = visorW * 0.43f
@@ -364,8 +447,58 @@ object RobotBodyRenderer {
             limbRimPaint.strokeWidth = (ballR * 0.16f).coerceAtLeast(1.5f)
             canvas.drawCircle(baseX, tipY, ballR, limbRimPaint)
         }
+        // HD Glossy Specular Catchlight on Antenna Ball
+        specularPaint.color = if (skin.isLightVisor) 0xCCFFFFFF.toInt() else 0xCCE6FAFF.toInt()
+        canvas.drawCircle(baseX - ballR * 0.30f, tipY - ballR * 0.32f, (ballR * 0.24f).coerceAtLeast(1.8f), specularPaint)
 
         canvas.restore()
+    }
+
+    private fun drawEarAccents(
+        canvas: Canvas,
+        torsoCx: Float,
+        torsoCy: Float,
+        bodyW: Float,
+        bodyH: Float,
+        unit: Float,
+        skin: RobotBodySkin,
+        nowMs: Long,
+    ) {
+        val earCy = torsoCy - bodyH * 0.06f
+        if (skin.isLightVisor) {
+            // Cute soft marshmallow ear-nubs on top-sides
+            val earW = unit * 0.07f
+            val earH = unit * 0.12f
+            for (side in listOf(-1f, 1f)) {
+                val ex = torsoCx + side * bodyW * 0.49f
+                val earRect = RectF(ex - earW * 0.5f, earCy - earH * 0.5f, ex + earW * 0.5f, earCy + earH * 0.5f)
+                limbPaint.shader = RadialGradient(
+                    ex - earW * 0.2f,
+                    earCy - earH * 0.2f,
+                    earH,
+                    intArrayOf(skin.bodyHighlight, skin.limbCore, skin.limbShadow),
+                    floatArrayOf(0f, 0.6f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+                canvas.drawRoundRect(earRect, earW * 0.5f, earW * 0.5f, limbPaint)
+                limbPaint.shader = null
+            }
+        } else {
+            // Cyber glowing headphone earpods for Classic Cyan robot
+            val pulse = 0.72f + 0.28f * sin((nowMs % 1800L) / 1800f * 2f * PI.toFloat())
+            val podW = unit * 0.075f
+            val podH = unit * 0.19f
+            for (side in listOf(-1f, 1f)) {
+                val ex = torsoCx + side * bodyW * 0.505f
+                val podRect = RectF(ex - podW * 0.5f, earCy - podH * 0.5f, ex + podW * 0.5f, earCy + podH * 0.5f)
+                limbPaint.color = skin.limbShadow
+                canvas.drawRoundRect(podRect, podW * 0.48f, podW * 0.48f, limbPaint)
+                limbRimPaint.color = skin.bodyRim
+                limbRimPaint.alpha = (pulse * 225).toInt().coerceIn(80, 240)
+                limbRimPaint.strokeWidth = (unit * 0.014f).coerceAtLeast(1.8f)
+                canvas.drawRoundRect(podRect, podW * 0.48f, podW * 0.48f, limbRimPaint)
+            }
+        }
     }
 
     private fun drawLegs(
@@ -400,6 +533,13 @@ object RobotBodyRenderer {
             )
             canvas.drawRoundRect(rect, r, r, limbPaint)
             limbPaint.shader = null
+
+            // Subtle cute paw/foot pad accent
+            specularPaint.color = if (skin.isLightVisor) 0x44FFFFFF else 0x5536D1FF
+            canvas.drawOval(
+                RectF(lx - legW * 0.26f, rect.bottom - legH * 0.28f, lx + legW * 0.26f, rect.bottom - legH * 0.08f),
+                specularPaint,
+            )
 
             if (!skin.isLightVisor) {
                 limbRimPaint.color = skin.bodyRim

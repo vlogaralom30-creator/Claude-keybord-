@@ -86,7 +86,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -104,16 +103,21 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Secret Message ও AES-256-GCM ভল্ট স্ক্রিন:
- *  - Per-contact passphrase (AES-256-GCM দিয়ে local storage-এ সুরক্ষিত)
- *  - BKEY1: invite তৈরি/শেয়ার/ইমপোর্ট + fingerprint যাচাই
- *  - ৩টি Glyph style (Runic / Dots / Shapes)
- *  - Manual Encrypt + Decrypt (sender contact নামসহ)
- *  - AES-256-GCM এনক্রিপ্টেড লোকাল Secret Cache (গোপন দেখুন/লুকান সুইচসহ)
+ * Secret Message & AES-256-GCM Vault screen:
+ *  - Per-contact passphrase (protected in local AES-256-GCM storage)
+ *  - BKEY1: invite generation/sharing/importing + fingerprint verification
+ *  - 3 Glyph styles (Runic / Dots / Shapes)
+ *  - Manual Encrypt + Decrypt (with sender contact name)
+ *  - AES-256-GCM encrypted local Secret Cache (with reveal/hide toggle)
  */
 class SecretComposeActivity : ComponentActivity() {
+  override fun attachBaseContext(newBase: Context) {
+    super.attachBaseContext(AppLocale.wrap(newBase))
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    AppLocale.refresh(this)
     enableEdgeToEdge()
     setContent {
       BanglaKeysTheme {
@@ -127,6 +131,8 @@ class SecretComposeActivity : ComponentActivity() {
 @Composable
 fun SecretComposeScreen(onNavigateBack: () -> Unit) {
   val context = LocalContext.current
+  val appLang by AppLocale.state.collectAsState()
+  val isBn = appLang == AppLanguage.BN
   val snackbarHostState = remember { SnackbarHostState() }
   val scope = rememberCoroutineScope()
 
@@ -159,6 +165,7 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
   var isBusy by remember { mutableStateOf(false) }
 
   fun reloadState() {
+    AppLocale.refresh(context)
     contacts = SecretConfig.getContacts(context)
     val storedActive = SecretConfig.getActiveContact(context)
     activeContact =
@@ -186,7 +193,9 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
     if (ignoreMemory) ClipboardMemory.ignoreNext(text)
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     cm.setPrimaryClip(ClipData.newPlainText(label, text))
-    scope.launch { snackbarHostState.showSnackbar("Copy হয়েছে") }
+    scope.launch {
+      snackbarHostState.showSnackbar(if (isBn) "Copy হয়েছে" else "Copied")
+    }
   }
 
   fun shareText(title: String, text: String) {
@@ -198,7 +207,9 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
     try {
       context.startActivity(Intent.createChooser(send, title))
     } catch (_: Exception) {
-      scope.launch { snackbarHostState.showSnackbar("Share করা গেল না") }
+      scope.launch {
+        snackbarHostState.showSnackbar(if (isBn) "Share করা গেল না" else "Unable to share")
+      }
     }
   }
 
@@ -208,7 +219,10 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
     if (importCode.isBlank() && SecretInvite.parse(clip) != null) {
       importCode = clip
       scope.launch {
-        snackbarHostState.showSnackbar("Clipboard-এ secret invite code পাওয়া গেছে — Import চাপুন")
+        snackbarHostState.showSnackbar(
+          if (isBn) "Clipboard-এ secret invite code পাওয়া গেছে — Import চাপুন"
+          else "Secret invite code found in clipboard — tap Import"
+        )
       }
     }
   }
@@ -219,7 +233,7 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
     snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
     topBar = {
       TopAppBar(
-        title = { Text(stringResource(R.string.secret_title)) },
+        title = { Text(appStr(R.string.secret_title)) },
         navigationIcon = {
           IconButton(
             onClick = onNavigateBack,
@@ -227,7 +241,7 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
           ) {
             Icon(
               imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-              contentDescription = stringResource(R.string.cd_back_icon),
+              contentDescription = appStr(R.string.cd_back_icon),
             )
           }
         },
@@ -258,10 +272,14 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
           ) {
             SecretSectionHeader(
               icon = Icons.Filled.Shield,
-              title = "AES-256-GCM নিরাপত্তা ও Auto-Detect",
+              title = if (isBn) "AES-256-GCM নিরাপত্তা ও Auto-Detect" else "AES-256-GCM Security & Auto-Detect",
             )
             Text(
-              text = "একই passphrase ছাড়া কেউ (মানুষ বা AI) secret লেখা পড়তে পারবে না। সব passphrase, draft ও local cache ফোনে AES-256-GCM ভল্টে এনক্রিপ্ট হয়ে থাকে।",
+              text = if (isBn) {
+                "একই passphrase ছাড়া কেউ (মানুষ বা AI) secret লেখা পড়তে পারবে না। সব passphrase, draft ও local cache ফোনে AES-256-GCM ভল্টে এনক্রিপ্ট হয়ে থাকে।"
+              } else {
+                "No one (human or AI) can read secret messages without the matching passphrase. All passphrases, drafts, and local cache stay encrypted in your phone's AES-256-GCM vault."
+              },
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -284,8 +302,12 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
                   modifier = Modifier.size(20.dp),
                 )
                 Text(
-                  text = if (aesSecured) "AES-256-GCM ভল্ট সক্রিয় (plaintext সংরক্ষণ বন্ধ)"
-                  else "লিগ্যাসি ডেটা আপগ্রেড অপেক্ষমাণ",
+                  text = if (aesSecured) {
+                    if (isBn) "AES-256-GCM ভল্ট সক্রিয় (plaintext সংরক্ষণ বন্ধ)"
+                    else "AES-256-GCM Vault Active (plaintext storage disabled)"
+                  } else {
+                    if (isBn) "লিগ্যাসি ডেটা আপগ্রেড অপেক্ষমাণ" else "Legacy data upgrade pending"
+                  },
                   style = MaterialTheme.typography.labelLarge,
                   color = if (aesSecured) MaterialTheme.colorScheme.onPrimaryContainer
                   else MaterialTheme.colorScheme.onErrorContainer,
@@ -300,20 +322,22 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
             ) {
               Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                 Text(
-                  text = stringResource(R.string.secret_clipboard_service_title),
+                  text = appStr(R.string.secret_clipboard_service_title),
                   style = MaterialTheme.typography.bodyLarge,
                   fontWeight = FontWeight.Medium,
                 )
                 Text(
-                  text = stringResource(R.string.secret_clipboard_service_desc),
+                  text = appStr(R.string.secret_clipboard_service_desc),
                   style = MaterialTheme.typography.bodySmall,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                  text = if (clipboardServiceRunning) "● ব্যাকগ্রাউন্ড সার্ভিস সক্রিয়"
-                  else if (clipboardServiceEnabled) "○ সার্ভিস প্রস্তুত (কিবোর্ড বা নিচে থেকে চালু)"
-                  else "○ সার্ভিস বন্ধ",
+                  text = when {
+                    clipboardServiceRunning -> if (isBn) "● ব্যাকগ্রাউন্ড সার্ভিস সক্রিয়" else "● Background service active"
+                    clipboardServiceEnabled -> if (isBn) "○ সার্ভিস প্রস্তুত (কিবোর্ড বা নিচে থেকে চালু)" else "○ Service ready (starts with keyboard or toggle)"
+                    else -> if (isBn) "○ সার্ভিস বন্ধ" else "○ Service off"
+                  },
                   style = MaterialTheme.typography.labelSmall,
                   color = if (clipboardServiceRunning) MaterialTheme.colorScheme.primary
                   else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -334,12 +358,18 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
                     }
                     SecretClipboardMonitorService.start(context)
                     scope.launch {
-                      snackbarHostState.showSnackbar("Clipboard Monitor Service চালু হয়েছে")
+                      snackbarHostState.showSnackbar(
+                        if (isBn) "Clipboard Monitor Service চালু হয়েছে"
+                        else "Clipboard Monitor Service started"
+                      )
                     }
                   } else {
                     SecretClipboardMonitorService.stop(context)
                     scope.launch {
-                      snackbarHostState.showSnackbar("Clipboard Monitor Service বন্ধ করা হয়েছে")
+                      snackbarHostState.showSnackbar(
+                        if (isBn) "Clipboard Monitor Service বন্ধ করা হয়েছে"
+                        else "Clipboard Monitor Service stopped"
+                      )
                     }
                   }
                 },
@@ -356,12 +386,16 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
             ) {
               Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                 Text(
-                  text = "Screen-এ Auto-Detect Bubble",
+                  text = if (isBn) "Screen-এ Auto-Detect Bubble" else "On-Screen Auto-Detect Bubble",
                   style = MaterialTheme.typography.bodyLarge,
                   fontWeight = FontWeight.Medium,
                 )
                 Text(
-                  text = "চ্যাট স্ক্রিনে secret লেখা দেখলে ভাসমান বাবলে আসল লেখা দেখাবে",
+                  text = if (isBn) {
+                    "চ্যাট স্ক্রিনে secret লেখা দেখলে ভাসমান বাবলে আসল লেখা দেখাবে"
+                  } else {
+                    "Automatically shows a floating decoded bubble when secret cipher text appears in chats"
+                  },
                   style = MaterialTheme.typography.bodySmall,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -373,7 +407,10 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
                   SecretConfig.setAutoDetect(context, checked)
                   if (checked && !accessibilityOn) {
                     scope.launch {
-                      snackbarHostState.showSnackbar("Auto-detect-এর জন্য EMO Robot Accessibility চালু করুন")
+                      snackbarHostState.showSnackbar(
+                        if (isBn) "Auto-detect-এর জন্য EMO Robot Accessibility চালু করুন"
+                        else "Enable EMO Robot Accessibility for Auto-Detect"
+                      )
                     }
                   }
                 },
@@ -391,7 +428,10 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
               ) {
                 Icon(imageVector = Icons.Filled.LockOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Accessibility Settings খুলুন (Auto-Detect-এর জন্য)")
+                Text(
+                  if (isBn) "Accessibility Settings খুলুন (Auto-Detect-এর জন্য)"
+                  else "Open Accessibility Settings (for Auto-Detect)"
+                )
               }
             }
           }
@@ -409,7 +449,7 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
           ) {
             SecretSectionHeader(
               icon = Icons.Filled.PersonAdd,
-              title = "Contact ও Passphrase",
+              title = if (isBn) "Contact ও Passphrase" else "Contacts & Passphrases",
             )
 
             if (contacts.isEmpty()) {
@@ -419,9 +459,15 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
                 modifier = Modifier.fillMaxWidth().testTag("secret_empty_contacts_guide"),
               ) {
                 Text(
-                  text = "শুরু করার ধাপ:\n" +
-                    "১. নিচে Contact নাম ও একই Passphrase লিখে 'Add' চাপুন (অথবা বন্ধুর BKEY1 code পেস্ট করে 'Import' করুন)।\n" +
-                    "২. Contact সেভ হলেই কিবোর্ডের 🔐 বাটন কাজ করবে।",
+                  text = if (isBn) {
+                    "শুরু করার ধাপ:\n" +
+                      "১. নিচে Contact নাম ও একই Passphrase লিখে 'Save' চাপুন (অথবা বন্ধুর BKEY1 code পেস্ট করে 'Import' করুন)।\n" +
+                      "২. Contact সেভ হলেই কিবোর্ডের 🔐 বাটন কাজ করবে।"
+                  } else {
+                    "Getting started:\n" +
+                      "1. Enter a Contact name and Passphrase below and tap 'Save' (or paste a friend's BKEY1 code to 'Import').\n" +
+                      "2. Once a contact is saved, the 🔐 button on the keyboard unlocks."
+                  },
                   style = MaterialTheme.typography.bodySmall,
                   color = MaterialTheme.colorScheme.onSecondaryContainer,
                   modifier = Modifier.padding(12.dp),
@@ -442,7 +488,12 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
                         .clickable {
                           activeContact = name
                           SecretConfig.setActiveContact(context, name)
-                          scope.launch { snackbarHostState.showSnackbar("এখন $name-এর জন্য encrypt হবে") }
+                          scope.launch {
+                            snackbarHostState.showSnackbar(
+                              if (isBn) "এখন $name-এর জন্য encrypt হবে"
+                              else "Now encrypting for $name"
+                            )
+                          }
                         }
                         .testTag("contact_row_$index"),
                   ) {
@@ -472,13 +523,22 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
                           )
                         }
                         Text(
-                          text = "Fingerprint: $fp" + if (isActive) " · সক্রিয়" else " · ট্যাপ করে বেছে নিন",
+                          text = "Fingerprint: $fp" + if (isActive) {
+                            if (isBn) " · সক্রিয়" else " · Active"
+                          } else {
+                            if (isBn) " · ট্যাপ করে বেছে নিন" else " · Tap to select"
+                          },
                           style = MaterialTheme.typography.labelSmall,
                           color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                       }
                       IconButton(
-                        onClick = { shareText("$name-কে Secret Code পাঠান", SecretInvite.shareText(pass)) },
+                        onClick = {
+                          shareText(
+                            if (isBn) "$name-কে Secret Code পাঠান" else "Send Secret Code to $name",
+                            SecretInvite.shareText(pass, isBn)
+                          )
+                        },
                         modifier = Modifier.minimumInteractiveComponentSize().testTag("share_contact_$index"),
                       ) {
                         Icon(
@@ -496,7 +556,7 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
                       ) {
                         Icon(
                           imageVector = Icons.Filled.DeleteOutline,
-                          contentDescription = stringResource(R.string.cd_delete_icon),
+                          contentDescription = appStr(R.string.cd_delete_icon),
                           tint = MaterialTheme.colorScheme.error,
                         )
                       }
@@ -511,7 +571,11 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
             OutlinedTextField(
               value = contactName,
               onValueChange = { contactName = it },
-              label = { Text("Contact নাম (যেমন: বন্ধু, পরিবার)") },
+              label = {
+                Text(
+                  if (isBn) "Contact নাম (যেমন: বন্ধু, পরিবার)" else "Contact Name (e.g., Friend, Family)"
+                )
+              },
               singleLine = true,
               modifier = Modifier.fillMaxWidth().testTag("secret_contact_name_input"),
               shape = RoundedCornerShape(14.dp),
@@ -547,7 +611,10 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
                   contactPass = SecretInvite.generatePassphrase()
                   showPass = true
                   scope.launch {
-                    snackbarHostState.showSnackbar("নতুন random code তৈরি হয়েছে — নাম দিয়ে Save করুন")
+                    snackbarHostState.showSnackbar(
+                      if (isBn) "নতুন random code তৈরি হয়েছে — নাম দিয়ে Save করুন"
+                      else "New random code generated — enter a name and tap Save"
+                    )
                   }
                 },
                 modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag("generate_secret_code_button"),
@@ -562,7 +629,11 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
                   val n = contactName.trim()
                   val p = contactPass
                   if (n.isBlank() || p.isBlank()) {
-                    scope.launch { snackbarHostState.showSnackbar("নাম ও passphrase দুটোই লিখুন") }
+                    scope.launch {
+                      snackbarHostState.showSnackbar(
+                        if (isBn) "নাম ও passphrase দুটোই লিখুন" else "Enter both name and passphrase"
+                      )
+                    }
                     return@Button
                   }
                   SecretConfig.setContact(context, n, p)
@@ -573,7 +644,10 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
                   contactPass = ""
                   reloadState()
                   scope.launch {
-                    snackbarHostState.showSnackbar("AES ভল্টে সেভ হয়েছে (${SecretInvite.fingerprint(p)})")
+                    snackbarHostState.showSnackbar(
+                      if (isBn) "AES ভল্টে সেভ হয়েছে (${SecretInvite.fingerprint(p)})"
+                      else "Saved to AES Vault (${SecretInvite.fingerprint(p)})"
+                    )
                   }
                 },
                 modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag("save_contact_button"),
@@ -581,12 +655,16 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
               ) {
                 Icon(imageVector = Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Save করুন")
+                Text(if (isBn) "Save করুন" else "Save")
               }
             }
 
             Text(
-              text = "সতর্কতা: Passphrase বা BKEY1 code একই chat-এ না পাঠিয়ে আলাদা মাধ্যম বা সামনাসামনি দিন।",
+              text = if (isBn) {
+                "সতর্কতা: Passphrase বা BKEY1 code একই chat-এ না পাঠিয়ে আলাদা মাধ্যম বা সামনাসামনি দিন।"
+              } else {
+                "Security tip: Share your passphrase or BKEY1 code in person or via a separate channel—not in the same chat."
+              },
               style = MaterialTheme.typography.labelSmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -594,14 +672,14 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
             Text(
-              text = "বন্ধুর BKEY1 Invite Import করুন",
+              text = if (isBn) "বন্ধুর BKEY1 Invite Import করুন" else "Import Friend's BKEY1 Invite",
               style = MaterialTheme.typography.titleSmall,
               fontWeight = FontWeight.SemiBold,
             )
             OutlinedTextField(
               value = importCode,
               onValueChange = { importCode = it },
-              placeholder = { Text("BKEY1:... পেস্ট করুন") },
+              placeholder = { Text(if (isBn) "BKEY1:... পেস্ট করুন" else "Paste BKEY1:...") },
               trailingIcon = {
                 IconButton(
                   onClick = {
@@ -621,7 +699,11 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
               onClick = {
                 val pass = SecretInvite.parse(importCode)
                 if (pass == null) {
-                  scope.launch { snackbarHostState.showSnackbar("সঠিক BKEY1 code পাওয়া যায়নি") }
+                  scope.launch {
+                    snackbarHostState.showSnackbar(
+                      if (isBn) "সঠিক BKEY1 code পাওয়া যায়নি" else "No valid BKEY1 code found"
+                    )
+                  }
                   return@FilledTonalButton
                 }
                 val resolvedName = contactName.trim().ifBlank { "Contact ${contacts.size + 1}" }
@@ -633,13 +715,16 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
                 importCode = ""
                 reloadState()
                 scope.launch {
-                  snackbarHostState.showSnackbar("$resolvedName সেভ হয়েছে · Fingerprint: ${SecretInvite.fingerprint(pass)}")
+                  snackbarHostState.showSnackbar(
+                    if (isBn) "$resolvedName সেভ হয়েছে · Fingerprint: ${SecretInvite.fingerprint(pass)}"
+                    else "$resolvedName saved · Fingerprint: ${SecretInvite.fingerprint(pass)}"
+                  )
                 }
               },
               modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("import_code_button"),
               shape = RoundedCornerShape(14.dp),
             ) {
-              Text("Invite Code Import করুন")
+              Text(if (isBn) "Invite Code Import করুন" else "Import Invite Code")
             }
           }
         }
@@ -656,7 +741,7 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
           ) {
             SecretSectionHeader(
               icon = Icons.Filled.EnhancedEncryption,
-              title = "পাঠানোর Glyph Style",
+              title = if (isBn) "পাঠানোর Glyph Style" else "Outgoing Glyph Style",
             )
             FlowRow(
               horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -689,11 +774,14 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
           ) {
             SecretSectionHeader(
               icon = Icons.Filled.Lock,
-              title = "Encrypt ও Decrypt করুন",
+              title = if (isBn) "Encrypt ও Decrypt করুন" else "Encrypt & Decrypt",
             )
             Text(
-              text = if (activeContact != null) "সক্রিয় প্রাপক: $activeContact"
-              else "উপরে থেকে একটি contact বেছে নিন বা যোগ করুন",
+              text = if (activeContact != null) {
+                if (isBn) "সক্রিয় প্রাপক: $activeContact" else "Active recipient: $activeContact"
+              } else {
+                if (isBn) "উপরে থেকে একটি contact বেছে নিন বা যোগ করুন" else "Select or add a contact above"
+              },
               style = MaterialTheme.typography.labelLarge,
               color = if (activeContact != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
             )
@@ -701,7 +789,7 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
             OutlinedTextField(
               value = plainInput,
               onValueChange = { plainInput = it },
-              label = { Text("আসল গোপন বার্তা লিখুন") },
+              label = { Text(if (isBn) "আসল গোপন বার্তা লিখুন" else "Enter secret message") },
               minLines = 2,
               modifier = Modifier.fillMaxWidth().testTag("manual_plain_input"),
               shape = RoundedCornerShape(14.dp),
@@ -713,7 +801,11 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
                 val targetName = activeContact
                 val pass = targetName?.let { contacts[it] }
                 if (targetName == null || pass.isNullOrBlank()) {
-                  scope.launch { snackbarHostState.showSnackbar("আগে একটি contact সেভ/সিলেক্ট করুন") }
+                  scope.launch {
+                    snackbarHostState.showSnackbar(
+                      if (isBn) "আগে একটি contact সেভ/সিলেক্ট করুন" else "Save or select a contact first"
+                    )
+                  }
                   return@Button
                 }
                 val text = plainInput.trim()
@@ -732,7 +824,7 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
               modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("manual_encrypt_button"),
               shape = RoundedCornerShape(14.dp),
             ) {
-              Text("🔒 Encrypt করুন ও Cache-এ রাখুন")
+              Text(if (isBn) "🔒 Encrypt করুন ও Cache-এ রাখুন" else "🔒 Encrypt & Save to Cache")
             }
 
             if (cipherOutput.isNotEmpty()) {
@@ -758,7 +850,12 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
                       Text("Copy")
                     }
                     OutlinedButton(
-                      onClick = { shareText("Secret Message পাঠান", cipherOutput) },
+                      onClick = {
+                        shareText(
+                          if (isBn) "Secret Message পাঠান" else "Share Secret Message",
+                          cipherOutput
+                        )
+                      },
                       modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag("share_cipher_button"),
                       shape = RoundedCornerShape(12.dp),
                     ) {
@@ -776,7 +873,7 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
             OutlinedTextField(
               value = cipherInput,
               onValueChange = { cipherInput = it },
-              label = { Text("পাওয়া Secret Ciphertext পেস্ট করুন") },
+              label = { Text(if (isBn) "পাওয়া Secret Ciphertext পেস্ট করুন" else "Paste received Secret Ciphertext") },
               trailingIcon = {
                 IconButton(
                   onClick = {
@@ -797,7 +894,12 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
               enabled = !isBusy,
               onClick = {
                 if (contacts.isEmpty()) {
-                  scope.launch { snackbarHostState.showSnackbar("আগে অন্তত একটি contact/passphrase সেভ করুন") }
+                  scope.launch {
+                    snackbarHostState.showSnackbar(
+                      if (isBn) "আগে অন্তত একটি contact/passphrase সেভ করুন"
+                      else "Save at least one contact/passphrase first"
+                    )
+                  }
                   return@FilledTonalButton
                 }
                 val rawCipher = cipherInput.trim()
@@ -817,7 +919,11 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
                     reloadState()
                   } else {
                     decodedSender = null
-                    decodedOutput = "পড়া গেল না — কোনো সেভ করা passphrase মিলছে না, বা লেখা অসম্পূর্ণ।"
+                    decodedOutput = if (isBn) {
+                      "পড়া গেল না — কোনো সেভ করা passphrase মিলছে না, বা লেখা অসম্পূর্ণ।"
+                    } else {
+                      "Could not decrypt — no saved passphrase matched, or the text is incomplete."
+                    }
                   }
                   isBusy = false
                 }
@@ -825,7 +931,7 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
               modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("manual_decrypt_button"),
               shape = RoundedCornerShape(14.dp),
             ) {
-              Text("🔓 Decrypt করুন")
+              Text(if (isBn) "🔓 Decrypt করুন" else "🔓 Decrypt")
             }
 
             if (decodedOutput.isNotEmpty()) {
@@ -838,7 +944,7 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                   if (decodedSender != null) {
                     Text(
-                      text = "প্রেরক: $decodedSender",
+                      text = if (isBn) "প্রেরক: $decodedSender" else "Sender: $decodedSender",
                       style = MaterialTheme.typography.labelLarge,
                       color = MaterialTheme.colorScheme.primary,
                     )
@@ -905,20 +1011,24 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
                   },
                   modifier = Modifier.minimumInteractiveComponentSize().testTag("clear_secret_cache_button"),
                 ) {
-                  Text("সব মুছুন")
+                  Text(if (isBn) "সব মুছুন" else "Clear All")
                 }
               }
             }
 
             Text(
-              text = "সাম্প্রতিক পাঠানো ও ডিক্রিপ্ট করা মেসেজ লোকাল cache-এ AES-256-GCM দিয়ে এনক্রিপ্ট করে রাখা হয়।",
+              text = if (isBn) {
+                "সাম্প্রতিক পাঠানো ও ডিক্রিপ্ট করা মেসেজ লোকাল cache-এ AES-256-GCM দিয়ে এনক্রিপ্ট করে রাখা হয়।"
+              } else {
+                "Recent sent and decrypted messages are stored locally encrypted with AES-256-GCM."
+              },
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
             if (cacheEntries.isEmpty()) {
               Text(
-                text = "এখনো কোনো encrypted cache এন্ট্রি নেই।",
+                text = if (isBn) "এখনো কোনো encrypted cache এন্ট্রি নেই।" else "No encrypted cache entries yet.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(vertical = 6.dp),
@@ -938,13 +1048,18 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
                     ) {
                       Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                          text = (if (entry.isOutgoing) "প্রেরিত → " else "প্রাপ্ত ← ") +
-                            "${entry.contactName} · ${fmt.format(Date(entry.timestampMs))}",
+                          text = (if (entry.isOutgoing) {
+                            if (isBn) "প্রেরিত → " else "Sent → "
+                          } else {
+                            if (isBn) "প্রাপ্ত ← " else "Received ← "
+                          }) + "${entry.contactName} · ${fmt.format(Date(entry.timestampMs))}",
                           style = MaterialTheme.typography.labelMedium,
                           color = MaterialTheme.colorScheme.primary,
                         )
                         Text(
-                          text = if (revealCacheText) entry.plainText else "•••••••• (চোখের আইকনে ট্যাপ করে দেখুন)",
+                          text = if (revealCacheText) entry.plainText
+                          else if (isBn) "•••••••• (চোখের আইকনে ট্যাপ করে দেখুন)"
+                          else "•••••••• (Tap eye icon to reveal)",
                           style = MaterialTheme.typography.bodyMedium,
                           maxLines = 2,
                           overflow = TextOverflow.Ellipsis,
@@ -963,7 +1078,7 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
                       ) {
                         Icon(
                           imageVector = Icons.Filled.ContentCopy,
-                          contentDescription = stringResource(R.string.cd_copy_icon),
+                          contentDescription = appStr(R.string.cd_copy_icon),
                           tint = MaterialTheme.colorScheme.primary,
                         )
                       }
@@ -976,7 +1091,7 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
                       ) {
                         Icon(
                           imageVector = Icons.Filled.DeleteOutline,
-                          contentDescription = stringResource(R.string.cd_delete_icon),
+                          contentDescription = appStr(R.string.cd_delete_icon),
                           tint = MaterialTheme.colorScheme.error,
                         )
                       }

@@ -15,6 +15,7 @@ import com.banglakeys.app.ThemeStore
 import com.banglakeys.app.Themes
 import com.banglakeys.app.robot.BlinkAnimator
 import com.banglakeys.app.robot.EmoBrainHub
+import com.banglakeys.app.robot.EmoForm
 import com.banglakeys.app.robot.EmoFrameAnimator
 import com.banglakeys.app.robot.FaceId
 import com.banglakeys.app.robot.FaceRenderer
@@ -166,24 +167,24 @@ class RobotFaceTest {
     assertEquals(80, brain.needs.energy)
     assertEquals(50, brain.needs.bond)
 
-    // Tap increases bond and shows speech immediately
+    // Tap increases bond and shows speech immediately (default English)
     brain.handle(RobotEvent.Tap)
     assertEquals(FaceId.SMILE, brain.mood)
     assertEquals(52, brain.needs.bond)
-    assertEquals("হাই! 👋", brain.speechText)
+    assertEquals("Hi! 👋", brain.speechText)
 
     // Within 5s speech rate-limit: mood changes immediately, previous speech stays
     clock += 1_000L
     brain.handle(RobotEvent.KeywordLove)
     assertEquals(FaceId.JOY, brain.mood)
     assertEquals(58, brain.needs.bond)
-    assertEquals("হাই! 👋", brain.speechText)
+    assertEquals("Hi! 👋", brain.speechText)
 
     // After 5s: new speech displays
     clock += 5_000L
     brain.handle(RobotEvent.Shake)
     assertEquals(FaceId.ANGRY, brain.mood)
-    assertEquals("আরে আস্তে! 😠", brain.speechText)
+    assertEquals("Hey, easy! 😠", brain.speechText)
 
     // Forced sleep via FaceDown blocks casual events like Tap, but FaceUp wakes cleanly
     clock += 6_000L
@@ -200,7 +201,18 @@ class RobotFaceTest {
     brain.handle(RobotEvent.FaceUp)
     assertFalse(brain.sleeping)
     assertEquals(FaceId.NORMAL, brain.mood)
-    assertEquals("উঠে গেলাম", brain.speechText)
+    assertEquals("Wide awake!", brain.speechText)
+
+    // Switching AppLocale to Bangla switches RobotBrain speech dynamically
+    val ctx = ApplicationProvider.getApplicationContext<Context>()
+    com.banglakeys.app.AppLocale.set(ctx, com.banglakeys.app.AppLanguage.BN)
+    try {
+      clock += 6_000L
+      brain.handle(RobotEvent.Tap)
+      assertEquals("হাই! 👋", brain.speechText)
+    } finally {
+      com.banglakeys.app.AppLocale.set(ctx, com.banglakeys.app.AppLanguage.EN)
+    }
 
     // Reset restores initial state
     brain.resetMemory()
@@ -341,6 +353,10 @@ class RobotFaceTest {
     assertEquals(RobotEvent.KeywordShock, tracker.onWordCommitted("omg"))
     assertEquals(RobotEvent.KeywordCry, tracker.onWordCommitted("কান্না"))
     assertEquals(RobotEvent.KeywordCute, tracker.onWordCommitted("uwu"))
+    assertEquals(RobotEvent.KeywordDance, tracker.onWordCommitted("নাচো"))
+    assertEquals(RobotEvent.KeywordDance, tracker.onWordCommitted("💃"))
+    assertEquals(RobotEvent.KeywordSleepy, tracker.onWordCommitted("ঘুম"))
+    assertEquals(RobotEvent.KeywordSleepy, tracker.onWordCommitted("😴"))
     assertEquals(RobotEvent.KeywordAnger, tracker.onWordCommitted("angry"))
     assertEquals(RobotEvent.KeywordAnger, tracker.onWordCommitted("রাগ।"))
     assertNull(tracker.onWordCommitted("কবিতা"))
@@ -350,6 +366,12 @@ class RobotFaceTest {
   fun `emoFrameAnimator draws backdrop smoothly and respects privacy mode`() {
     var clock = 20_000L
     val animator = EmoFrameAnimator(nowMs = { clock })
+    animator.onKeyTap(0.2f, 0.1f, isBackspace = false, keyOut = "!")
+    assertEquals(FaceId.HYPED, animator.brain.mood)
+
+    animator.onKeyTap(-0.2f, 0.1f, isBackspace = false, keyOut = "?")
+    assertEquals(FaceId.CURIOUS, animator.brain.mood)
+
     animator.onWordCommitted("love", isPassword = false)
     assertEquals(FaceId.JOY, animator.brain.mood)
 
@@ -357,7 +379,7 @@ class RobotFaceTest {
     val canvas = Canvas(bmp)
     animator.onKeyTap(0.5f, -0.3f, isBackspace = false)
     clock += 16L
-    animator.drawBackdrop(canvas, 540f, 310f, 1080f, 620f)
+    animator.drawBackdrop(canvas, 540f, 310f, 1080f, 620f, emoForm = EmoForm.OLD_FACE)
     assertTrue(shadowOf(canvas).pathPaintHistoryCount > 0)
 
     // Privacy mode keeps brain untouched on password words and renders calmly

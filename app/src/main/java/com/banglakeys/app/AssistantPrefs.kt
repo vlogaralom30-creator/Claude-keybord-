@@ -40,6 +40,8 @@ object AssistantPrefs {
     private const val KEY_EMO_HD_EYES_ENABLED = "emo_hd_eyes_enabled"
     private const val KEY_EMO_BODY_SKIN = "emo_body_skin"
     private const val KEY_EMO_VISUAL_MODE = "emo_visual_mode"
+    private const val KEY_EMO_FORM = "emo_form"
+    private const val KEY_APP_LANGUAGE = "app_language"
 
     const val MIN_FLOW_TIMEOUT_SEC = 2
     const val MAX_FLOW_TIMEOUT_SEC = 15
@@ -220,7 +222,36 @@ object AssistantPrefs {
     }
 
     fun setEmoBodySkin(ctx: Context, skin: com.banglakeys.app.robot.RobotBodySkin) {
-        prefs(ctx).edit().putString(KEY_EMO_BODY_SKIN, skin.name).apply()
+        val form = if (skin == com.banglakeys.app.robot.RobotBodySkin.LAVENDER_3D) {
+            com.banglakeys.app.robot.EmoForm.PURPLE_BODY
+        } else {
+            com.banglakeys.app.robot.EmoForm.BLUE_BODY
+        }
+        prefs(ctx).edit()
+            .putString(KEY_EMO_BODY_SKIN, skin.name)
+            .putString(KEY_EMO_FORM, form.name)
+            .apply()
+    }
+
+    fun emoForm(ctx: Context): com.banglakeys.app.robot.EmoForm {
+        val raw = prefs(ctx).getString(KEY_EMO_FORM, null)
+        val parsed = raw?.let { name ->
+            com.banglakeys.app.robot.EmoForm.entries.firstOrNull { it.name == name }
+        }
+        if (parsed != null) return parsed
+        return if (emoBodySkin(ctx) == com.banglakeys.app.robot.RobotBodySkin.LAVENDER_3D) {
+            com.banglakeys.app.robot.EmoForm.PURPLE_BODY
+        } else {
+            com.banglakeys.app.robot.EmoForm.BLUE_BODY
+        }
+    }
+
+    fun setEmoForm(ctx: Context, form: com.banglakeys.app.robot.EmoForm) {
+        val editor = prefs(ctx).edit().putString(KEY_EMO_FORM, form.name)
+        if (form != com.banglakeys.app.robot.EmoForm.OLD_FACE) {
+            editor.putString(KEY_EMO_BODY_SKIN, form.bodySkin.name)
+        }
+        editor.apply()
     }
 
     fun emoVisualMode(ctx: Context): com.banglakeys.app.robot.EmoVisualMode {
@@ -231,5 +262,12 @@ object AssistantPrefs {
 
     fun setEmoVisualMode(ctx: Context, mode: com.banglakeys.app.robot.EmoVisualMode) {
         prefs(ctx).edit().putString(KEY_EMO_VISUAL_MODE, mode.name).apply()
+    }
+
+    fun appLanguageCode(ctx: Context): String =
+        prefs(ctx).getString(KEY_APP_LANGUAGE, "en")?.takeIf { it.isNotBlank() } ?: "en"
+
+    fun setAppLanguageCode(ctx: Context, code: String) {
+        prefs(ctx).edit().putString(KEY_APP_LANGUAGE, code).apply()
     }
 }

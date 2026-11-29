@@ -852,8 +852,10 @@ class ExampleRobolectricTest {
     // SmartCommandResolver & Gemini mappings for new commands
     assertTrue(SmartCommandResolver.describe(Command.VolumeUp(5)).contains("5x"))
     assertEquals("Sound Mute", SmartCommandResolver.describe(Command.Mute))
-    assertEquals("সব অ্যাপ বন্ধ", SmartCommandResolver.describe(Command.CloseAllApps))
-    assertEquals("বর্তমান অ্যাপ বন্ধ", SmartCommandResolver.describe(Command.CloseApp))
+    assertEquals("Close all apps", SmartCommandResolver.describe(Command.CloseAllApps))
+    assertEquals("Close current app", SmartCommandResolver.describe(Command.CloseApp))
+    assertEquals("সব অ্যাপ বন্ধ", SmartCommandResolver.describe(Command.CloseAllApps, isBangla = true))
+    assertEquals("বর্তমান অ্যাপ বন্ধ", SmartCommandResolver.describe(Command.CloseApp, isBangla = true))
 
     assertEquals(
       Command.VolumeUp(5),

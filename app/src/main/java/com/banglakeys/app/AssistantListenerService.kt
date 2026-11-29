@@ -53,7 +53,11 @@ class AssistantListenerService : Service() {
         fun start(ctx: Context) {
             // Mic permission ছাড়া microphone-type foreground service শুরু করলে Android 14+ এ crash করে
             if (!AssistantSetup.hasMic(ctx)) {
-                Toast.makeText(ctx, "মাইক্রোফোন permission দিন", Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    ctx,
+                    AppLocale.pick(ctx, "Grant Microphone permission", "মাইক্রোফোন permission দিন"),
+                    Toast.LENGTH_SHORT
+                ).show()
                 return
             }
             val i = Intent(ctx, AssistantListenerService::class.java)
@@ -66,7 +70,11 @@ class AssistantListenerService : Service() {
 
         fun triggerPtt(ctx: Context) {
             if (!AssistantSetup.hasMic(ctx)) {
-                Toast.makeText(ctx, "মাইক্রোফোন permission দিন", Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    ctx,
+                    AppLocale.pick(ctx, "Grant Microphone permission", "মাইক্রোফোন permission দিন"),
+                    Toast.LENGTH_SHORT
+                ).show()
                 return
             }
             val i = Intent(ctx, AssistantListenerService::class.java).setAction(ACTION_TRIGGER_PTT)
@@ -103,9 +111,14 @@ class AssistantListenerService : Service() {
 
     private val restart = Runnable { listenOnce() }
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLocale.wrap(newBase))
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        AppLocale.refresh(this)
         when (intent?.action) {
             ACTION_STOP -> {
                 stopSelf()
@@ -123,7 +136,7 @@ class AssistantListenerService : Service() {
         }
 
         if (!AssistantSetup.hasMic(this) || !startAsForeground()) {
-            toast("মাইক্রোফোন permission দিন")
+            toast(AppLocale.pick(this, "Grant Microphone permission", "মাইক্রোফোন permission দিন"))
             stopSelf()
             return START_NOT_STICKY
         }
@@ -173,11 +186,11 @@ class AssistantListenerService : Service() {
 
     private fun idleOverlayState(): CommandOverlayManager.OverlayState {
         val now = SystemClock.elapsedRealtime()
-        val bangla = AssistantSetup.isBangla(this)
+        val uiBangla = AppLocale.isBangla(this)
         return when {
             pttSessionActive -> CommandOverlayManager.OverlayState.Listening("", null, isPtt = true)
             currentMode() == ListeningMode.PUSH_TO_TALK ->
-                CommandOverlayManager.OverlayState.Dormant(isBangla = bangla)
+                CommandOverlayManager.OverlayState.Dormant(isBangla = uiBangla)
             now < awakeUntil -> {
                 val sec = ((awakeUntil - now) / 1000L).toInt().coerceAtLeast(1)
                 CommandOverlayManager.OverlayState.Listening("", sec, isPtt = false)
@@ -271,7 +284,7 @@ class AssistantListenerService : Service() {
             return
         }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            toast("এই ফোনে speech recognizer নেই")
+            toast(AppLocale.pick(this, "Speech recognizer unavailable on this device", "এই ফোনে speech recognizer নেই"))
             stopSelf()
             return
         }
@@ -321,7 +334,9 @@ class AssistantListenerService : Service() {
                     // কথা বলতে থাকলে awake window বাড়াই, যাতে মাঝে থামলে "ঘুমিয়ে" না যায়
                     awakeUntil = maxOf(awakeUntil, now + AssistantConfig.AWAKE_WINDOW_MS)
                     val sec = if (now < awakeUntil) ((awakeUntil - now) / 1000L).toInt().coerceAtLeast(1) else null
-                    val display = if (woke) rest.ifEmpty { "শুনছি…" } else text
+                    val display = if (woke) {
+                        rest.ifEmpty { AppLocale.pick(this@AssistantListenerService, "Listening…", "শুনছি…") }
+                    } else text
                     EmoBrainHub.onPartialHeard(display)
                     overlay.render(
                         CommandOverlayManager.OverlayState.Listening(
@@ -335,14 +350,20 @@ class AssistantListenerService : Service() {
 
             override fun onError(error: Int) {
                 if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
-                    toast("মাইক্রোফোন permission দিন")
+                    toast(AppLocale.pick(this@AssistantListenerService, "Grant Microphone permission", "মাইক্রোফোন permission দিন"))
                     stopSelf()
                     return
                 }
                 if (pttSessionActive) {
                     pttSessionActive = false
                     if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
-                        showFeedback(null, null, "কথা শোনা যায়নি", isSuccess = false, canRetry = true)
+                        showFeedback(
+                            null,
+                            null,
+                            AppLocale.pick(this@AssistantListenerService, "No speech heard", "কথা শোনা যায়নি"),
+                            isSuccess = false,
+                            canRetry = true
+                        )
                     } else {
                         renderIdleOverlay()
                     }
@@ -377,7 +398,13 @@ class AssistantListenerService : Service() {
                 val wasPtt = pttSessionActive
                 pttSessionActive = false
                 if (list.isEmpty() && wasPtt) {
-                    showFeedback(null, null, "কথা শোনা যায়নি", isSuccess = false, canRetry = true)
+                    showFeedback(
+                        null,
+                        null,
+                        AppLocale.pick(this@AssistantListenerService, "No speech heard", "কথা শোনা যায়নি"),
+                        isSuccess = false,
+                        canRetry = true
+                    )
                 }
                 handleResults(list, wasPtt)
                 if (currentMode() == ListeningMode.CONTINUOUS || pendingCommand != null) {
@@ -439,13 +466,13 @@ class AssistantListenerService : Service() {
             EmoBrainHub.onWakeDetected()
             overlay.render(
                 CommandOverlayManager.OverlayState.Listening(
-                    partialText = "বলুন…",
+                    partialText = AppLocale.pick(this, "Speak…", "বলুন…"),
                     awakeSec = (AssistantConfig.AWAKE_WINDOW_MS / 1000L).toInt(),
                     isPtt = wasPtt
                 )
             )
             if (!::overlay.isInitialized || !overlay.isOverlayPermittedAndEnabled()) {
-                toast("🤖 EMO শুনছে — বলুন…")
+                toast(AppLocale.pick(this, "🤖 EMO listening — speak…", "🤖 EMO শুনছে — বলুন…"))
             }
             return
         }
@@ -463,7 +490,7 @@ class AssistantListenerService : Service() {
             geminiInFlight = true
             overlay.render(
                 CommandOverlayManager.OverlayState.Listening(
-                    partialText = "Gemini দিয়ে বোঝা হচ্ছে…",
+                    partialText = AppLocale.pick(this, "Thinking with Gemini…", "Gemini দিয়ে বোঝা হচ্ছে…"),
                     awakeSec = null,
                     isPtt = false
                 )
@@ -473,9 +500,15 @@ class AssistantListenerService : Service() {
                 if (!running) return@interpret
                 if (gCmd != null) {
                     awakeUntil = SystemClock.elapsedRealtime() + AssistantConfig.AWAKE_WINDOW_MS
-                    dispatchCommand(gCmd, fallbackQuery, SmartCommandResolver.describe(gCmd))
+                    dispatchCommand(gCmd, fallbackQuery, SmartCommandResolver.describe(gCmd, AppLocale.isBangla(this)))
                 } else {
-                    showFeedback(fallbackQuery, null, "বুঝিনি: $fallbackQuery", isSuccess = false, canRetry = true)
+                    showFeedback(
+                        fallbackQuery,
+                        null,
+                        AppLocale.pick(this, "Did not understand: $fallbackQuery", "বুঝিনি: $fallbackQuery"),
+                        isSuccess = false,
+                        canRetry = true
+                    )
                 }
                 if (currentMode() == ListeningMode.CONTINUOUS) scheduleNext(250)
             }
@@ -483,7 +516,13 @@ class AssistantListenerService : Service() {
         }
 
         if (fallbackQuery.isNotBlank()) {
-            showFeedback(fallbackQuery, null, "বুঝিনি: $fallbackQuery", isSuccess = false, canRetry = true)
+            showFeedback(
+                fallbackQuery,
+                null,
+                AppLocale.pick(this, "Did not understand: $fallbackQuery", "বুঝিনি: $fallbackQuery"),
+                isSuccess = false,
+                canRetry = true
+            )
         }
     }
 
@@ -502,37 +541,53 @@ class AssistantListenerService : Service() {
         return false
     }
 
-    private fun needsConfirmation(cmd: Command): String? = when (cmd) {
-        is Command.Call ->
-            if (AssistantPrefs.confirmBeforeAppCall(this)) "${cmd.target}-কে ফোন কল করবেন?" else null
-        is Command.AppCall ->
-            if (AssistantPrefs.confirmBeforeAppCall(this)) {
-                "${cmd.appName}-তে ${cmd.contact}-কে ${if (cmd.video) "ভিডিও" else "অডিও"} কল করবেন?"
-            } else null
-        is Command.AppMessage ->
-            if (cmd.send && AssistantPrefs.confirmBeforeHumanSend(this)) {
-                "${cmd.appName}-তে ${cmd.contact}-কে মেসেজ পাঠাবেন?"
-            } else null
-        is Command.AppChat ->
-            if (cmd.send && AssistantPrefs.confirmBeforeAiChatSend(this)) {
-                "${cmd.appName ?: "অ্যাপ"}-এ লেখা সেন্ড করবেন?"
-            } else null
-        else -> null
+    private fun needsConfirmation(cmd: Command): String? {
+        val isBn = AppLocale.isBangla(this)
+        return when (cmd) {
+            is Command.Call ->
+                if (AssistantPrefs.confirmBeforeAppCall(this)) {
+                    if (isBn) "${cmd.target}-কে ফোন কল করবেন?" else "Call ${cmd.target}?"
+                } else null
+            is Command.AppCall ->
+                if (AssistantPrefs.confirmBeforeAppCall(this)) {
+                    if (isBn) {
+                        "${cmd.appName}-তে ${cmd.contact}-কে ${if (cmd.video) "ভিডিও" else "অডিও"} কল করবেন?"
+                    } else {
+                        "Start ${if (cmd.video) "video" else "audio"} call to ${cmd.contact} on ${cmd.appName}?"
+                    }
+                } else null
+            is Command.AppMessage ->
+                if (cmd.send && AssistantPrefs.confirmBeforeHumanSend(this)) {
+                    if (isBn) "${cmd.appName}-তে ${cmd.contact}-কে মেসেজ পাঠাবেন?" else "Send message to ${cmd.contact} on ${cmd.appName}?"
+                } else null
+            is Command.AppChat ->
+                if (cmd.send && AssistantPrefs.confirmBeforeAiChatSend(this)) {
+                    if (isBn) "${cmd.appName ?: "অ্যাপ"}-এ লেখা সেন্ড করবেন?" else "Send prompt in ${cmd.appName ?: "app"}?"
+                } else null
+            else -> null
+        }
     }
 
     private fun dispatchCommand(cmd: Command, heardText: String?, summary: String?) {
+        val isBn = AppLocale.isBangla(this)
         when (cmd) {
             Command.Sleep -> {
                 awakeUntil = 0L
                 pendingCommand = null
                 EmoBrainHub.onSleep()
-                showFeedback(heardText, summary, "ঘুমালাম — \"Hey EMO\" বললে জাগবো", isSuccess = true, canRetry = false)
+                showFeedback(
+                    heardText,
+                    summary,
+                    if (isBn) "ঘুমালাম — \"Hey EMO\" বললে জাগবো" else "Sleeping — say \"Hey EMO\" to wake",
+                    isSuccess = true,
+                    canRetry = false
+                )
                 return
             }
             Command.StopAssistant -> {
                 pendingCommand = null
                 EmoBrainHub.onSleep()
-                toast("🤖 EMO বন্ধ")
+                toast(if (isBn) "🤖 EMO বন্ধ" else "🤖 EMO stopped")
                 stopSelf()
                 return
             }
@@ -546,7 +601,7 @@ class AssistantListenerService : Service() {
         val question = needsConfirmation(cmd)
         if (question != null) {
             pendingCommand = cmd
-            pendingSummary = summary ?: SmartCommandResolver.describe(cmd)
+            pendingSummary = summary ?: SmartCommandResolver.describe(cmd, isBn)
             EmoBrainHub.onAwaitingConfirm()
             overlay.render(
                 CommandOverlayManager.OverlayState.AwaitingConfirm(
@@ -558,7 +613,7 @@ class AssistantListenerService : Service() {
             return
         }
 
-        executeNow(cmd, heardText, summary ?: SmartCommandResolver.describe(cmd))
+        executeNow(cmd, heardText, summary ?: SmartCommandResolver.describe(cmd, isBn))
     }
 
     private fun confirmPendingCommand() {
@@ -572,20 +627,34 @@ class AssistantListenerService : Service() {
     private fun cancelPendingCommand() {
         pendingCommand = null
         pendingSummary = ""
-        showFeedback(null, null, "বাতিল করা হয়েছে", isSuccess = false, canRetry = false)
+        showFeedback(
+            null,
+            null,
+            AppLocale.pick(this, "Canceled", "বাতিল করা হয়েছে"),
+            isSuccess = false,
+            canRetry = false
+        )
     }
 
     private fun panicStopAll() {
+        val isBn = AppLocale.isBangla(this)
         pendingCommand = null
         pendingSummary = ""
         activeFlowJob?.cancel()
         activeFlowJob = null
         awakeUntil = 0L
         pttSessionActive = false
-        showFeedback(null, "সব কাজ বন্ধ", "থামানো হয়েছে", isSuccess = true, canRetry = false)
+        showFeedback(
+            null,
+            if (isBn) "সব কাজ বন্ধ" else "All actions stopped",
+            if (isBn) "থামানো হয়েছে" else "Stopped",
+            isSuccess = true,
+            canRetry = false
+        )
     }
 
     private fun executeNow(cmd: Command, heardText: String?, summary: String) {
+        val isBn = AppLocale.isBangla(this)
         if (executor.isAsync(cmd)) {
             activeFlowJob?.cancel()
             val label = when (cmd) {
@@ -598,7 +667,12 @@ class AssistantListenerService : Service() {
                 else -> "EMO"
             }
             EmoBrainHub.onFlowRunning(label)
-            overlay.render(CommandOverlayManager.OverlayState.RunningFlow(label, "শুরু হচ্ছে…"))
+            overlay.render(
+                CommandOverlayManager.OverlayState.RunningFlow(
+                    label,
+                    if (isBn) "শুরু হচ্ছে…" else "Starting…"
+                )
+            )
             activeFlowJob = serviceScope.launch {
                 try {
                     val result = executor.executeAsync(cmd) { progress ->
@@ -607,16 +681,31 @@ class AssistantListenerService : Service() {
                     val ok = !result.startsWith("❌") && !result.startsWith("⚠️") && !result.startsWith("⏱")
                     showFeedback(heardText, summary, result, isSuccess = ok, canRetry = !ok)
                 } catch (_: CancellationException) {
-                    showFeedback(heardText, summary, "থামানো হয়েছে", isSuccess = false, canRetry = false)
+                    showFeedback(
+                        heardText,
+                        summary,
+                        if (isBn) "থামানো হয়েছে" else "Stopped",
+                        isSuccess = false,
+                        canRetry = false
+                    )
                 } catch (e: Exception) {
                     AssistantLog.w("Async command failed", e)
-                    showFeedback(heardText, summary, "কাজটি সম্পন্ন হয়নি", isSuccess = false, canRetry = true)
+                    showFeedback(
+                        heardText,
+                        summary,
+                        if (isBn) "কাজটি সম্পন্ন হয়নি" else "Action could not be completed",
+                        isSuccess = false,
+                        canRetry = true
+                    )
                 }
             }
         } else {
             val result = executor.execute(cmd)
             if (result.isNotBlank()) {
-                val ok = !result.startsWith("⚠️") && !result.startsWith("❌") && !result.contains("পাইনি") && !result.contains("পারলাম না")
+                val ok = !result.startsWith("⚠️") && !result.startsWith("❌") && !result.startsWith("⏱") &&
+                    !result.contains("পাইনি") && !result.contains("পারলাম না") &&
+                    !result.contains("not found", ignoreCase = true) &&
+                    !result.contains("could not", ignoreCase = true)
                 showFeedback(heardText, summary, result, isSuccess = ok, canRetry = !ok)
             } else {
                 EmoBrainHub.onCommandSuccess(summary)
@@ -688,22 +777,25 @@ class AssistantListenerService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
+        val isBn = AppLocale.isBangla(this)
         val isPtt = currentMode() == ListeningMode.PUSH_TO_TALK
         val contentText = if (isPtt) {
-            "Quiet Push-to-Talk চালু — EMO ট্যাব বা 'বলুন' চাপুন"
+            if (isBn) "Quiet Push-to-Talk চালু — EMO ট্যাব বা 'বলুন' চাপুন"
+            else "Quiet Push-to-Talk active — tap EMO tab or 'Speak'"
         } else {
-            "\"Hey EMO\" বলে কমান্ড দিন"
+            if (isBn) "\"Hey EMO\" বলে কমান্ড দিন"
+            else "Say \"Hey EMO\" to command"
         }
 
         val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL_ID)
         else @Suppress("DEPRECATION") Notification.Builder(this)
         @Suppress("DEPRECATION")
         val n = b.setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle("EMO রোবট চালু")
+            .setContentTitle(if (isBn) "EMO রোবট চালু" else "EMO Robot Active")
             .setContentText(contentText)
             .setContentIntent(openPi)
-            .addAction(android.R.drawable.ic_btn_speak_now, "বলুন", pttPi)
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "বন্ধ করুন", stopPi)
+            .addAction(android.R.drawable.ic_btn_speak_now, if (isBn) "বলুন" else "Speak", pttPi)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, if (isBn) "বন্ধ করুন" else "Stop", stopPi)
             .setOngoing(true)
             .build()
 

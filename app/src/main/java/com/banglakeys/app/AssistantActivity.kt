@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -43,10 +42,7 @@ import com.banglakeys.app.robot.RobotEvent
 import com.banglakeys.app.robot.RobotFaceView
 
 /**
- * ইউনিফাইড EMO কন্ট্রোল সেন্টার (Voice Command + 12-Face Brain + Floating Overlay + Ad Skipper).
- *
- * আগের আলাদা Voice Assistant কনসোল এবং Robot Face টেস্টারকে একত্রিত করে এক জায়গায়
- * সব EMO ক্ষমতা ও সেটিংস পরিচালনা করে।
+ * Unified EMO Control Center (Voice Command + 32-Expression Brain + Floating Overlay + Ad Skipper).
  */
 class AssistantActivity : Activity() {
 
@@ -109,6 +105,8 @@ class AssistantActivity : Activity() {
     private lateinit var btnPttSpeak: LinearLayout
     private lateinit var btnLang: LinearLayout
     private lateinit var btnLangText: TextView
+    private lateinit var btnAppLang: LinearLayout
+    private lateinit var btnAppLangText: TextView
 
     private lateinit var chipContinuous: LinearLayout
     private lateinit var chipContinuousText: TextView
@@ -148,11 +146,20 @@ class AssistantActivity : Activity() {
     private var centerSensors: EmoBodySensorController? = null
     private var centerReactor: EmoLiveReactor? = null
 
+    private val isAppBn: Boolean
+        get() = AppLocale.isBangla(this)
+
+    private fun tr(en: String, bn: String): String = if (isAppBn) bn else en
+
     private val hubListener: () -> Unit = {
         if (!isFinishing && !isDestroyed) {
             updateFaceTileHighlights()
             if (::faceView.isInitialized) faceView.invalidate()
         }
+    }
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLocale.wrap(newBase))
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt().coerceAtLeast(1)
@@ -174,6 +181,7 @@ class AssistantActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AppLocale.refresh(this)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -276,6 +284,7 @@ class AssistantActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        AppLocale.refresh(this)
         refresh()
     }
 
@@ -302,7 +311,7 @@ class AssistantActivity : Activity() {
                 } catch (_: Exception) {
                 }
                 AssistantPrefs.setStorageTreeUri(this, uri.toString())
-                toast("Storage ফোল্ডার সেভ হয়েছে")
+                toast(tr("Storage folder saved", "Storage ফোল্ডার সেভ হয়েছে"))
                 refresh()
             }
         }
@@ -326,7 +335,7 @@ class AssistantActivity : Activity() {
             minimumHeight = dp(48)
             tag = "emo_control_back_btn"
             rippleCard(this, pal.card, 14, pal.border)
-            contentDescription = "Back"
+            contentDescription = tr("Back", "ফিরে যান")
             setOnClickListener { finish() }
             addView(ImageView(this@AssistantActivity).apply {
                 setImageDrawable(AssistantIcons.drawable(this@AssistantActivity, AssistantIcons.Kind.BACK, pal.text, 20))
@@ -341,13 +350,16 @@ class AssistantActivity : Activity() {
                 marginEnd = dp(8)
             }
             addView(TextView(this@AssistantActivity).apply {
-                text = "EMO Control Center"
+                text = tr("EMO Control Center", "EMO কন্ট্রোল সেন্টার")
                 textSize = 20f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(pal.text)
             })
             addView(TextView(this@AssistantActivity).apply {
-                text = "ভয়েস কমান্ড, ১২-ফেস ব্রেন, ওভারলে ও অ্যাড স্কিপার"
+                text = tr(
+                    "Voice commands, 32-expression brain, overlay & ad skipper",
+                    "ভয়েস কমান্ড, ৩২-ফেস ব্রেন, ওভারলে ও অ্যাড স্কিপার"
+                )
                 textSize = 12f
                 setTextColor(pal.subText)
             })
@@ -465,8 +477,11 @@ class AssistantActivity : Activity() {
         addCardHeader(
             card,
             AssistantIcons.Kind.BOT,
-            "লাইভ EMO রোবট ও ব্রেন",
-            "ফেসে ট্যাপ করলে কথা বলবে · কমান্ড দিলে রিয়েল-টাইম রিঅ্যাকশন দেবে"
+            tr("Live EMO Robot & Brain", "লাইভ EMO রোবট ও ব্রেন"),
+            tr(
+                "Tap the face to interact · Reacts in real time to voice & typing",
+                "ফেসে ট্যাপ করলে কথা বলবে · কমান্ড দিলে রিয়েল-টাইম রিঅ্যাকশন দেবে"
+            )
         )
 
         faceView = RobotFaceView(this).apply {
@@ -491,13 +506,13 @@ class AssistantActivity : Activity() {
 
         val talkBtn = buildIconButton(
             icon = AssistantIcons.Kind.MIC,
-            label = "EMO-কে বলুন",
+            label = tr("Talk to EMO", "EMO-কে বলুন"),
             fg = 0xFF031721.toInt(),
             bg = pal.primary,
             testTag = "btn_emo_hero_ptt",
         ) {
             if (!AssistantSetup.isReady(this)) {
-                toast("আগে নিচের Accessibility ও Microphone চালু করুন")
+                toast(tr("Enable Accessibility & Microphone below first", "আগে নিচের Accessibility ও Microphone চালু করুন"))
             } else {
                 AssistantListenerService.triggerPtt(this)
                 EmoBrainHub.onListeningStarted(isPtt = true)
@@ -511,7 +526,7 @@ class AssistantActivity : Activity() {
 
         val resetBtn = buildIconButton(
             icon = AssistantIcons.Kind.REFRESH,
-            label = "Memory রিসেট",
+            label = tr("Reset Memory", "Memory রিসেট"),
             fg = pal.text,
             bg = pal.cardAlt,
             stroke = pal.border,
@@ -520,7 +535,7 @@ class AssistantActivity : Activity() {
             EmoBrainHub.resetMemory()
             faceView.invalidate()
             updateFaceTileHighlights()
-            toast("EMO ব্রেন মেমোরি রিসেট হয়েছে")
+            toast(tr("EMO brain memory reset", "EMO ব্রেন মেমোরি রিসেট হয়েছে"))
         }.first
         quickRow.addView(resetBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
             marginStart = dp(6)
@@ -530,7 +545,7 @@ class AssistantActivity : Activity() {
 
         val bodyBtn = buildIconButton(
             icon = AssistantIcons.Kind.BOT,
-            label = "🤖 EMO Body Mode (ফোনের শরীর)",
+            label = tr("🤖 EMO Body Mode (Phone Body)", "🤖 EMO Body Mode (ফোনের শরীর)"),
             fg = pal.primary,
             bg = pal.primarySoft,
             stroke = pal.primary,
@@ -562,8 +577,11 @@ class AssistantActivity : Activity() {
 
         switchBodySensors = addToggleRow(
             card,
-            "লাইভ বডি সেন্সর (Live Body Sensors)",
-            "এই স্ক্রিনে ফোন নাড়ালে, ফেলে দিলে বা কানে নিলে EMO সাথে সাথে রিঅ্যাক্ট করবে",
+            tr("Live Body Sensors", "লাইভ বডি সেন্সর (Live Body Sensors)"),
+            tr(
+                "Reacts instantly here when you tilt, lift, drop, or hold near your ear",
+                "এই স্ক্রিনে ফোন নাড়ালে, ফেলে দিলে বা কানে নিলে EMO সাথে সাথে রিঅ্যাক্ট করবে"
+            ),
             AssistantPrefs.emoBodySensorsInCenter(this)
         ) { checked ->
             AssistantPrefs.setEmoBodySensorsInCenter(this, checked)
@@ -572,8 +590,11 @@ class AssistantActivity : Activity() {
 
         switchBodyAudio = addToggleRow(
             card,
-            "EMO বাংলা ভয়েস ও সাউন্ড",
-            "স্পিকারে বাংলা অনুভূতি ও রোবট কিচিরমিচির সাউন্ড শোনাবে",
+            tr("EMO Voice & Robot Chirps", "EMO বাংলা ভয়েস ও সাউন্ড"),
+            tr(
+                "Speaks emotional reactions and plays cute robot chirps",
+                "স্পিকারে বাংলা অনুভূতি ও রোবট কিচিরমিচির সাউন্ড শোনাবে"
+            ),
             AssistantPrefs.emoVoiceSfxEnabled(this)
         ) { checked ->
             AssistantPrefs.setEmoVoiceSfxEnabled(this, checked)
@@ -581,8 +602,11 @@ class AssistantActivity : Activity() {
 
         switchBodyHaptics = addToggleRow(
             card,
-            "EMO হ্যাপটিক হার্টবিট ও ভাইব্রেশন",
-            "আদর, ফিঙ্গারপ্রিন্ট বা পড়ে যাওয়ায় হার্টবিট ও মৃদু কম্পন দেবে",
+            tr("EMO Heartbeat & Haptics", "EMO হ্যাপটিক হার্টবিট ও ভাইব্রেশন"),
+            tr(
+                "Gentle heartbeat and vibration for petting, fingerprint, or falls",
+                "আদর, ফিঙ্গারপ্রিন্ট বা পড়ে যাওয়ায় হার্টবিট ও মৃদু কম্পন দেবে"
+            ),
             AssistantPrefs.emoHapticsEnabled(this)
         ) { checked ->
             AssistantPrefs.setEmoHapticsEnabled(this, checked)
@@ -610,7 +634,7 @@ class AssistantActivity : Activity() {
             })
         })
         headRow.addView(TextView(this).apply {
-            text = "EMO Learning Mode"
+            text = tr("EMO Learning Mode", "EMO লার্নিং মোড")
             textSize = 15.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(pal.text)
@@ -653,7 +677,7 @@ class AssistantActivity : Activity() {
 
         val openBtn = buildIconButton(
             icon = AssistantIcons.Kind.SPARKLE,
-            label = "🧠 EMO Learning Mode খুলুন →",
+            label = tr("🧠 Open EMO Learning Mode →", "🧠 EMO Learning Mode খুলুন →"),
             fg = pal.primary,
             bg = pal.primarySoft,
             stroke = pal.primary,
@@ -674,8 +698,11 @@ class AssistantActivity : Activity() {
         addCardHeader(
             card,
             AssistantIcons.Kind.SPARKLE,
-            "৩২টি EMO এক্সপ্রেশন ও ব্রেন টেস্ট",
-            "যেকোনো ফেসে ট্যাপ করে দেখুন — কিবোর্ড, Body Mode ও ভাসমান ওভারলেতে এগুলোই চলে"
+            tr("32 EMO Expressions & Brain Lab", "৩২টি EMO এক্সপ্রেশন ও ব্রেন টেস্ট"),
+            tr(
+                "Tap any expression to preview — powers keyboard, Body Mode, and floating visor",
+                "যেকোনো ফেসে ট্যাপ করে দেখুন — কিবোর্ড, Body Mode ও ভাসমান ওভারলেতে এগুলোই চলে"
+            )
         )
 
         faceTileBoxes.clear()
@@ -724,8 +751,8 @@ class AssistantActivity : Activity() {
             }
         }
 
-        addFaceGridSection("ক্লাসিক ১২টি (Classic EMO)", FaceId.CLASSIC_12)
-        addFaceGridSection("মাল্টি-রিঅ্যাকশন ২০টি (Expressive EMO)", FaceId.EXPRESSIVE_20)
+        addFaceGridSection(tr("Classic 12 (EMO Core)", "ক্লাসিক ১২টি (Classic EMO)"), FaceId.CLASSIC_12)
+        addFaceGridSection(tr("Expressive 20 (Multi-Reaction)", "মাল্টি-রিঅ্যাকশন ২০টি (Expressive EMO)"), FaceId.EXPRESSIVE_20)
         updateFaceTileHighlights()
 
         // Expand/collapse toggle for 30 Brain & Body Event test buttons
@@ -741,14 +768,14 @@ class AssistantActivity : Activity() {
             ).apply { topMargin = dp(4) }
         }
         toggleRow.addView(TextView(this).apply {
-            text = "🧪 ব্রেন ও বডি ইভেন্ট টেস্টার (৩০টি)"
+            text = tr("🧪 Brain & Body Event Tester (30)", "🧪 ব্রেন ও বডি ইভেন্ট টেস্টার (৩০টি)")
             textSize = 13.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(pal.text)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
         btnToggleEvents = TextView(this).apply {
-            text = "দেখুন ▾"
+            text = tr("Show ▾", "দেখুন ▾")
             textSize = 12f
             setTypeface(null, Typeface.BOLD)
             setTextColor(pal.primary)
@@ -766,36 +793,36 @@ class AssistantActivity : Activity() {
         }
 
         val events: List<Triple<String, String, RobotEvent>> = listOf(
-            Triple("event_tap", "👋 Tap", RobotEvent.Tap),
-            Triple("event_long_press", "🤗 Long press (আদর)", RobotEvent.LongPress),
-            Triple("event_shake", "📳 Shake (ঝাঁকি)", RobotEvent.Shake),
-            Triple("event_free_fall", "😱 Free fall (পড়ছে)", RobotEvent.FreeFall),
-            Triple("event_dropped", "😭 Dropped (কান্না)", RobotEvent.Dropped),
-            Triple("event_comforted", "🥰 আদর / শান্ত", RobotEvent.Comforted),
-            Triple("event_fingerprint", "🐾 Fingerprint Match", RobotEvent.FingerprintMatched),
-            Triple("event_compass_spin", "😵‍💫 Compass Spin", RobotEvent.CompassSpin),
-            Triple("event_ear_near", "🤫 কানের কাছে (Ear)", RobotEvent.EarNear),
-            Triple("event_lift", "✋ Lift (তোলা)", RobotEvent.Lift),
-            Triple("event_face_down", "⬇️ Face down (ঘুম)", RobotEvent.FaceDown),
-            Triple("event_face_up", "⬆️ Face up (জাগা)", RobotEvent.FaceUp),
-            Triple("event_clap", "😳 Clap (চমক)", RobotEvent.Clap),
-            Triple("event_loud_sound", "🔊 Loud sound", RobotEvent.LoudSound),
-            Triple("event_voice_heard", "🎙️ Voice heard", RobotEvent.VoiceHeard),
-            Triple("event_battery_low", "🔋 Battery low", RobotEvent.BatteryLow),
-            Triple("event_charging", "⚡ Charging", RobotEvent.Charging),
-            Triple("event_dark", "🥺 Dark", RobotEvent.Dark),
-            Triple("event_bright", "😉 Bright", RobotEvent.Bright),
-            Triple("event_typing_fast", "⌨️ Typing fast", RobotEvent.TypingFast),
-            Triple("event_typing_slow", "😑 Typing slow", RobotEvent.TypingSlow),
-            Triple("event_backspace_burst", "😬 Backspace burst", RobotEvent.BackspaceBurst),
-            Triple("event_keyword_love", "❤️ Keyword: love", RobotEvent.KeywordLove),
-            Triple("event_keyword_laugh", "😂 Keyword: haha", RobotEvent.KeywordLaugh),
-            Triple("event_keyword_kiss", "😘 Keyword: kiss", RobotEvent.KeywordKiss),
-            Triple("event_keyword_shock", "😳 Keyword: omg", RobotEvent.KeywordShock),
-            Triple("event_keyword_cry", "🥺 Keyword: cry", RobotEvent.KeywordCry),
-            Triple("event_keyword_cute", "🤭 Keyword: uwu", RobotEvent.KeywordCute),
-            Triple("event_keyword_anger", "💢 Keyword: anger", RobotEvent.KeywordAnger),
-            Triple("event_message_sent", "📤 Message sent", RobotEvent.MessageSent),
+            Triple("event_tap", tr("👋 Tap", "👋 ট্যাপ"), RobotEvent.Tap),
+            Triple("event_long_press", tr("🤗 Long press (Pet)", "🤗 লং প্রেস (আদর)"), RobotEvent.LongPress),
+            Triple("event_shake", tr("📳 Shake", "📳 শেক (ঝাঁকি)"), RobotEvent.Shake),
+            Triple("event_free_fall", tr("😱 Free fall", "😱 ফ্রি-ফল (পড়ছে)"), RobotEvent.FreeFall),
+            Triple("event_dropped", tr("😭 Dropped", "😭 পড়ে যাওয়া (কান্না)"), RobotEvent.Dropped),
+            Triple("event_comforted", tr("🥰 Comfort / Calm", "🥰 আদর / শান্ত"), RobotEvent.Comforted),
+            Triple("event_fingerprint", tr("🐾 Fingerprint Match", "🐾 ফিঙ্গারপ্রিন্ট ম্যাচ"), RobotEvent.FingerprintMatched),
+            Triple("event_compass_spin", tr("😵‍💫 Compass Spin", "😵‍💫 কম্পাস ঘূর্ণি"), RobotEvent.CompassSpin),
+            Triple("event_ear_near", tr("🤫 Near Ear", "🤫 কানের কাছে (Ear)"), RobotEvent.EarNear),
+            Triple("event_lift", tr("✋ Lift", "✋ লিফট (তোলা)"), RobotEvent.Lift),
+            Triple("event_face_down", tr("⬇️ Face down (Sleep)", "⬇️ উপুড় (ঘুম)"), RobotEvent.FaceDown),
+            Triple("event_face_up", tr("⬆️ Face up (Wake)", "⬆️ চিৎ (জাগা)"), RobotEvent.FaceUp),
+            Triple("event_clap", tr("😳 Clap", "😳 তালি (চমক)"), RobotEvent.Clap),
+            Triple("event_loud_sound", tr("🔊 Loud sound", "🔊 জোরে শব্দ"), RobotEvent.LoudSound),
+            Triple("event_voice_heard", tr("🎙️ Voice heard", "🎙️ ভয়েস শোনা"), RobotEvent.VoiceHeard),
+            Triple("event_battery_low", tr("🔋 Battery low", "🔋 ব্যাটারি কম"), RobotEvent.BatteryLow),
+            Triple("event_charging", tr("⚡ Charging", "⚡ চার্জিং"), RobotEvent.Charging),
+            Triple("event_dark", tr("🥺 Dark", "🥺 অন্ধকার"), RobotEvent.Dark),
+            Triple("event_bright", tr("😉 Bright", "😉 আলো"), RobotEvent.Bright),
+            Triple("event_typing_fast", tr("⌨️ Typing fast", "⌨️ দ্রুত টাইপ"), RobotEvent.TypingFast),
+            Triple("event_typing_slow", tr("😑 Typing slow", "😑 ধীর টাইপ"), RobotEvent.TypingSlow),
+            Triple("event_backspace_burst", tr("😬 Backspace burst", "😬 ব্যাকস্পেস বার্স্ট"), RobotEvent.BackspaceBurst),
+            Triple("event_keyword_love", tr("❤️ Keyword: love", "❤️ শব্দ: ভালোবাসা"), RobotEvent.KeywordLove),
+            Triple("event_keyword_laugh", tr("😂 Keyword: haha", "😂 শব্দ: হাসি"), RobotEvent.KeywordLaugh),
+            Triple("event_keyword_kiss", tr("😘 Keyword: kiss", "😘 শব্দ: চুমু"), RobotEvent.KeywordKiss),
+            Triple("event_keyword_shock", tr("😳 Keyword: omg", "😳 শব্দ: অবাক"), RobotEvent.KeywordShock),
+            Triple("event_keyword_cry", tr("🥺 Keyword: cry", "🥺 শব্দ: কান্না"), RobotEvent.KeywordCry),
+            Triple("event_keyword_cute", tr("🤭 Keyword: uwu", "🤭 শব্দ: কিউট"), RobotEvent.KeywordCute),
+            Triple("event_keyword_anger", tr("💢 Keyword: anger", "💢 শব্দ: রাগ"), RobotEvent.KeywordAnger),
+            Triple("event_message_sent", tr("📤 Message sent", "📤 মেসেজ পাঠানো"), RobotEvent.MessageSent),
         )
 
         var evRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -831,23 +858,24 @@ class AssistantActivity : Activity() {
         toggleRow.setOnClickListener {
             val opening = eventsGridContainer.visibility != View.VISIBLE
             eventsGridContainer.visibility = if (opening) View.VISIBLE else View.GONE
-            btnToggleEvents.text = if (opening) "লুকান ▴" else "দেখুন ▾"
+            btnToggleEvents.text = if (opening) tr("Hide ▴", "লুকান ▴") else tr("Show ▾", "দেখুন ▾")
         }
 
         return card
     }
 
     private fun buildFaceTile(face: FaceId): LinearLayout {
+        val label = face.label(isAppBn)
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             minimumHeight = dp(76)
             setPadding(dp(6), dp(8), dp(6), dp(8))
             tag = "face_tile_${face.name.lowercase()}"
-            contentDescription = "${face.name} (${face.bn})"
+            contentDescription = "${face.en} (${face.bn})"
             rippleCard(this, pal.cardAlt, 12, pal.border)
             setOnClickListener {
-                EmoBrainHub.express(face, "${face.bn} (${face.name})", forceSpeech = true)
+                EmoBrainHub.express(face, label, forceSpeech = true)
                 faceView.invalidate()
                 updateFaceTileHighlights()
             }
@@ -860,7 +888,7 @@ class AssistantActivity : Activity() {
             }
         )
         box.addView(TextView(this).apply {
-            text = face.bn
+            text = label
             textSize = 11.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(pal.text)
@@ -923,13 +951,16 @@ class AssistantActivity : Activity() {
         addCardHeader(
             card,
             AssistantIcons.Kind.MIC,
-            "EMO ভয়েস কন্ট্রোল ও ভাষা",
-            "\"Hey EMO\" বা সাইড EMO ট্যাব থেকে কমান্ড দিন"
+            tr("EMO Voice Control & Language", "EMO ভয়েস কন্ট্রোল ও ভাষা"),
+            tr(
+                "Say \"Hey EMO\" or tap the floating side EMO tab",
+                "\"Hey EMO\" বা সাইড EMO ট্যাব থেকে কমান্ড দিন"
+            )
         )
 
         val svcTriple = buildIconButton(
             AssistantIcons.Kind.PLAY,
-            "EMO চালু করুন",
+            tr("Start EMO Assistant", "EMO চালু করুন"),
             0xFF031721.toInt(),
             pal.primary,
             testTag = "btn_emo_service_toggle",
@@ -937,7 +968,7 @@ class AssistantActivity : Activity() {
             if (AssistantListenerService.running) {
                 AssistantListenerService.stop(this)
             } else if (!AssistantSetup.isReady(this)) {
-                toast("আগে নিচের Accessibility আর Microphone অনুমতি দিন")
+                toast(tr("Enable Accessibility & Microphone below first", "আগে নিচের Accessibility আর Microphone অনুমতি দিন"))
             } else {
                 AssistantListenerService.start(this)
             }
@@ -953,13 +984,13 @@ class AssistantActivity : Activity() {
 
         val pttTriple = buildIconButton(
             AssistantIcons.Kind.MIC,
-            "এখনই কথা বলুন (Push-to-Talk)",
+            tr("Speak Now (Push-to-Talk)", "এখনই কথা বলুন (Push-to-Talk)"),
             pal.primary,
             pal.primarySoft,
             testTag = "btn_emo_ptt",
         ) {
             if (!AssistantSetup.isReady(this)) {
-                toast("আগে Accessibility ও Microphone চালু করুন")
+                toast(tr("Enable Accessibility & Microphone first", "আগে Accessibility ও Microphone চালু করুন"))
             } else {
                 AssistantListenerService.triggerPtt(this)
                 EmoBrainHub.onListeningStarted(isPtt = true)
@@ -974,7 +1005,7 @@ class AssistantActivity : Activity() {
 
         val langTriple = buildIconButton(
             AssistantIcons.Kind.GLOBE,
-            "শোনার ভাষা",
+            tr("Voice Input Language", "ভয়েস শোনার ভাষা"),
             pal.text,
             pal.cardAlt,
             pal.border,
@@ -983,18 +1014,36 @@ class AssistantActivity : Activity() {
             AssistantSetup.setBangla(this, !AssistantSetup.isBangla(this))
             AssistantListenerService.notifyConfigChanged(this)
             refresh()
-            toast("শোনার ভাষা আপডেট হয়েছে")
+            toast(tr("Voice input language updated", "ভয়েস শোনার ভাষা আপডেট হয়েছে"))
         }
         btnLang = langTriple.first
         btnLangText = langTriple.third
         card.addView(btnLang, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(8) })
+
+        val appLangTriple = buildIconButton(
+            AssistantIcons.Kind.GLOBE,
+            tr("App Language: English (Switch to বাংলা)", "অ্যাপের ভাষা: বাংলা (English করুন)"),
+            pal.text,
+            pal.cardAlt,
+            pal.border,
+            testTag = "btn_app_lang",
+        ) {
+            val next = if (isAppBn) AppLanguage.EN else AppLanguage.BN
+            AppLocale.setAndRecreate(this, this, next)
+        }
+        btnAppLang = appLangTriple.first
+        btnAppLangText = appLangTriple.third
+        card.addView(btnAppLang, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { bottomMargin = dp(12) })
 
         // Listening Mode Toggle Chips
         card.addView(TextView(this).apply {
-            text = "Listening Mode"
+            text = tr("Listening Mode", "লিসেনিং মোড")
             textSize = 12.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(pal.subText)
@@ -1011,7 +1060,12 @@ class AssistantActivity : Activity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
         }
-        val cChip = buildIconButton(AssistantIcons.Kind.MIC, "Continuous", pal.primary, pal.primarySoft) {
+        val cChip = buildIconButton(
+            AssistantIcons.Kind.MIC,
+            tr("Continuous", "ধারাবাহিক"),
+            pal.primary,
+            pal.primarySoft
+        ) {
             AssistantPrefs.setListeningMode(this, ListeningMode.CONTINUOUS)
             AssistantListenerService.notifyConfigChanged(this)
             refresh()
@@ -1022,7 +1076,13 @@ class AssistantActivity : Activity() {
             marginEnd = dp(6)
         })
 
-        val pChip = buildIconButton(AssistantIcons.Kind.SHIELD, "Quiet PTT", pal.text, pal.cardAlt, pal.border) {
+        val pChip = buildIconButton(
+            AssistantIcons.Kind.SHIELD,
+            tr("Quiet PTT", "নীরব PTT"),
+            pal.text,
+            pal.cardAlt,
+            pal.border
+        ) {
             AssistantPrefs.setListeningMode(this, ListeningMode.PUSH_TO_TALK)
             AssistantListenerService.notifyConfigChanged(this)
             refresh()
@@ -1037,7 +1097,7 @@ class AssistantActivity : Activity() {
 
         // Scroll Direction Toggle
         card.addView(TextView(this).apply {
-            text = "Scroll Direction ('upore' / 'niche')"
+            text = tr("Scroll Direction ('up' / 'down')", "স্ক্রল দিক ('upore' / 'niche')")
             textSize = 12.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(pal.subText)
@@ -1057,7 +1117,12 @@ class AssistantActivity : Activity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
         }
-        val contentChip = buildIconButton(AssistantIcons.Kind.SWIPE_UP, "Content (ডিফল্ট)", pal.primary, pal.primarySoft) {
+        val contentChip = buildIconButton(
+            AssistantIcons.Kind.SWIPE_UP,
+            tr("Content (Default)", "কনটেন্ট (ডিফল্ট)"),
+            pal.primary,
+            pal.primarySoft
+        ) {
             AssistantPrefs.setScrollByContentDirection(this, true)
             refresh()
         }
@@ -1067,7 +1132,13 @@ class AssistantActivity : Activity() {
             marginEnd = dp(6)
         })
 
-        val fingerChip = buildIconButton(AssistantIcons.Kind.SWIPE_UP, "Finger", pal.text, pal.cardAlt, pal.border) {
+        val fingerChip = buildIconButton(
+            AssistantIcons.Kind.SWIPE_UP,
+            tr("Finger", "আঙুল (Finger)"),
+            pal.text,
+            pal.cardAlt,
+            pal.border
+        ) {
             AssistantPrefs.setScrollByContentDirection(this, false)
             refresh()
         }
@@ -1095,12 +1166,15 @@ class AssistantActivity : Activity() {
         addCardHeader(
             card,
             AssistantIcons.Kind.SPARKLE,
-            "EMO কমান্ড গাইড ও 99% সঠিক লিস্ট",
-            "Chrome, YouTube, Facebook, TikTok ও Call কমান্ড দেখুন এবং Try করুন"
+            tr("EMO Command Guide & List", "EMO কমান্ড গাইড ও তালিকা"),
+            tr(
+                "Browse and test Chrome, YouTube, Facebook, TikTok & Call voice commands",
+                "Chrome, YouTube, Facebook, TikTok ও Call কমান্ড দেখুন এবং Try করুন"
+            )
         )
         val guideBtn = buildIconButton(
             AssistantIcons.Kind.PLAY,
-            "সব কমান্ড দেখুন ও Try করুন",
+            tr("Browse & Try All Commands", "সব কমান্ড দেখুন ও Try করুন"),
             0xFF031721.toInt(),
             pal.primary,
             testTag = "btn_open_command_guide",
@@ -1119,14 +1193,20 @@ class AssistantActivity : Activity() {
         addCardHeader(
             card,
             AssistantIcons.Kind.OVERLAY,
-            "ভাসমান EMO ওভারলে ও Auto Ad Skipper",
-            "পাশে ভাসমান লাইভ EMO ফেস + নিরাপদ বিজ্ঞাপন স্কিপার"
+            tr("Floating EMO Overlay & Auto Ad Skipper", "ভাসমান EMO ওভারলে ও Auto Ad Skipper"),
+            tr(
+                "Draggable side EMO visor + strict ad-only auto skipper",
+                "পাশে ভাসমান লাইভ EMO ফেস + নিরাপদ বিজ্ঞাপন স্কিপার"
+            )
         )
 
         switchOverlay = addToggleRow(
             card,
-            "ভাসমান EMO সাইড ট্যাব দেখান",
-            "বাম বা ডান কিনারায় টেনে নেওয়া যায় (ট্যাপ করলে EMO শোনে)",
+            tr("Show Floating EMO Side Tab", "ভাসমান EMO সাইড ট্যাব দেখান"),
+            tr(
+                "Drag to either left or right screen edge (tap to talk to EMO)",
+                "বাম বা ডান কিনারায় টেনে নেওয়া যায় (ট্যাপ করলে EMO শোনে)"
+            ),
             AssistantPrefs.overlayHudEnabled(this)
         ) { checked ->
             AssistantPrefs.setOverlayHudEnabled(this, checked)
@@ -1148,14 +1228,14 @@ class AssistantActivity : Activity() {
 
         val resetBtn = buildIconButton(
             AssistantIcons.Kind.REFRESH,
-            "ভাসমান EMO অবস্থান রিসেট করুন",
+            tr("Reset Floating EMO Position", "ভাসমান EMO অবস্থান রিসেট করুন"),
             pal.primary,
             pal.primarySoft
         ) {
             AssistantPrefs.resetOverlayPosition(this)
             AssistantListenerService.notifyConfigChanged(this)
             refresh()
-            toast("ডান পাশে ডিফল্ট অবস্থানে রিসেট হয়েছে")
+            toast(tr("Reset to default right-edge position", "ডান পাশে ডিফল্ট অবস্থানে রিসেট হয়েছে"))
         }.first
         card.addView(resetBtn, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
@@ -1183,7 +1263,7 @@ class AssistantActivity : Activity() {
                 layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginEnd = dp(8) }
             })
             addView(TextView(this@AssistantActivity).apply {
-                text = "Auto Ad Skipper (Strict Guard)"
+                text = tr("Auto Ad Skipper (Strict Guard)", "Auto Ad Skipper (নিরাপদ গার্ড)")
                 textSize = 14f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(pal.text)
@@ -1193,8 +1273,11 @@ class AssistantActivity : Activity() {
 
         switchAdSkip = addToggleRow(
             card,
-            "YouTube ও ভেরিফাইড বিজ্ঞাপন অটো-স্কিপ",
-            "সাইন-আপ, রেজিস্ট্রেশন বা ফর্মের 'Skip' বাটন সম্পূর্ণ ব্লক করা থাকে",
+            tr("Auto-skip YouTube & Verified Ads", "YouTube ও ভেরিফাইড বিজ্ঞাপন অটো-স্কিপ"),
+            tr(
+                "Sign-up, registration, and form 'Skip' buttons stay strictly blocked",
+                "সাইন-আপ, রেজিস্ট্রেশন বা ফর্মের 'Skip' বাটন সম্পূর্ণ ব্লক করা থাকে"
+            ),
             AssistantPrefs.adSkipEnabled(this)
         ) { checked ->
             AssistantPrefs.setAdSkipEnabled(this, checked)
@@ -1202,8 +1285,11 @@ class AssistantActivity : Activity() {
 
         switchAdSkipGames = addToggleRow(
             card,
-            "গেম ও অ্যাপের (×) ক্লোজ অ্যাড স্কিপ",
-            "কেবল যাচাইকৃত Ad-SDK ওভারলে এবং কাউন্টডাউন শেষ হলেই ক্লিক করবে",
+            tr("Close (×) Overlay Ads in Apps & Games", "গেম ও অ্যাপের (×) ক্লোজ অ্যাড স্কিপ"),
+            tr(
+                "Clicks only verified Ad-SDK overlays after countdown finishes",
+                "কেবল যাচাইকৃত Ad-SDK ওভারলে এবং কাউন্টডাউন শেষ হলেই ক্লিক করবে"
+            ),
             AssistantPrefs.adSkipGamesEnabled(this)
         ) { checked ->
             AssistantPrefs.setAdSkipGamesEnabled(this, checked)
@@ -1234,7 +1320,7 @@ class AssistantActivity : Activity() {
             ).apply { bottomMargin = dp(10) }
         }
         headRow.addView(TextView(this).apply {
-            text = "প্রয়োজনীয় অনুমতি ও সেটআপ"
+            text = tr("Permissions & Setup Checklist", "প্রয়োজনীয় অনুমতি ও সেটআপ")
             textSize = 15.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(pal.text)
@@ -1286,19 +1372,39 @@ class AssistantActivity : Activity() {
             checkRows.add(Triple(iv, tv, badge))
         }
 
-        addChecklistItem(AssistantIcons.Kind.ACCESSIBILITY, "১. EMO Robot Accessibility", "চালু করুন") {
+        addChecklistItem(
+            AssistantIcons.Kind.ACCESSIBILITY,
+            tr("1. EMO Robot Accessibility", "১. EMO রোবট Accessibility"),
+            tr("Enable", "চালু করুন")
+        ) {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
-        addChecklistItem(AssistantIcons.Kind.MIC, "২. Microphone Permission", "অনুমতি দিন") {
+        addChecklistItem(
+            AssistantIcons.Kind.MIC,
+            tr("2. Microphone Permission", "২. মাইক্রোফোন অনুমতি"),
+            tr("Grant", "অনুমতি দিন")
+        ) {
             requestPermissions(AssistantSetup.runtimePermissions(), REQ_PERMS)
         }
-        addChecklistItem(AssistantIcons.Kind.MESSAGE, "৩. Contacts & Phone Call", "অনুমতি দিন") {
+        addChecklistItem(
+            AssistantIcons.Kind.MESSAGE,
+            tr("3. Contacts & Phone Call", "৩. কন্টাক্ট ও ফোন কল"),
+            tr("Grant", "অনুমতি দিন")
+        ) {
             requestPermissions(AssistantSetup.runtimePermissions(), REQ_PERMS)
         }
-        addChecklistItem(AssistantIcons.Kind.OVERLAY, "৪. Display Over Other Apps", "সেটিংস") {
+        addChecklistItem(
+            AssistantIcons.Kind.OVERLAY,
+            tr("4. Display Over Other Apps", "৪. অন্যান্য অ্যাপের উপর প্রদর্শন"),
+            tr("Settings", "সেটিংস")
+        ) {
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
         }
-        addChecklistItem(AssistantIcons.Kind.APP_INFO, "৫. Android 13+ Restricted Setting", "App Info") {
+        addChecklistItem(
+            AssistantIcons.Kind.APP_INFO,
+            tr("5. Android 13+ Restricted Setting", "৫. Android 13+ সীমাবদ্ধ সেটিং"),
+            tr("App Info", "অ্যাপ তথ্য")
+        ) {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
         }
 
@@ -1317,7 +1423,7 @@ class AssistantActivity : Activity() {
 
         val safBtn = buildIconButton(
             AssistantIcons.Kind.FOLDER,
-            "Storage Folder বেছে নিন (ফাইল/ফোল্ডার তৈরি)",
+            tr("Pick Storage Folder (for file/folder commands)", "Storage Folder বেছে নিন (ফাইল/ফোল্ডার তৈরি)"),
             pal.text,
             pal.cardAlt,
             pal.border
@@ -1333,7 +1439,7 @@ class AssistantActivity : Activity() {
                 @Suppress("DEPRECATION")
                 startActivityForResult(intent, REQ_STORAGE_TREE)
             } catch (_: Exception) {
-                toast("এই ডিভাইসে Folder Picker পাওয়া যায়নি")
+                toast(tr("Folder picker unavailable on this device", "এই ডিভাইসে Folder Picker পাওয়া যায়নি"))
             }
         }.first
         card.addView(safBtn, LinearLayout.LayoutParams(
@@ -1349,28 +1455,40 @@ class AssistantActivity : Activity() {
         addCardHeader(
             card,
             AssistantIcons.Kind.SHIELD,
-            "নিরাপত্তা ও কনফার্মেশন",
-            "ভুল কল বা মেসেজ ঠেকাতে আগে EMO কনফার্ম চাইবে"
+            tr("Safety & Confirmations", "নিরাপত্তা ও কনফার্মেশন"),
+            tr(
+                "Ask for confirmation before placing calls or sending messages",
+                "ভুল কল বা মেসেজ ঠেকাতে আগে EMO কনফার্ম চাইবে"
+            )
         )
 
         switchConfirmCall = addToggleRow(
             card,
-            "ফোন / অ্যাপ কলের আগে Confirm চাইবে",
-            "Call, imo বা WhatsApp কলের আগে হ্যাঁ/বাতিল দেখাবে",
+            tr("Confirm before Phone / App Calls", "ফোন / অ্যাপ কলের আগে Confirm চাইবে"),
+            tr(
+                "Show Run / Cancel confirmation before Phone, imo, or WhatsApp calls",
+                "Call, imo বা WhatsApp কলের আগে হ্যাঁ/বাতিল দেখাবে"
+            ),
             AssistantPrefs.confirmBeforeAppCall(this)
         ) { AssistantPrefs.setConfirmBeforeAppCall(this, it) }
 
         switchConfirmSend = addToggleRow(
             card,
-            "মেসেঞ্জার Send করার আগে Confirm চাইবে",
-            "WhatsApp / imo / Messenger মেসেজ পাঠানোর আগে নিশ্চিত করবে",
+            tr("Confirm before Messenger Send", "মেসেঞ্জার Send করার আগে Confirm চাইবে"),
+            tr(
+                "Confirm before sending WhatsApp, imo, or Messenger messages",
+                "WhatsApp / imo / Messenger মেসেজ পাঠানোর আগে নিশ্চিত করবে"
+            ),
             AssistantPrefs.confirmBeforeHumanSend(this)
         ) { AssistantPrefs.setConfirmBeforeHumanSend(this, it) }
 
         switchConfirmAiSend = addToggleRow(
             card,
-            "AI Chat (Claude/ChatGPT/Gemini) Send Confirm",
-            "চালু করলে AI চ্যাটে প্রম্পট সেন্ড করার আগেও Confirm চাইবে",
+            tr("Confirm AI Chat Send (Claude/ChatGPT/Gemini)", "AI Chat (Claude/ChatGPT/Gemini) Send Confirm"),
+            tr(
+                "When enabled, confirms before sending prompts inside AI chat apps",
+                "চালু করলে AI চ্যাটে প্রম্পট সেন্ড করার আগেও Confirm চাইবে"
+            ),
             AssistantPrefs.confirmBeforeAiChatSend(this)
         ) { AssistantPrefs.setConfirmBeforeAiChatSend(this, it) }
 
@@ -1395,7 +1513,7 @@ class AssistantActivity : Activity() {
                 override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                     val sec = AssistantPrefs.MIN_FLOW_TIMEOUT_SEC + p
                     if (fromUser) AssistantPrefs.setAppFlowTimeoutSec(this@AssistantActivity, sec)
-                    timeoutLabel.text = "App Flow Timeout: $sec সেকেন্ড"
+                    timeoutLabel.text = tr("App Flow Timeout: ${sec}s", "App Flow Timeout: $sec সেকেন্ড")
                 }
                 override fun onStartTrackingTouch(sb: SeekBar?) {}
                 override fun onStopTrackingTouch(sb: SeekBar?) {}
@@ -1410,8 +1528,11 @@ class AssistantActivity : Activity() {
         addCardHeader(
             card,
             AssistantIcons.Kind.SPARKLE,
-            "Gemini স্মার্ট Fallback ও টেস্ট",
-            "জটিল বাংলা/Banglish কমান্ড স্থানীয় parser না বুঝলে EMO Gemini-র সাহায্য নেবে"
+            tr("Gemini Smart Fallback & Gesture Test", "Gemini স্মার্ট Fallback ও টেস্ট"),
+            tr(
+                "Uses Gemini when a complex spoken command isn't matched by local rules",
+                "জটিল বাংলা/Banglish কমান্ড স্থানীয় parser না বুঝলে EMO Gemini-র সাহায্য নেবে"
+            )
         )
 
         geminiStatusText = TextView(this).apply {
@@ -1425,7 +1546,7 @@ class AssistantActivity : Activity() {
         card.addView(geminiStatusText)
 
         geminiKeyInput = EditText(this).apply {
-            hint = "Gemini API Key (AIza...)"
+            hint = tr("Gemini API Key (AIza...)", "Gemini API Key (AIza...)")
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             setText(GeminiConfig.getUserKey(this@AssistantActivity))
             setTextColor(pal.text)
@@ -1446,21 +1567,34 @@ class AssistantActivity : Activity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = dp(12) }
         }
-        val saveKeyBtn = buildIconButton(AssistantIcons.Kind.CHECK_CIRCLE, "Key সেভ", 0xFF031721.toInt(), pal.primary) {
+        val saveKeyBtn = buildIconButton(
+            AssistantIcons.Kind.CHECK_CIRCLE,
+            tr("Save Key", "Key সেভ"),
+            0xFF031721.toInt(),
+            pal.primary
+        ) {
             val k = geminiKeyInput.text.toString().trim()
             GeminiConfig.setKey(this, k)
             refresh()
-            toast(if (k.isEmpty()) "User key মুছে ফেলা হয়েছে" else "Gemini Key সেভ হয়েছে")
+            toast(
+                if (k.isEmpty()) tr("User key cleared", "User key মুছে ফেলা হয়েছে")
+                else tr("Gemini Key saved", "Gemini Key সেভ হয়েছে")
+            )
         }.first
         keyRow.addView(saveKeyBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
             marginEnd = dp(6)
         })
 
-        val clearKeyBtn = buildIconButton(AssistantIcons.Kind.CLOSE, "মুছুন", pal.danger, pal.dangerSoft) {
+        val clearKeyBtn = buildIconButton(
+            AssistantIcons.Kind.CLOSE,
+            tr("Clear", "মুছুন"),
+            pal.danger,
+            pal.dangerSoft
+        ) {
             geminiKeyInput.setText("")
             GeminiConfig.setKey(this, "")
             refresh()
-            toast("User key মুছে ফেলা হয়েছে")
+            toast(tr("User key cleared", "User key মুছে ফেলা হয়েছে"))
         }.first
         keyRow.addView(clearKeyBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
             marginStart = dp(6)
@@ -1469,11 +1603,14 @@ class AssistantActivity : Activity() {
 
         val testBtn = buildIconButton(
             AssistantIcons.Kind.SWIPE_UP,
-            "টেস্ট: ৩ সেকেন্ড পর 'Up' Swipe (অন্য অ্যাপ খুলুন)",
+            tr(
+                "Test: Swipe 'Up' after 3s (switch to another app)",
+                "টেস্ট: ৩ সেকেন্ড পর 'Up' Swipe (অন্য অ্যাপ খুলুন)"
+            ),
             pal.primary,
             pal.primarySoft
         ) {
-            toast("৩ সেকেন্ডের মধ্যে TikTok বা Chrome-এ যান…")
+            toast(tr("Switch to TikTok or Chrome within 3 seconds…", "৩ সেকেন্ডের মধ্যে TikTok বা Chrome-এ যান…"))
             Handler(Looper.getMainLooper()).postDelayed({
                 val msg = CommandExecutor(applicationContext).execute(Command.Swipe(Dir.UP))
                 toast(msg)
@@ -1549,19 +1686,19 @@ class AssistantActivity : Activity() {
                 statusPillBg.background = roundedBg(pal.okSoft, 99)
                 statusPillIcon.setImageDrawable(AssistantIcons.drawable(this, AssistantIcons.Kind.CHECK_CIRCLE, pal.ok, 15))
                 statusPillText.setTextColor(pal.ok)
-                statusPillText.text = "চালু আছে"
+                statusPillText.text = tr("Running", "চালু আছে")
             }
             isReady -> {
                 statusPillBg.background = roundedBg(pal.primarySoft, 99)
                 statusPillIcon.setImageDrawable(AssistantIcons.drawable(this, AssistantIcons.Kind.BOT, pal.primary, 15))
                 statusPillText.setTextColor(pal.primary)
-                statusPillText.text = "প্রস্তুত"
+                statusPillText.text = tr("Ready", "প্রস্তুত")
             }
             else -> {
                 statusPillBg.background = roundedBg(pal.warnSoft, 99)
                 statusPillIcon.setImageDrawable(AssistantIcons.drawable(this, AssistantIcons.Kind.ALERT_CIRCLE, pal.warn, 15))
                 statusPillText.setTextColor(pal.warn)
-                statusPillText.text = "সেটআপ বাকি"
+                statusPillText.text = tr("Setup Needed", "সেটআপ বাকি")
             }
         }
 
@@ -1570,16 +1707,24 @@ class AssistantActivity : Activity() {
             rippleCard(btnService, pal.dangerSoft, 14)
             btnServiceIcon.setImageDrawable(AssistantIcons.drawable(this, AssistantIcons.Kind.STOP, pal.danger, 18))
             btnServiceText.setTextColor(pal.danger)
-            btnServiceText.text = "EMO বন্ধ করুন"
+            btnServiceText.text = tr("Stop EMO Assistant", "EMO বন্ধ করুন")
         } else {
             rippleCard(btnService, pal.primary, 14)
             btnServiceIcon.setImageDrawable(AssistantIcons.drawable(this, AssistantIcons.Kind.PLAY, 0xFF031721.toInt(), 18))
             btnServiceText.setTextColor(0xFF031721.toInt())
-            btnServiceText.text = "EMO চালু করুন"
+            btnServiceText.text = tr("Start EMO Assistant", "EMO চালু করুন")
         }
 
-        val isBangla = AssistantSetup.isBangla(this)
-        btnLangText.text = "শোনার ভাষা: " + if (isBangla) "বাংলা (bn-BD)" else "English (en-US)"
+        val voiceIsBangla = AssistantSetup.isBangla(this)
+        btnLangText.text = if (isAppBn) {
+            "ভয়েস শোনার ভাষা: " + if (voiceIsBangla) "বাংলা (bn-BD)" else "English (en-US)"
+        } else {
+            "Voice Input Language: " + if (voiceIsBangla) "Bangla (bn-BD)" else "English (en-US)"
+        }
+        btnAppLangText.text = tr(
+            "App Language: English (Tap for বাংলা)",
+            "অ্যাপের ভাষা: বাংলা (English করতে ট্যাপ করুন)"
+        )
 
         // Mode chips
         val mode = AssistantPrefs.listeningMode(this)
@@ -1602,20 +1747,26 @@ class AssistantActivity : Activity() {
             chipContentDirText.setTextColor(pal.primary)
             rippleCard(chipFingerDir, pal.cardAlt, 12, pal.border)
             chipFingerDirText.setTextColor(pal.subText)
-            scrollDirHintText.text = "Content মোড চালু: 'niche' বললে নিচের লেখা দেখাবে, 'upore' বললে উপরে ফিরবে। ('porer video' সবসময় পরের শর্টস চালায়)"
+            scrollDirHintText.text = tr(
+                "Content mode active: saying 'down' reveals content below, 'up' goes back up. ('next video' always opens the next short)",
+                "Content মোড চালু: 'niche' বললে নিচের লেখা দেখাবে, 'upore' বললে উপরে ফিরবে। ('porer video' সবসময় পরের শর্টস চালায়)"
+            )
         } else {
             rippleCard(chipContentDir, pal.cardAlt, 12, pal.border)
             chipContentDirText.setTextColor(pal.subText)
             rippleCard(chipFingerDir, pal.primarySoft, 12, pal.primary)
             chipFingerDirText.setTextColor(pal.primary)
-            scrollDirHintText.text = "Finger মোড চালু: 'upore' বললে আঙুল উপরে টানবে, 'niche' বললে আঙুল নিচে টানবে।"
+            scrollDirHintText.text = tr(
+                "Finger mode active: 'up' swipes finger upward, 'down' swipes finger downward.",
+                "Finger মোড চালু: 'upore' বললে আঙুল উপরে টানবে, 'niche' বললে আঙুল নিচে টানবে।"
+            )
         }
 
         // Checklist progress (out of 5 including overlay & SAF)
         val safOk = AssistantSetup.hasStorageTree(this)
         val states = listOf(a11y, mic, contacts, overlay, a11y)
         val doneCount = listOf(a11y, mic, contacts, overlay, safOk).count { it }
-        checklistProgress.text = "$doneCount/5 সম্পন্ন"
+        checklistProgress.text = tr("$doneCount/5 Ready", "$doneCount/5 সম্পন্ন")
         checklistProgress.background = roundedBg(if (doneCount == 5) pal.okSoft else pal.primarySoft, 99)
         checklistProgress.setTextColor(if (doneCount == 5) pal.ok else pal.primary)
 
@@ -1631,30 +1782,47 @@ class AssistantActivity : Activity() {
                         18
                     )
                 )
-                badge.text = if (ok) "চালু" else "ঠিক করুন"
+                badge.text = if (ok) tr("Active", "চালু") else tr("Fix", "ঠিক করুন")
                 badge.setTextColor(if (ok) pal.ok else pal.warn)
             }
         }
         safStatusText.text = if (safOk) {
-            "Storage Folder সেট করা আছে (ফাইল ও ফোল্ডার তৈরি চালু)"
+            tr(
+                "Storage folder set (file & folder voice commands enabled)",
+                "Storage Folder সেট করা আছে (ফাইল ও ফোল্ডার তৈরি চালু)"
+            )
         } else {
-            "ফাইল/ফোল্ডার তৈরির কমান্ডের জন্য একটি Storage Folder বেছে নিন"
+            tr(
+                "Pick a Storage Folder to enable file/folder creation commands",
+                "ফাইল/ফোল্ডার তৈরির কমান্ডের জন্য একটি Storage Folder বেছে নিন"
+            )
         }
 
         // Side-Edge & Ad Skipper
         switchOverlay.isChecked = AssistantPrefs.overlayHudEnabled(this)
-        val edgeLabel = if (AssistantPrefs.overlayEdge(this) == OverlayEdge.LEFT) "বাম কিনারা (Left)" else "ডান কিনারা (Right)"
+        val edgeLabel = if (AssistantPrefs.overlayEdge(this) == OverlayEdge.LEFT) {
+            tr("Left edge", "বাম কিনারা")
+        } else {
+            tr("Right edge", "ডান কিনারা")
+        }
         val pct = (AssistantPrefs.overlayYRatio(this) * 100).toInt()
-        overlayEdgeText.text = "বর্তমান অবস্থান: $edgeLabel · উচ্চতা $pct%"
+        overlayEdgeText.text = tr(
+            "Current position: $edgeLabel · Height $pct%",
+            "বর্তমান অবস্থান: $edgeLabel · উচ্চতা $pct%"
+        )
 
         switchAdSkip.isChecked = AssistantPrefs.adSkipEnabled(this)
         switchAdSkipGames.isChecked = AssistantPrefs.adSkipGamesEnabled(this)
         val skipped = AssistantPrefs.adSkipCount(this)
         val last = AssistantPrefs.lastAdSkipInfo(this)
         adSkipStatsText.text = if (skipped > 0) {
-            "মোট স্কিপ করা বিজ্ঞাপন: $skipped টি" + if (last != null) " (সর্বশেষ: $last)" else ""
+            if (isAppBn) {
+                "মোট স্কিপ করা বিজ্ঞাপন: $skipped টি" + if (last != null) " (সর্বশেষ: $last)" else ""
+            } else {
+                "Total ads skipped: $skipped" + if (last != null) " (Last: $last)" else ""
+            }
         } else {
-            "এখনো কোনো বিজ্ঞাপন স্কিপ হয়নি — সক্রিয় আছে"
+            tr("No ads skipped yet — guard active", "এখনো কোনো বিজ্ঞাপন স্কিপ হয়নি — সক্রিয় আছে")
         }
 
         // Safety & Timeout
@@ -1662,14 +1830,23 @@ class AssistantActivity : Activity() {
         switchConfirmSend.isChecked = AssistantPrefs.confirmBeforeHumanSend(this)
         switchConfirmAiSend.isChecked = AssistantPrefs.confirmBeforeAiChatSend(this)
         val sec = AssistantPrefs.appFlowTimeoutSec(this)
-        timeoutLabel.text = "App Flow Timeout: $sec সেকেন্ড"
+        timeoutLabel.text = tr("App Flow Timeout: ${sec}s", "App Flow Timeout: $sec সেকেন্ড")
         timeoutSeek.progress = sec - AssistantPrefs.MIN_FLOW_TIMEOUT_SEC
 
         // Gemini status
         geminiStatusText.text = when (GeminiConfig.keySource(this)) {
-            GeminiConfig.KeySource.USER_SETTINGS -> "স্ট্যাটাস: আপনার সেভ করা Gemini API Key সক্রিয়"
-            GeminiConfig.KeySource.BUILD_CONFIG -> "স্ট্যাটাস: বিল্ট-ইন Secrets Key সক্রিয়"
-            GeminiConfig.KeySource.NONE -> "স্ট্যাটাস: Key সেট নেই (চাইলে নিচে দিন, নইলে লোকাল কমান্ড চলবে)"
+            GeminiConfig.KeySource.USER_SETTINGS -> tr(
+                "Status: Using your saved Gemini API Key",
+                "স্ট্যাটাস: আপনার সেভ করা Gemini API Key সক্রিয়"
+            )
+            GeminiConfig.KeySource.BUILD_CONFIG -> tr(
+                "Status: Built-in Secrets Key active",
+                "স্ট্যাটাস: বিল্ট-ইন Secrets Key সক্রিয়"
+            )
+            GeminiConfig.KeySource.NONE -> tr(
+                "Status: No key set (optional below; local commands work offline)",
+                "স্ট্যাটাস: Key সেট নেই (চাইলে নিচে দিন, নইলে লোকাল কমান্ড চলবে)"
+            )
         }
 
         switchBodySensors.isChecked = AssistantPrefs.emoBodySensorsInCenter(this)
@@ -1677,10 +1854,12 @@ class AssistantActivity : Activity() {
         switchBodyHaptics.isChecked = AssistantPrefs.emoHapticsEnabled(this)
 
         val learnSnap = EmoLearningStore.snapshot(this)
-        learningPercentBadge.text = "${learnSnap.overallPercent}% · ${learnSnap.stage.titleBn}"
+        learningPercentBadge.text = "${learnSnap.overallPercent}% · ${learnSnap.stage.title(isAppBn)}"
         learningSummaryBar.progress = learnSnap.overallPercent
-        learningSummarySub.text =
+        learningSummarySub.text = tr(
+            "Typing ${learnSnap.typingPatternPercent}% (${learnSnap.totalLearnedWords} words) · Emoji ${learnSnap.emojiPreferencePercent}% (${learnSnap.totalEmojiUses} uses)",
             "টাইপিং ${learnSnap.typingPatternPercent}% (${learnSnap.totalLearnedWords} শব্দ) · ইমোজি ${learnSnap.emojiPreferencePercent}% (${learnSnap.totalEmojiUses} বার)"
+        )
 
         updateFaceTileHighlights()
         if (::faceView.isInitialized) faceView.invalidate()

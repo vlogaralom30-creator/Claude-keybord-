@@ -2,6 +2,7 @@ package com.banglakeys.app.robot
 
 import android.os.Handler
 import android.os.Looper
+import com.banglakeys.app.AppLocale
 import java.util.concurrent.CopyOnWriteArraySet
 
 /**
@@ -96,6 +97,11 @@ object EmoBrainHub {
                 RobotEvent.Shake, RobotEvent.CompassSpin -> BodyEffect.STARS
                 RobotEvent.FingerprintMatched, RobotEvent.LongPress, RobotEvent.Comforted -> BodyEffect.HEARTS
                 RobotEvent.EarNear -> BodyEffect.WHISPER
+                RobotEvent.KeywordDance -> BodyEffect.MUSIC
+                RobotEvent.KeywordSleepy -> BodyEffect.ZZZ
+                RobotEvent.KeywordAnger -> BodyEffect.ANGER_SPARK
+                RobotEvent.KeywordLove, RobotEvent.KeywordKiss -> BodyEffect.HEARTS
+                RobotEvent.KeywordLaugh, RobotEvent.KeywordCute -> BodyEffect.SPARKLES
                 else -> null
             }
             if (effect != null) {
@@ -155,17 +161,25 @@ object EmoBrainHub {
                 RobotBodyMove.BELLY_FLOP -> brain.handle(RobotEvent.FaceDown)
                 else -> brain.express(
                     face = move.previewFace,
-                    text = "${move.badge} ${move.titleBn}",
+                    text = "${move.badge} ${move.label()}",
                     bondDelta = 1,
                     funDelta = 2,
                     wakeUp = true,
                     forceSpeech = true,
                 )
             }
-            if (move == RobotBodyMove.DIZZY_WOBBLE) {
-                bodyState = bodyState.copy(lastEffect = BodyEffect.STARS, lastEffectAtMs = now)
-            } else if (move == RobotBodyMove.JUMP_WAVE) {
-                bodyState = bodyState.copy(lastEffect = BodyEffect.HEARTS, lastEffectAtMs = now)
+            val moveEffect = when (move) {
+                RobotBodyMove.DIZZY_WOBBLE -> BodyEffect.STARS
+                RobotBodyMove.JUMP_WAVE,
+                RobotBodyMove.SHY_PEEK,
+                RobotBodyMove.SNUGGLE_PURR -> BodyEffect.HEARTS
+                RobotBodyMove.BOOGIE_DANCE -> BodyEffect.MUSIC
+                RobotBodyMove.HAPPY_SPIN -> BodyEffect.SPARKLES
+                RobotBodyMove.BELLY_FLOP -> BodyEffect.ZZZ
+                else -> null
+            }
+            if (moveEffect != null) {
+                bodyState = bodyState.copy(lastEffect = moveEffect, lastEffectAtMs = now)
             }
         }
         notifyListeners()
@@ -191,7 +205,7 @@ object EmoBrainHub {
             lastKeyboardHopAtMs = now
             brain.express(
                 face = mappedFace,
-                text = "${style.badge} ${style.titleBn}",
+                text = "${style.badge} ${style.label()}",
                 funDelta = 1,
                 wakeUp = true,
                 forceSpeech = true,
@@ -243,7 +257,11 @@ object EmoBrainHub {
         isVoiceListening = true
         express(
             face = FaceId.CURIOUS,
-            speech = if (isPtt) "শুনছি — বলুন…" else "হেই! শুনছি…",
+            speech = if (isPtt) {
+                AppLocale.pickCurrent("Listening — speak now…", "শুনছি — বলুন…")
+            } else {
+                AppLocale.pickCurrent("Hey! Listening…", "হেই! শুনছি…")
+            },
             bondDelta = 1,
             forceSpeech = true,
         )
@@ -253,7 +271,7 @@ object EmoBrainHub {
         isVoiceListening = true
         express(
             face = FaceId.CURIOUS,
-            speech = "হ্যাঁ বলুন?",
+            speech = AppLocale.pickCurrent("Yes, I'm listening?", "হ্যাঁ বলুন?"),
             bondDelta = 1,
             forceSpeech = true,
         )
@@ -264,7 +282,7 @@ object EmoBrainHub {
         val trimmed = caption.trim().take(28)
         express(
             face = FaceId.CURIOUS,
-            speech = if (trimmed.isNotEmpty()) trimmed else "শুনছি…",
+            speech = if (trimmed.isNotEmpty()) trimmed else AppLocale.pickCurrent("Listening…", "শুনছি…"),
             forceSpeech = false,
         )
     }
@@ -273,7 +291,7 @@ object EmoBrainHub {
         isVoiceListening = false
         express(
             face = FaceId.STARE,
-            speech = "নিশ্চিত করবেন?",
+            speech = AppLocale.pickCurrent("Confirm this?", "নিশ্চিত করবেন?"),
             forceSpeech = true,
         )
     }
@@ -282,7 +300,7 @@ object EmoBrainHub {
         isVoiceListening = false
         express(
             face = FaceId.SQUEEZE,
-            speech = "$appLabel চালু হচ্ছে…",
+            speech = AppLocale.pickCurrent("Opening $appLabel…", "$appLabel চালু হচ্ছে…"),
             forceSpeech = true,
         )
     }
@@ -292,7 +310,7 @@ object EmoBrainHub {
         val clean = summary?.trim()?.take(24)
         express(
             face = FaceId.JOY,
-            speech = if (!clean.isNullOrBlank()) clean else "হয়ে গেছে! ✨",
+            speech = if (!clean.isNullOrBlank()) clean else AppLocale.pickCurrent("Done! ✨", "হয়ে গেছে! ✨"),
             bondDelta = 2,
             funDelta = 3,
             forceSpeech = true,
@@ -304,7 +322,7 @@ object EmoBrainHub {
         val clean = message?.trim()?.take(24)
         express(
             face = FaceId.MEH,
-            speech = if (!clean.isNullOrBlank()) clean else "আবার বলুন?",
+            speech = if (!clean.isNullOrBlank()) clean else AppLocale.pickCurrent("Say that again?", "আবার বলুন?"),
             forceSpeech = true,
         )
     }

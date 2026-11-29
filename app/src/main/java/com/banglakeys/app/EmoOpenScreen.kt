@@ -35,8 +35,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,8 +58,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.banglakeys.app.robot.EmoForm
 import com.banglakeys.app.robot.FaceId
 import com.banglakeys.app.robot.HdEyeStyle
+import com.banglakeys.app.robot.OldFaceRenderer
 import com.banglakeys.app.robot.RobotBodyMotionEngine
 import com.banglakeys.app.robot.RobotBodyMove
 import com.banglakeys.app.robot.RobotBodyRenderer
@@ -78,6 +82,13 @@ fun EmoAppOpenScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val appLanguage by AppLocale.state.collectAsState()
+    val isBn = appLanguage == AppLanguage.BN
+    LaunchedEffect(Unit) {
+        AppLocale.refresh(context)
+    }
+
+    var emoForm by remember { mutableStateOf(AssistantPrefs.emoForm(context)) }
     var skin by remember { mutableStateOf(AssistantPrefs.emoBodySkin(context)) }
     var progress by remember { mutableFloatStateOf(0f) }
     var eyeStyle by remember { mutableStateOf(HdEyeStyle.CHILL) }
@@ -87,7 +98,7 @@ fun EmoAppOpenScreen(
     var gazeNormY by remember { mutableFloatStateOf(0f) }
     var animNowMs by remember { mutableLongStateOf(0L) }
     var tapHopAtMs by remember { mutableLongStateOf(-10_000L) }
-    var statusCaption by remember { mutableStateOf("EMO ঘুম ভেঙে উঠছে…") }
+    var bootStage by remember { mutableIntStateOf(0) }
 
     var blendedPose by remember { mutableStateOf(RobotBodyMotionEngine.samplePose(RobotBodyMove.BELLY_FLOP, 0L)) }
 
@@ -112,7 +123,7 @@ fun EmoAppOpenScreen(
                     blink = (1f - wakeT) * 0.8f
                     gazeNormX = 0f
                     gazeNormY = 0.08f * (1f - wakeT)
-                    statusCaption = "EMO ঘুম ভেঙে উঠছে…"
+                    bootStage = 0
                 }
                 elapsed < 1160L -> {
                     activeMove = RobotBodyMove.HEAD_TILT
@@ -121,7 +132,7 @@ fun EmoAppOpenScreen(
                     gazeNormX = sin(phase * PI.toFloat() * 2f) * 0.7f
                     gazeNormY = sin(phase * PI.toFloat()) * -0.15f
                     blink = if (elapsed in 790L..870L) 0.85f else 0f
-                    statusCaption = "ভয়েস ও কিবোর্ড প্রস্তুত হচ্ছে…"
+                    bootStage = 1
                 }
                 elapsed < 1520L -> {
                     activeMove = RobotBodyMove.IDLE
@@ -129,7 +140,7 @@ fun EmoAppOpenScreen(
                     gazeNormX = 0f
                     gazeNormY = -0.06f
                     blink = 0f
-                    statusCaption = "সেন্সর ও ব্রেইন যুক্ত হচ্ছে…"
+                    bootStage = 2
                 }
                 else -> {
                     activeMove = RobotBodyMove.JUMP_WAVE
@@ -137,7 +148,7 @@ fun EmoAppOpenScreen(
                     gazeNormX = 0f
                     gazeNormY = 0f
                     blink = 0f
-                    statusCaption = "হাই! EMO প্রস্তুত 🙌"
+                    bootStage = 3
                 }
             }
             val targetPose = RobotBodyMotionEngine.samplePose(
@@ -153,7 +164,14 @@ fun EmoAppOpenScreen(
         onFinished()
     }
 
-    val isLavender = skin == RobotBodySkin.LAVENDER_3D
+    val statusCaption = when (bootStage) {
+        0 -> if (isBn) "ইমো ঘুম ভেঙে উঠছে…" else "EMO is waking up…"
+        1 -> if (isBn) "ভয়েস ও কিবোর্ড প্রস্তুত হচ্ছে…" else "Preparing voice & keyboard…"
+        2 -> if (isBn) "সেন্সর ও ব্রেইন যুক্ত হচ্ছে…" else "Connecting sensors & brain…"
+        else -> if (isBn) "হাই! ইমো প্রস্তুত 🙌" else "Hi! EMO is ready 🙌"
+    }
+
+    val isLavender = emoForm == EmoForm.PURPLE_BODY
     val accentColor = if (isLavender) Color(0xFFC4A1FF) else Color(0xFF36D1FF)
     val bgTop = if (isLavender) Color(0xFF1F1633) else Color(0xFF0E2538)
     val bgDeep = Color(0xFF080C12)
@@ -204,28 +222,56 @@ fun EmoAppOpenScreen(
                 }
             }
 
-            Surface(
-                onClick = {
-                    val next = skin.toggled()
-                    skin = next
-                    AssistantPrefs.setEmoBodySkin(context, next)
-                    tapHopAtMs = animNowMs
-                },
-                color = Color(0xFF141B2B),
-                shape = CircleShape,
-                border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)),
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("open_screen_skin_toggle"),
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "${skin.badge} ${skin.titleEn}",
-                    color = accentColor,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                )
+                Surface(
+                    onClick = {
+                        val next = if (isBn) AppLanguage.EN else AppLanguage.BN
+                        AppLocale.set(context, next)
+                    },
+                    color = Color(0xFF141B2B),
+                    shape = CircleShape,
+                    border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("open_screen_lang_toggle"),
+                ) {
+                    Text(
+                        text = if (isBn) "বাংলা | EN" else "EN | বাংলা",
+                        color = accentColor,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    )
+                }
+
+                Surface(
+                    onClick = {
+                        val next = skin.toggled()
+                        skin = next
+                        AssistantPrefs.setEmoBodySkin(context, next)
+                        emoForm = AssistantPrefs.emoForm(context)
+                        tapHopAtMs = animNowMs
+                    },
+                    color = Color(0xFF141B2B),
+                    shape = CircleShape,
+                    border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("open_screen_skin_toggle"),
+                ) {
+                    Text(
+                        text = "${skin.badge} ${skin.label(isBn)}",
+                        color = accentColor,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
             }
         }
 
@@ -260,24 +306,44 @@ fun EmoAppOpenScreen(
                         else -> FaceId.NORMAL
                     }
                     drawIntoCanvas { canvas ->
-                        RobotBodyRenderer.draw(
-                            canvas = canvas.nativeCanvas,
-                            cx = size.width / 2f,
-                            cy = size.height / 2f,
-                            maxW = size.width * 0.92f,
-                            maxH = size.height * 0.94f,
-                            skin = skin,
-                            pose = blendedPose,
-                            hdEyesEnabled = true,
-                            hdStyle = eyeStyle,
-                            face = face,
-                            blink = blink,
-                            gazeNormX = gazeNormX,
-                            gazeNormY = gazeNormY,
-                            nowMs = animNowMs + 1_200L,
-                            visorBounceX = stageAlpha.coerceAtLeast(0.8f),
-                            visorBounceY = stageAlpha.coerceAtLeast(0.8f),
-                        )
+                        if (emoForm == EmoForm.OLD_FACE) {
+                            OldFaceRenderer.draw(
+                                canvas = canvas.nativeCanvas,
+                                cx = size.width / 2f,
+                                cy = size.height / 2f,
+                                maxW = size.width * 0.90f,
+                                maxH = size.height * 0.88f,
+                                pose = blendedPose,
+                                hdEyesEnabled = true,
+                                hdStyle = eyeStyle,
+                                face = face,
+                                blink = blink,
+                                gazeNormX = gazeNormX,
+                                gazeNormY = gazeNormY,
+                                nowMs = animNowMs + 1_200L,
+                                visorBounceX = stageAlpha.coerceAtLeast(0.8f),
+                                visorBounceY = stageAlpha.coerceAtLeast(0.8f),
+                            )
+                        } else {
+                            RobotBodyRenderer.draw(
+                                canvas = canvas.nativeCanvas,
+                                cx = size.width / 2f,
+                                cy = size.height / 2f,
+                                maxW = size.width * 0.92f,
+                                maxH = size.height * 0.94f,
+                                skin = skin,
+                                pose = blendedPose,
+                                hdEyesEnabled = true,
+                                hdStyle = eyeStyle,
+                                face = face,
+                                blink = blink,
+                                gazeNormX = gazeNormX,
+                                gazeNormY = gazeNormY,
+                                nowMs = animNowMs + 1_200L,
+                                visorBounceX = stageAlpha.coerceAtLeast(0.8f),
+                                visorBounceY = stageAlpha.coerceAtLeast(0.8f),
+                            )
+                        }
                     }
                 }
             }
@@ -295,7 +361,7 @@ fun EmoAppOpenScreen(
                     color = Color.White,
                 )
                 Text(
-                    text = stringResource(R.string.open_screen_subtitle),
+                    text = appStr(R.string.open_screen_subtitle),
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color(0xFFB7C6E0),
                     textAlign = TextAlign.Center,
@@ -343,7 +409,7 @@ fun EmoAppOpenScreen(
                 .testTag("open_screen_enter_button"),
         ) {
             Text(
-                text = stringResource(R.string.open_screen_enter),
+                text = appStr(R.string.open_screen_enter),
                 fontWeight = FontWeight.SemiBold,
             )
         }

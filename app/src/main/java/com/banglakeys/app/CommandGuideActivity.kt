@@ -1,5 +1,6 @@
 package com.banglakeys.app
 
+import android.content.Context
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -59,6 +60,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -77,8 +79,13 @@ import com.example.ui.theme.BanglaKeysTheme
 import kotlinx.coroutines.launch
 
 class CommandGuideActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLocale.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AppLocale.refresh(this)
         enableEdgeToEdge()
         setContent {
             BanglaKeysTheme {
@@ -95,6 +102,8 @@ fun CommandGuideScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val appLang by AppLocale.state.collectAsState()
+    val isBn = appLang == AppLanguage.BN
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -119,7 +128,9 @@ fun CommandGuideScreen(
 
     fun inspectPhrase(phrase: String): Pair<Command?, String> {
         val clean = phrase.trim()
-        if (clean.isEmpty()) return null to "আগে একটি কমান্ড লিখুন বা সিলেক্ট করুন"
+        if (clean.isEmpty()) {
+            return null to if (isBn) "আগে একটি কমান্ড লিখুন বা সিলেক্ট করুন" else "Enter or select a command first"
+        }
         val res = SmartCommandResolver.resolveWithMemory(
             candidates = listOf(clean),
             alreadyAwake = true,
@@ -128,16 +139,24 @@ fun CommandGuideScreen(
         )
         val cmd = res.command
         val desc = if (cmd != null) {
-            "সঠিক কমান্ড: ${res.summary ?: SmartCommandResolver.describe(cmd)}"
+            if (isBn) {
+                "সঠিক কমান্ড: ${SmartCommandResolver.describe(cmd, true)}"
+            } else {
+                "Recognized command: ${SmartCommandResolver.describe(cmd, false)}"
+            }
         } else {
-            "সরাসরি চিনতে পারিনি — উদাহরণের ফরম্যাটে বলুন"
+            if (isBn) "সরাসরি চিনতে পারিনি — উদাহরণের ফরম্যাটে বলুন" else "Couldn't recognize directly — try using an example format"
         }
         return cmd to desc
     }
 
     fun executeWithDelay(cmd: Command, delayMs: Long) {
         if (delayMs > 0L) {
-            Toast.makeText(context, "৩ সেকেন্ডের মধ্যে টার্গেট অ্যাপে যান…", Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                context,
+                if (isBn) "৩ সেকেন্ডের মধ্যে টার্গেট অ্যাপে যান…" else "Switch to the target app within 3 seconds…",
+                Toast.LENGTH_SHORT
+            ).show()
         }
         mainHandler.postDelayed({
             val exec = CommandExecutor(context.applicationContext)
@@ -175,12 +194,12 @@ fun CommandGuideScreen(
                 title = {
                     Column {
                         Text(
-                            text = "কমান্ড গাইড (৯৯% নির্ভুল)",
+                            text = if (isBn) "কমান্ড গাইড (৯৯% নির্ভুল)" else "Command Guide (99% Accurate)",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "প্রতিটি অ্যাপের কথা বলার সঠিক নিয়ম ও লাইভ টেস্ট",
+                            text = if (isBn) "প্রতিটি অ্যাপের কথা বলার সঠিক নিয়ম ও লাইভ টেস্ট" else "Exact voice phrasing for every app & live tester",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -202,7 +221,12 @@ fun CommandGuideScreen(
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
-                        placeholder = { Text("কমান্ড খুঁজুন (যেমন chrome, comment, ektu, call)") },
+                        placeholder = {
+                            Text(
+                                if (isBn) "কমান্ড খুঁজুন (যেমন chrome, comment, ektu, call)"
+                                else "Search commands (e.g., chrome, comment, ektu, call)"
+                            )
+                        },
                         leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                         trailingIcon = {
                             if (searchQuery.isNotEmpty()) {
@@ -229,7 +253,7 @@ fun CommandGuideScreen(
                             FilterChip(
                                 selected = selectedCategory == cat,
                                 onClick = { selectedCategoryKey = cat.key },
-                                label = { Text(cat.labelBn) },
+                                label = { Text(cat.label(isBn)) },
                                 modifier = Modifier.minimumInteractiveComponentSize().testTag("category_chip_${cat.key}")
                             )
                         }
@@ -249,7 +273,7 @@ fun CommandGuideScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Text(
-                                text = "লাইভ কমান্ড টেস্টার",
+                                text = if (isBn) "লাইভ কমান্ড টেস্টার" else "Live Command Tester",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
@@ -262,7 +286,12 @@ fun CommandGuideScreen(
                                     customResolvedCommand = cmd
                                     customPreviewSummary = if (it.isBlank()) null else desc
                                 },
-                                placeholder = { Text("যেমন: ektu niche বা chrome e prothomalo.com khulo") },
+                                placeholder = {
+                                    Text(
+                                        if (isBn) "যেমন: ektu niche বা chrome e prothomalo.com khulo"
+                                        else "e.g., ektu niche or chrome e prothomalo.com khulo"
+                                    )
+                                },
                                 singleLine = true,
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier.fillMaxWidth().testTag("custom_phrase_input")
@@ -307,7 +336,7 @@ fun CommandGuideScreen(
                                 ) {
                                     Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Parse দেখুন")
+                                    Text(if (isBn) "Parse দেখুন" else "Check Parse")
                                 }
                                 Button(
                                     onClick = {
@@ -324,7 +353,7 @@ fun CommandGuideScreen(
                                 ) {
                                     Icon(Icons.Filled.Timer, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("৩সে. পর চালান")
+                                    Text(if (isBn) "৩সে. পর চালান" else "Run in 3s")
                                 }
                             }
                         }
@@ -343,12 +372,12 @@ fun CommandGuideScreen(
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
-                                    text = "কোনো কমান্ড পাওয়া যায়নি",
+                                    text = if (isBn) "কোনো কমান্ড পাওয়া যায়নি" else "No commands found",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    text = "অন্য কোনো শব্দ বা ক্যাটাগরি দিয়ে খুঁজে দেখুন।",
+                                    text = if (isBn) "অন্য কোনো শব্দ বা ক্যাটাগরি দিয়ে খুঁজে দেখুন।" else "Try another keyword or category.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -378,7 +407,7 @@ fun CommandGuideScreen(
                                         shape = RoundedCornerShape(99.dp)
                                     ) {
                                         Text(
-                                            text = entry.category.labelBn,
+                                            text = entry.category.label(isBn),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -387,18 +416,18 @@ fun CommandGuideScreen(
                                 }
 
                                 Text(
-                                    text = entry.titleBn,
+                                    text = entry.title(isBn),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = entry.descriptionBn,
+                                    text = entry.description(isBn),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
 
                                 Text(
-                                    text = "যেভাবে বলবেন (ট্যাপ করলে কপি হবে):",
+                                    text = if (isBn) "যেভাবে বলবেন (ট্যাপ করলে কপি হবে):" else "How to say it (tap to copy):",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.primary
@@ -417,7 +446,10 @@ fun CommandGuideScreen(
                                                 customResolvedCommand = cmd
                                                 customPreviewSummary = desc
                                                 scope.launch {
-                                                    snackbarHostState.showSnackbar("কপি ও টেস্টারে লোড হয়েছে: $example")
+                                                    snackbarHostState.showSnackbar(
+                                                        if (isBn) "কপি ও টেস্টারে লোড হয়েছে: $example"
+                                                        else "Copied & loaded into tester: $example"
+                                                    )
                                                 }
                                             },
                                             label = { Text("\"$example\"") }
@@ -442,7 +474,7 @@ fun CommandGuideScreen(
                                             modifier = Modifier.size(18.dp)
                                         )
                                         Text(
-                                            text = entry.tipBn,
+                                            text = entry.tip(isBn),
                                             style = MaterialTheme.typography.bodySmall
                                         )
                                     }
@@ -456,7 +488,10 @@ fun CommandGuideScreen(
                                         onClick = {
                                             clipboard.setText(AnnotatedString(entry.testPhrase))
                                             scope.launch {
-                                                snackbarHostState.showSnackbar("কপি হয়েছে: ${entry.testPhrase}")
+                                                snackbarHostState.showSnackbar(
+                                                    if (isBn) "কপি হয়েছে: ${entry.testPhrase}"
+                                                    else "Copied: ${entry.testPhrase}"
+                                                )
                                             }
                                         },
                                         modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag("copy_button_${entry.id}"),
@@ -468,7 +503,7 @@ fun CommandGuideScreen(
                                     }
                                     Button(
                                         onClick = {
-                                            activeTryTitle = entry.titleBn
+                                            activeTryTitle = entry.title(isBn)
                                             activeTryPhrase = entry.testPhrase
                                         },
                                         modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag("try_button_${entry.id}"),
@@ -496,7 +531,7 @@ fun CommandGuideScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "ভয়েস কমান্ড: \"$tryPhrase\"",
+                        text = if (isBn) "ভয়েস কমান্ড: \"$tryPhrase\"" else "Voice command: \"$tryPhrase\"",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -512,7 +547,8 @@ fun CommandGuideScreen(
                         )
                     }
                     Text(
-                        text = "আপনি এখনই অথবা ৩ সেকেন্ড পর (অন্য অ্যাপে গিয়ে) কমান্ডটি চালাতে পারেন।",
+                        text = if (isBn) "আপনি এখনই অথবা ৩ সেকেন্ড পর (অন্য অ্যাপে গিয়ে) কমান্ডটি চালাতে পারেন।"
+                        else "You can run it right now or in 3 seconds after switching to another app.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -527,7 +563,7 @@ fun CommandGuideScreen(
                     enabled = resolvedCmd != null,
                     modifier = Modifier.minimumInteractiveComponentSize().testTag("try_dialog_run_delayed")
                 ) {
-                    Text("৩সে. পর চালান")
+                    Text(if (isBn) "৩সে. পর চালান" else "Run in 3s")
                 }
             },
             dismissButton = {
@@ -536,7 +572,7 @@ fun CommandGuideScreen(
                         onClick = { activeTryPhrase = null },
                         modifier = Modifier.minimumInteractiveComponentSize()
                     ) {
-                        Text("বন্ধ")
+                        Text(if (isBn) "বন্ধ" else "Close")
                     }
                     if (resolvedCmd != null) {
                         TextButton(
@@ -546,7 +582,7 @@ fun CommandGuideScreen(
                             },
                             modifier = Modifier.minimumInteractiveComponentSize().testTag("try_dialog_run_now")
                         ) {
-                            Text("এখনই")
+                            Text(if (isBn) "এখনই" else "Now")
                         }
                     }
                 }

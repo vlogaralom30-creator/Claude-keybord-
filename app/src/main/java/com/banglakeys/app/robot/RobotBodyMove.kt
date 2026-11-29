@@ -1,5 +1,6 @@
 package com.banglakeys.app.robot
 
+import com.banglakeys.app.AppLocale
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -64,7 +65,37 @@ enum class RobotBodyMove(
         badge = "😢",
         previewFace = FaceId.CRY_RIVER,
         previewHdEye = HdEyeStyle.PINPOINT,
+    ),
+    BOOGIE_DANCE(
+        titleBn = "নাচানাচি",
+        titleEn = "Dance",
+        badge = "💃",
+        previewFace = FaceId.GIGGLE,
+        previewHdEye = HdEyeStyle.SPARKLE,
+    ),
+    SHY_PEEK(
+        titleBn = "লজ্জা উঁকি",
+        titleEn = "Shy Peek",
+        badge = "🫣",
+        previewFace = FaceId.UWU,
+        previewHdEye = HdEyeStyle.PEEK,
+    ),
+    HAPPY_SPIN(
+        titleBn = "খুশি স্পিন",
+        titleEn = "Spin",
+        badge = "🌀",
+        previewFace = FaceId.HYPED,
+        previewHdEye = HdEyeStyle.GOOGLY,
+    ),
+    SNUGGLE_PURR(
+        titleBn = "আদুরে মুড",
+        titleEn = "Cozy",
+        badge = "🥰",
+        previewFace = FaceId.CALM,
+        previewHdEye = HdEyeStyle.CHILL,
     );
+
+    fun label(isBn: Boolean = AppLocale.isCurrentBangla): String = if (isBn) titleBn else titleEn
 }
 
 /**
@@ -81,6 +112,8 @@ enum class EmoVisualMode(
     AUTO_UNIFIED("পরিস্থিতি অটো", "Smart Auto", "🎭"),
     HD_EYES("৮টি HD চোখ", "8 HD Eyes", "👀"),
     CLASSIC_32("৩২টি ফেস", "32 Faces", "😀");
+
+    fun label(isBn: Boolean = AppLocale.isCurrentBangla): String = if (isBn) titleBn else titleEn
 }
 
 /**
@@ -118,23 +151,24 @@ object RobotBodyMotionEngine {
         face: FaceId,
         mode: EmoVisualMode,
         hasForcedHdEye: Boolean = false,
+        preferClassicFaces: Boolean = false,
     ): Boolean {
         if (hasForcedHdEye) return true
         return when (mode) {
             EmoVisualMode.HD_EYES -> true
             EmoVisualMode.CLASSIC_32 -> false
             EmoVisualMode.AUTO_UNIFIED -> when (face) {
-                FaceId.NORMAL,
                 FaceId.CURIOUS,
                 FaceId.CALM,
                 FaceId.REST,
                 FaceId.BORED,
                 FaceId.STARE,
-                FaceId.HYPED,
                 FaceId.SHOCKED,
-                FaceId.DIZZY,
+                FaceId.DIZZY -> true
+                FaceId.NORMAL,
+                FaceId.HYPED,
                 FaceId.SWIRL,
-                FaceId.SLY -> true
+                FaceId.SLY -> !preferClassicFaces
                 else -> false
             }
         }
@@ -148,10 +182,11 @@ object RobotBodyMotionEngine {
     ): HdEyeStyle {
         if (isVoiceListening) return HdEyeStyle.GLANCE
         if (isIdlePlay && face == FaceId.NORMAL) {
-            return when (((nowMs / 4500L) % 4L).toInt()) {
+            return when (((nowMs / 4200L) % 5L).toInt()) {
                 0 -> HdEyeStyle.SPARKLE
                 1 -> HdEyeStyle.GLANCE
                 2 -> HdEyeStyle.PEEK
+                3 -> HdEyeStyle.FOCUSED
                 else -> HdEyeStyle.CHILL
             }
         }
@@ -165,15 +200,19 @@ object RobotBodyMotionEngine {
         brain.mood == FaceId.DIZZY || brain.mood == FaceId.SWIRL -> RobotBodyMove.DIZZY_WOBBLE
         brain.mood == FaceId.CURIOUS || brain.mood == FaceId.STARE || brain.mood == FaceId.NERVOUS ->
             RobotBodyMove.HEAD_TILT
-        brain.mood == FaceId.JOY ||
+        brain.mood == FaceId.MISCHIEF || brain.mood == FaceId.PLEAD ->
+            RobotBodyMove.SHY_PEEK
+        brain.mood == FaceId.GIGGLE ->
+            RobotBodyMove.BOOGIE_DANCE
+        brain.mood == FaceId.UWU ||
+            brain.mood == FaceId.KISS_SHY ||
+            brain.mood == FaceId.JOY ||
             brain.mood == FaceId.BEAMING ||
             brain.mood == FaceId.SMILE ||
             brain.mood == FaceId.WINK ||
-            brain.mood == FaceId.GIGGLE ||
-            brain.mood == FaceId.UWU ||
-            brain.mood == FaceId.KISS_SHY ||
             brain.mood == FaceId.WINK_KISS -> RobotBodyMove.JUMP_WAVE
-        brain.mood == FaceId.HYPED || brain.mood == FaceId.MISCHIEF -> RobotBodyMove.WALK_SHUFFLE
+        brain.mood == FaceId.HYPED -> RobotBodyMove.HAPPY_SPIN
+        brain.mood == FaceId.CALM -> RobotBodyMove.SNUGGLE_PURR
         brain.mood == FaceId.REST || brain.mood == FaceId.BORED ->
             if (brain.needs.energy < 40) RobotBodyMove.BELLY_FLOP else RobotBodyMove.HEAD_TILT
         body.isNearEar -> RobotBodyMove.HEAD_TILT
@@ -188,25 +227,35 @@ object RobotBodyMotionEngine {
         isVoiceListening: Boolean,
         messageSentAtMs: Long,
         celebrationAtMs: Long,
+        typingCombo: Int = 0,
     ): RobotBodyMove {
         if (brain.isCrying) return RobotBodyMove.CRY_SIT
         if (brain.isFreeFalling) return RobotBodyMove.JUMP_WAVE
         if (brain.sleeping) return RobotBodyMove.BELLY_FLOP
         if (isVoiceListening) return RobotBodyMove.HEAD_TILT
-        if (messageSentAtMs > 0L && nowMs - messageSentAtMs in 0L..1350L) {
+        if (messageSentAtMs > 0L && nowMs - messageSentAtMs in 0L..1450L) {
             return RobotBodyMove.JUMP_WAVE
         }
         if (celebrationAtMs > 0L && nowMs - celebrationAtMs in 0L..2100L) {
-            return RobotBodyMove.JUMP_WAVE
+            return if (brain.mood == FaceId.GIGGLE || brain.mood == FaceId.BEAMING) {
+                RobotBodyMove.BOOGIE_DANCE
+            } else {
+                RobotBodyMove.JUMP_WAVE
+            }
+        }
+        if (typingCombo >= 10 && nowMs - lastInteractionMs <= 1600L) {
+            return RobotBodyMove.BOOGIE_DANCE
         }
         val base = resolveAutoMove(brain, body)
         // Idle থাকা অবস্থায় কী-বোর্ডের নিচে রোবট নিজের মতো খেলাধুলা ও অভিনয় করে
-        if (base == RobotBodyMove.IDLE && brain.mood == FaceId.NORMAL && nowMs - lastInteractionMs > 2800L) {
-            return when (((nowMs / 4500L) % 4L).toInt()) {
+        if (base == RobotBodyMove.IDLE && brain.mood == FaceId.NORMAL && nowMs - lastInteractionMs > 2600L) {
+            return when (((nowMs / 4000L) % 6L).toInt()) {
                 0 -> RobotBodyMove.IDLE
                 1 -> RobotBodyMove.HEAD_TILT
                 2 -> RobotBodyMove.JUMP_WAVE
-                else -> RobotBodyMove.WALK_SHUFFLE
+                3 -> RobotBodyMove.WALK_SHUFFLE
+                4 -> RobotBodyMove.SHY_PEEK
+                else -> RobotBodyMove.BOOGIE_DANCE
             }
         }
         return base
@@ -392,6 +441,103 @@ object RobotBodyMotionEngine {
                     showCheekBlush = false,
                     shadowScaleX = 1.12f,
                     shadowAlpha = 0.95f,
+                )
+            }
+
+            RobotBodyMove.BOOGIE_DANCE -> {
+                val beat = abs(sin(t * 7.2f))
+                val sway = sin(t * 3.6f)
+                RobotBodyPose(
+                    jumpLiftNorm = beat * 0.17f,
+                    squashX = 1f + (1f - beat) * 0.08f - beat * 0.06f,
+                    squashY = 1f - (1f - beat) * 0.07f + beat * 0.08f,
+                    bodyTiltDeg = sway * 11f + rollBias * 0.45f,
+                    antennaAngleDeg = -sway * 22f,
+                    antennaBob = beat * 0.16f,
+                    leftArmRaise = 0.35f + sway * 0.52f,
+                    leftArmForward = 0.12f,
+                    rightArmRaise = 0.35f - sway * 0.52f,
+                    rightArmForward = 0.12f,
+                    leftLegStep = max(0f, sway) * 0.52f,
+                    rightLegStep = max(0f, -sway) * 0.52f,
+                    legsTuckedNorm = beat * 0.10f,
+                    waveLinesAlpha = (0.35f + beat * 0.55f).coerceIn(0f, 1f),
+                    showCheekBlush = true,
+                    shadowScaleX = 1f - beat * 0.20f,
+                    shadowAlpha = 0.88f - beat * 0.22f,
+                )
+            }
+
+            RobotBodyMove.SHY_PEEK -> {
+                val peek = sin(t * 2.5f)
+                val squirm = sin(t * 5.0f)
+                RobotBodyPose(
+                    jumpLiftNorm = max(0f, peek) * 0.03f,
+                    squashX = 0.96f + abs(squirm) * 0.04f,
+                    squashY = 1.02f - abs(squirm) * 0.03f,
+                    bodyTiltDeg = -9.5f + peek * 4.5f + rollBias * 0.4f,
+                    antennaAngleDeg = 10f + peek * 12f,
+                    antennaBob = 0.05f,
+                    leftArmRaise = 0.44f + peek * 0.10f,
+                    leftArmForward = 0.56f,
+                    rightArmRaise = 0.40f - peek * 0.10f,
+                    rightArmForward = 0.56f,
+                    leftLegStep = 0f,
+                    rightLegStep = 0.06f,
+                    legsTuckedNorm = 0.15f,
+                    waveLinesAlpha = 0f,
+                    showCheekBlush = true,
+                    shadowScaleX = 0.95f,
+                    shadowAlpha = 0.94f,
+                )
+            }
+
+            RobotBodyMove.HAPPY_SPIN -> {
+                val spinOsc = sin(t * 8.4f)
+                val bounce = abs(cos(t * 4.2f))
+                val squashSpin = abs(spinOsc)
+                RobotBodyPose(
+                    jumpLiftNorm = 0.08f + bounce * 0.22f,
+                    squashX = (1f - squashSpin * 0.22f) + bounce * 0.06f,
+                    squashY = 1.04f + bounce * 0.08f,
+                    bodyTiltDeg = spinOsc * 14f + rollBias * 0.5f,
+                    antennaAngleDeg = spinOsc * 30f,
+                    antennaBob = bounce * 0.20f,
+                    leftArmRaise = 0.72f + spinOsc * 0.22f,
+                    leftArmForward = -0.1f,
+                    rightArmRaise = 0.72f - spinOsc * 0.22f,
+                    rightArmForward = -0.1f,
+                    leftLegStep = bounce * 0.42f,
+                    rightLegStep = (1f - bounce) * 0.35f,
+                    legsTuckedNorm = bounce * 0.28f,
+                    waveLinesAlpha = 0.88f,
+                    showCheekBlush = true,
+                    shadowScaleX = (0.94f - bounce * 0.28f).coerceAtLeast(0.55f),
+                    shadowAlpha = (0.86f - bounce * 0.32f).coerceAtLeast(0.4f),
+                )
+            }
+
+            RobotBodyMove.SNUGGLE_PURR -> {
+                val purr = sin(t * 14f) * 0.015f
+                val breath = sin(t * 1.9f)
+                RobotBodyPose(
+                    jumpLiftNorm = -0.05f + max(0f, breath) * 0.015f,
+                    squashX = 1.11f + breath * 0.025f + purr,
+                    squashY = 0.87f - breath * 0.02f - purr,
+                    bodyTiltDeg = sin(t * 1.3f) * 4.2f + rollBias * 0.35f,
+                    antennaAngleDeg = -6f + sin(t * 2.2f) * 8f,
+                    antennaBob = breath * 0.05f,
+                    leftArmRaise = 0.06f + breath * 0.05f,
+                    leftArmForward = 0.54f,
+                    rightArmRaise = 0.06f + breath * 0.05f,
+                    rightArmForward = 0.54f,
+                    leftLegStep = 0f,
+                    rightLegStep = 0f,
+                    legsTuckedNorm = 0.62f,
+                    waveLinesAlpha = 0f,
+                    showCheekBlush = true,
+                    shadowScaleX = 1.14f,
+                    shadowAlpha = 0.96f,
                 )
             }
         }

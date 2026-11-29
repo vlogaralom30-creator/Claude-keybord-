@@ -7,6 +7,7 @@ import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
 import android.os.CancellationSignal
 import androidx.core.content.ContextCompat
+import com.banglakeys.app.AppLocale
 
 /**
  * ফোনের আসল ফিঙ্গারপ্রিন্ট সেন্সর দিয়ে EMO মালিককে চেনার ব্রিজ।
@@ -44,13 +45,13 @@ object EmoFingerprintBridge {
         runCatching {
             val cancelSignal = CancellationSignal()
             val prompt = BiometricPrompt.Builder(activity)
-                .setTitle("EMO Owner Scan")
-                .setSubtitle("ফিঙ্গারপ্রিন্ট দিয়ে EMO-কে আপনার স্পর্শ চেনান")
+                .setTitle(AppLocale.pick(activity, "EMO Owner Scan", "EMO ওনার স্ক্যান"))
+                .setSubtitle(AppLocale.pick(activity, "Use your fingerprint so EMO learns your touch", "ফিঙ্গারপ্রিন্ট দিয়ে EMO-কে আপনার স্পর্শ চেনান"))
                 .setNegativeButton(
-                    "বাতিল",
+                    AppLocale.pick(activity, "Cancel", "বাতিল"),
                     ContextCompat.getMainExecutor(activity)
                 ) { _, _ ->
-                    onRejected("বাতিল করা হয়েছে")
+                    onRejected(AppLocale.pick(activity, "Cancelled", "বাতিল করা হয়েছে"))
                 }
                 .build()
 
@@ -65,7 +66,7 @@ object EmoFingerprintBridge {
 
                     override fun onAuthenticationFailed() {
                         EmoBrainHub.handleEvent(RobotEvent.FingerprintRejected)
-                        onRejected("আঙুলের ছাপ মেলেনি")
+                        onRejected(AppLocale.pick(activity, "Fingerprint didn't match", "আঙুলের ছাপ মেলেনি"))
                     }
 
                     override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
@@ -74,7 +75,7 @@ object EmoFingerprintBridge {
                         ) {
                             onNeedHoldFallback()
                         } else {
-                            onRejected(errString?.toString() ?: "ফিঙ্গারপ্রিন্ট বাতিল")
+                            onRejected(errString?.toString() ?: AppLocale.pick(activity, "Fingerprint cancelled", "ফিঙ্গারপ্রিন্ট বাতিল"))
                         }
                     }
                 }

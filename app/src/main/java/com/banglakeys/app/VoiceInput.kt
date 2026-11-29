@@ -56,7 +56,13 @@ class VoiceInput(private val context: Context) {
     fun start(bangla: Boolean) {
         if (listening) return
         if (!isAvailable()) {
-            listener?.onVoiceError("এই ফোনে voice typing পাওয়া যাচ্ছে না (Google app/Speech Services চালু আছে?)")
+            listener?.onVoiceError(
+                AppLocale.pick(
+                    context,
+                    "Voice typing is unavailable on this phone (check Google app / Speech Services)",
+                    "এই ফোনে voice typing পাওয়া যাচ্ছে না (Google app/Speech Services চালু আছে?)"
+                )
+            )
             listener?.onVoiceEnd()
             return
         }
@@ -154,7 +160,9 @@ class VoiceInput(private val context: Context) {
             null
         }
         if (r == null) {
-            listener?.onVoiceError("Speech recognizer চালু করা যায়নি")
+            listener?.onVoiceError(
+                AppLocale.pick(context, "Could not start Speech Recognizer", "Speech recognizer চালু করা যায়নি")
+            )
             finish()
             return
         }
@@ -216,7 +224,9 @@ class VoiceInput(private val context: Context) {
         try {
             r.startListening(intent)
         } catch (e: Exception) {
-            listener?.onVoiceError("মাইক চালু করা যায়নি")
+            listener?.onVoiceError(
+                AppLocale.pick(context, "Could not start microphone", "মাইক চালু করা যায়নি")
+            )
             finish()
         }
     }
@@ -229,7 +239,13 @@ class VoiceInput(private val context: Context) {
         }
         // অনেকক্ষণ কিছু বলা হয়নি (~৩ খালি session) — বন্ধ করি, ব্যাটারি/মাইক বাঁচাতে
         if (emptyStreak >= 3) {
-            listener?.onVoiceError("অনেকক্ষণ কিছু শোনা যায়নি, মাইক বন্ধ করা হলো")
+            listener?.onVoiceError(
+                AppLocale.pick(
+                    context,
+                    "No speech heard for a while — mic stopped",
+                    "অনেকক্ষণ কিছু শোনা যায়নি, মাইক বন্ধ করা হলো"
+                )
+            )
             finish()
             return
         }
@@ -256,20 +272,38 @@ class VoiceInput(private val context: Context) {
                     releaseRecognizer()
                     scheduleRestart(500L * retryCount)
                 } else {
-                    listener?.onVoiceError("মাইক এখন অন্য কাজে ব্যস্ত — একটু পরে আবার চাপুন")
+                    listener?.onVoiceError(
+                        AppLocale.pick(
+                            context,
+                            "Mic is busy with another app — try again shortly",
+                            "মাইক এখন অন্য কাজে ব্যস্ত — একটু পরে আবার চাপুন"
+                        )
+                    )
                     finish()
                 }
             }
 
             SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
-                listener?.onVoiceError("মাইক্রোফোন permission দিন")
+                listener?.onVoiceError(
+                    AppLocale.pick(
+                        context,
+                        "Please grant Microphone permission",
+                        "মাইক্রোফোন permission দিন"
+                    )
+                )
                 finish()
             }
 
             SpeechRecognizer.ERROR_NETWORK,
             SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
             SpeechRecognizer.ERROR_SERVER -> {
-                listener?.onVoiceError("ইন্টারনেট লাগবে (Google voice service)")
+                listener?.onVoiceError(
+                    AppLocale.pick(
+                        context,
+                        "Internet required (Google voice service)",
+                        "ইন্টারনেট লাগবে (Google voice service)"
+                    )
+                )
                 finish()
             }
 
@@ -280,7 +314,13 @@ class VoiceInput(private val context: Context) {
                     releaseRecognizer()
                     scheduleRestart(200)
                 } else {
-                    listener?.onVoiceError("এই ভাষার voice মডেল ফোনে নেই — Google Speech Services-এ ভাষা ডাউনলোড করুন")
+                    listener?.onVoiceError(
+                        AppLocale.pick(
+                            context,
+                            "Voice model for this language is missing — download it in Google Speech Services",
+                            "এই ভাষার voice মডেল ফোনে নেই — Google Speech Services-এ ভাষা ডাউনলোড করুন"
+                        )
+                    )
                     finish()
                 }
             }
@@ -291,7 +331,13 @@ class VoiceInput(private val context: Context) {
                     releaseRecognizer()
                     scheduleRestart(600)
                 } else {
-                    listener?.onVoiceError("Voice typing কাজ করলো না, আবার চেষ্টা করুন")
+                    listener?.onVoiceError(
+                        AppLocale.pick(
+                            context,
+                            "Voice typing didn't work, please try again",
+                            "Voice typing কাজ করলো না, আবার চেষ্টা করুন"
+                        )
+                    )
                     finish()
                 }
             }

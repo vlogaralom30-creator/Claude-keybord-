@@ -29,12 +29,14 @@ import javax.net.ssl.SSLException
  */
 object Translator {
 
-    enum class Reason(val messageBn: String) {
-        EMPTY("অনুবাদ করার মতো লেখা নেই"),
-        OFFLINE("ইন্টারনেট সংযোগ নেই"),
-        QUOTA("আজকের ফ্রি অনুবাদ সীমা শেষ — পরে চেষ্টা করুন"),
-        TIMEOUT("সার্ভার সাড়া দিচ্ছে না — আবার চেষ্টা করুন"),
-        SERVER("অনুবাদ সার্ভারে সমস্যা — আবার চেষ্টা করুন"),
+    enum class Reason(val messageEn: String, val messageBn: String) {
+        EMPTY("No text to translate", "অনুবাদ করার মতো লেখা নেই"),
+        OFFLINE("No internet connection", "ইন্টারনেট সংযোগ নেই"),
+        QUOTA("Daily free translation limit reached — try again later", "আজকের ফ্রি অনুবাদ সীমা শেষ — পরে চেষ্টা করুন"),
+        TIMEOUT("Server is not responding — please try again", "সার্ভার সাড়া দিচ্ছে না — আবার চেষ্টা করুন"),
+        SERVER("Translation server error — please try again", "অনুবাদ সার্ভারে সমস্যা — আবার চেষ্টা করুন");
+
+        fun message(isBn: Boolean = AppLocale.isCurrentBangla): String = if (isBn) messageBn else messageEn
     }
 
     sealed class Outcome {

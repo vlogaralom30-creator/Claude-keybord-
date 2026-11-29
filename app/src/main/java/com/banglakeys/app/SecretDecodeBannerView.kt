@@ -193,7 +193,7 @@ class SecretDecodeBannerView(context: Context) : FrameLayout(context) {
         }
 
         guideActionBtn = TextView(context).apply {
-            text = "সেটআপ"
+            text = if (AppLocale.isBangla(context)) "সেটআপ" else "Setup"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
@@ -274,7 +274,8 @@ class SecretDecodeBannerView(context: Context) : FrameLayout(context) {
         currentState = state
         expanded = false
 
-        senderBadge.text = "🔓 $senderName · গোপন বার্তা"
+        val isBn = AppLocale.isBangla(context)
+        senderBadge.text = if (isBn) "🔓 $senderName · গোপন বার্তা" else "🔓 $senderName · Secret Message"
         messageText.maxLines = 2
         messageText.text = plainText
 
@@ -293,10 +294,15 @@ class SecretDecodeBannerView(context: Context) : FrameLayout(context) {
     ) {
         currentState = BannerState.Unrecognized(cipherText, durationMs)
         expanded = false
+        val isBn = AppLocale.isBangla(context)
 
-        senderBadge.text = "🔒 অজানা Secret Code"
+        senderBadge.text = if (isBn) "🔒 অজানা Secret Code" else "🔒 Unknown Secret Code"
         messageText.maxLines = 2
-        messageText.text = "এই কোডের passphrase সেভ নেই — Vault-এ গিয়ে Contact বা Invite ইমপোর্ট করুন"
+        messageText.text = if (isBn) {
+            "এই কোডের passphrase সেভ নেই — Vault-এ গিয়ে Contact বা Invite ইমপোর্ট করুন"
+        } else {
+            "No matching passphrase saved — open Vault to add a Contact or import an Invite"
+        }
 
         replyBtn.visibility = View.GONE
         copyBtn.visibility = View.GONE

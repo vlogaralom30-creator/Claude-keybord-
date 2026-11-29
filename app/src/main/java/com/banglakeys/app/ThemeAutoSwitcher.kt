@@ -22,11 +22,13 @@ object ThemeAutoSwitcher {
         }
     }
 
-    enum class TimeSlot(val labelBn: String, val rangeLabel: String, val prefersDark: Boolean) {
-        MORNING("সকাল (Morning)", "6am–12pm", false),
-        AFTERNOON("দুপুর (Afternoon)", "12pm–5pm", false),
-        EVENING("সন্ধ্যা (Evening)", "5pm–9pm", true),
-        NIGHT("রাত (Night)", "9pm–6am", true);
+    enum class TimeSlot(val labelEn: String, val labelBn: String, val rangeLabel: String, val prefersDark: Boolean) {
+        MORNING("Morning", "সকাল", "6am–12pm", false),
+        AFTERNOON("Afternoon", "দুপুর", "12pm–5pm", false),
+        EVENING("Evening", "সন্ধ্যা", "5pm–9pm", true),
+        NIGHT("Night", "রাত", "9pm–6am", true);
+
+        fun label(isBn: Boolean): String = if (isBn) labelBn else labelEn
 
         companion object {
             fun forHour(hour24: Int): TimeSlot = when (hour24.mod(24)) {
@@ -52,12 +54,17 @@ object ThemeAutoSwitcher {
         val id: String,
         val metric: UsageMetric,
         val threshold: Int,
-        val label: String,
+        val labelEn: String,
+        val labelBn: String,
     ) {
-        OPENS_5("opens_5", UsageMetric.SESSIONS, 5, "প্রতি ৫ বার খুললে"),
-        OPENS_15("opens_15", UsageMetric.SESSIONS, 15, "প্রতি ১৫ বার খুললে"),
-        KEYS_100("keys_100", UsageMetric.KEYSTROKES, 100, "প্রতি ১০০ কী-তে"),
-        KEYS_300("keys_300", UsageMetric.KEYSTROKES, 300, "প্রতি ৩০০ কী-তে");
+        OPENS_5("opens_5", UsageMetric.SESSIONS, 5, "Every 5 opens", "প্রতি ৫ বার খুললে"),
+        OPENS_15("opens_15", UsageMetric.SESSIONS, 15, "Every 15 opens", "প্রতি ১৫ বার খুললে"),
+        KEYS_100("keys_100", UsageMetric.KEYSTROKES, 100, "Every 100 keys", "প্রতি ১০০ কী-তে"),
+        KEYS_300("keys_300", UsageMetric.KEYSTROKES, 300, "Every 300 keys", "প্রতি ৩০০ কী-তে");
+
+        val label: String get() = label(AppLocale.isCurrentBangla)
+
+        fun label(isBn: Boolean): String = if (isBn) labelBn else labelEn
 
         companion object {
             fun fromId(id: String?): UsageCadence =
@@ -324,19 +331,29 @@ object ThemeAutoSwitcher {
 
     /** Settings-এ দেখানোর জন্য বর্তমান অবস্থা (যেমন "রাত (9pm–6am) • AMOLED" বা "2 / 5 opens • Sakura")। */
     fun statusSummary(ctx: Context, nowMs: Long = System.currentTimeMillis()): String {
+        val isBn = AppLocale.isBangla(ctx)
         val resolved = ThemeStore.resolve(ctx)
         return when (getMode(ctx)) {
-            Mode.OFF -> "বন্ধ — ম্যানুয়ালি থিম: ${resolved.emoji} ${resolved.name}"
+            Mode.OFF -> if (isBn) {
+                "বন্ধ — ম্যানুয়ালি থিম: ${resolved.emoji} ${resolved.name}"
+            } else {
+                "Off — Manual theme: ${resolved.emoji} ${resolved.name}"
+            }
             Mode.TIME_OF_DAY -> {
                 val cal = Calendar.getInstance(TimeZone.getDefault()).apply { timeInMillis = nowMs }
                 val slot = TimeSlot.forHour(cal.get(Calendar.HOUR_OF_DAY))
-                "${slot.labelBn} (${slot.rangeLabel}) → ${resolved.emoji} ${resolved.name}"
+                "${slot.label(isBn)} (${slot.rangeLabel}) → ${resolved.emoji} ${resolved.name}"
             }
             Mode.USAGE_FREQUENCY -> {
                 val cadence = getCadence(ctx)
                 val prog = usageProgress(ctx)
-                val unit = if (cadence.metric == UsageMetric.SESSIONS) "বার খোলা" else "কী"
-                "${resolved.emoji} ${resolved.name} • পরবর্তী পরিবর্তন: $prog/${cadence.threshold} $unit"
+                if (isBn) {
+                    val unit = if (cadence.metric == UsageMetric.SESSIONS) "বার খোলা" else "কী"
+                    "${resolved.emoji} ${resolved.name} • পরবর্তী পরিবর্তন: $prog/${cadence.threshold} $unit"
+                } else {
+                    val unit = if (cadence.metric == UsageMetric.SESSIONS) "opens" else "keys"
+                    "${resolved.emoji} ${resolved.name} • Next change: $prog/${cadence.threshold} $unit"
+                }
             }
         }
     }

@@ -95,16 +95,34 @@ object FaceRenderer {
                 glowPaint.strokeCap = Paint.Cap.ROUND
                 glowPaint.strokeJoin = Paint.Join.ROUND
 
-                glowPaint.alpha = (pAlpha * 0.16f).toInt().coerceIn(8, 255)
-                glowPaint.strokeWidth = (coreStroke + s * 0.44f).coerceAtLeast(4f)
+                glowPaint.alpha = (pAlpha * 0.18f).toInt().coerceIn(8, 255)
+                glowPaint.strokeWidth = (coreStroke + s * 0.48f).coerceAtLeast(4.5f)
                 canvas.drawPath(p, glowPaint)
 
-                glowPaint.alpha = (pAlpha * 0.36f).toInt().coerceIn(14, 255)
-                glowPaint.strokeWidth = (coreStroke + s * 0.19f).coerceAtLeast(2.5f)
+                glowPaint.alpha = (pAlpha * 0.38f).toInt().coerceIn(14, 255)
+                glowPaint.strokeWidth = (coreStroke + s * 0.21f).coerceAtLeast(2.8f)
                 canvas.drawPath(p, glowPaint)
             }
 
             canvas.drawPath(p, paint)
+
+            if (glow && pAlpha > 20) {
+                // Crisp HD icy-bright neon core inside strokes/edges
+                val r = ((pColor shr 16) and 0xFF)
+                val g = ((pColor shr 8) and 0xFF)
+                val b = (pColor and 0xFF)
+                val hr = (r + ((255 - r) * 0.62f)).toInt().coerceIn(0, 255)
+                val hg = (g + ((255 - g) * 0.62f)).toInt().coerceIn(0, 255)
+                val hb = (b + ((255 - b) * 0.62f)).toInt().coerceIn(0, 255)
+                glowPaint.color = (0xFF shl 24) or (hr shl 16) or (hg shl 8) or hb
+                glowPaint.style = Paint.Style.STROKE
+                glowPaint.strokeCap = Paint.Cap.ROUND
+                glowPaint.strokeJoin = Paint.Join.ROUND
+                glowPaint.alpha = (pAlpha * 0.56f).toInt().coerceIn(18, 200)
+                val innerW = if (paint.style == Paint.Style.STROKE) (paint.strokeWidth * 0.36f) else (s * 0.055f)
+                glowPaint.strokeWidth = innerW.coerceAtLeast(1.3f)
+                canvas.drawPath(p, glowPaint)
+            }
             canvas.restore()
         }
 

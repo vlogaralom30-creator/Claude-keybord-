@@ -8,6 +8,7 @@ import android.graphics.RectF
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.View
+import com.banglakeys.app.AppLocale
 import kotlin.math.min
 
 /**
@@ -77,7 +78,11 @@ class RobotFaceView @JvmOverloads constructor(
         isFocusable = true
         isLongClickable = true
         cameraDistance = 12000f * density
-        contentDescription = "EMO রোবট ফেস — ট্যাপ বা ধরে রেখে আদর করুন"
+        contentDescription = AppLocale.pick(
+            context,
+            "EMO robot face — tap or hold to pet",
+            "EMO রোবট ফেস — ট্যাপ বা ধরে রেখে আদর করুন"
+        )
         setOnClickListener {
             EmoBrainHub.handleEvent(RobotEvent.Tap)
             invalidate()
@@ -161,14 +166,15 @@ class RobotFaceView @JvmOverloads constructor(
             nowMs = nowMs,
         )
 
+        val isBn = AppLocale.isBangla(context)
         val statusSuffix = when {
-            brain.isCrying -> " · 😢 ব্যথা পেয়েছে — ট্যাপ করে আদর করো"
-            brain.sleeping -> " · 💤 ঘুমাচ্ছে"
-            body.isNearEar -> " · 🤫 ফিসফিস মোড"
+            brain.isCrying -> if (isBn) " · 😢 ব্যথা পেয়েছে — ট্যাপ করে আদর করো" else " · 😢 Dropped & hurt — tap to comfort"
+            brain.sleeping -> if (isBn) " · 💤 ঘুমাচ্ছে" else " · 💤 Sleeping"
+            body.isNearEar -> if (isBn) " · 🤫 ফিসফিস মোড" else " · 🤫 Whisper mode"
             else -> ""
         }
         canvas.drawText(
-            "${brain.mood.name} (${brain.mood.bn})$statusSuffix",
+            "${brain.mood.name} (${brain.mood.label(isBn)})$statusSuffix",
             cx,
             cy + plateH / 2f + 22f * density,
             labelPaint

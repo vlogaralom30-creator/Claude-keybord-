@@ -622,7 +622,8 @@ class CommandOverlayManager(
             )
         )
         tapArea.addView(TextView(ctx).apply {
-            text = if (state.isBangla) "EMO-কে বলতে ট্যাপ করুন" else "Tap to talk to EMO"
+            val isBn = AppLocale.isBangla(ctx)
+            text = if (isBn) "EMO-কে বলতে ট্যাপ করুন" else "Tap to talk to EMO"
             textSize = 13f
             setTypeface(null, Typeface.BOLD)
             setTextColor(p.text)
@@ -650,10 +651,12 @@ class CommandOverlayManager(
         }
         topRow.addView(makeVisor(face = listenFace, accent = p.primary, wDp = 46, hDp = 32, marginEndDp = 8))
 
+        val isBn = AppLocale.isBangla(ctx)
         val statusLabel = when {
-            state.isPtt -> "EMO শুনছে — বলুন"
-            state.awakeSec != null && state.awakeSec > 0 -> "EMO সক্রিয় (${state.awakeSec}s) — বলুন"
-            else -> "\"Hey EMO\" বলে কমান্ড দিন"
+            state.isPtt -> if (isBn) "EMO শুনছে — বলুন" else "EMO listening — speak"
+            state.awakeSec != null && state.awakeSec > 0 ->
+                if (isBn) "EMO সক্রিয় (${state.awakeSec}s) — বলুন" else "EMO awake (${state.awakeSec}s) — speak"
+            else -> if (isBn) "\"Hey EMO\" বলে কমান্ড দিন" else "Say \"Hey EMO\" to command"
         }
         topRow.addView(TextView(ctx).apply {
             text = statusLabel
@@ -725,9 +728,10 @@ class CommandOverlayManager(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
+        val isBn = AppLocale.isBangla(ctx)
         header.addView(makeVisor(face = FaceId.STARE, accent = p.warn, wDp = 44, hDp = 30, marginEndDp = 8))
         header.addView(TextView(ctx).apply {
-            text = "EMO নিশ্চিত করছে"
+            text = if (isBn) "EMO নিশ্চিত করছে" else "EMO Confirm"
             textSize = 12.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(p.warn)
@@ -737,7 +741,7 @@ class CommandOverlayManager(
 
         if (state.heardText.isNotBlank()) {
             card.addView(TextView(ctx).apply {
-                text = "শোনা গেছে: “${state.heardText}”"
+                text = if (isBn) "শোনা গেছে: “${state.heardText}”" else "Heard: “${state.heardText}”"
                 textSize = 12f
                 setTextColor(p.subText)
                 maxLines = 2
@@ -782,7 +786,7 @@ class CommandOverlayManager(
 
         val cancelBtn = buildActionButton(
             kind = AssistantIcons.Kind.CLOSE,
-            label = "বাতিল",
+            label = if (isBn) "বাতিল" else "Cancel",
             fg = p.danger,
             bg = p.dangerSoft
         ) { onCancelClick() }
@@ -792,7 +796,7 @@ class CommandOverlayManager(
 
         val confirmBtn = buildActionButton(
             kind = AssistantIcons.Kind.CHECK_CIRCLE,
-            label = "হ্যাঁ, চালান",
+            label = if (isBn) "হ্যাঁ, চালান" else "Yes, Run",
             fg = 0xFF041A11.toInt(),
             bg = p.ok
         ) { onConfirmClick() }
@@ -830,9 +834,10 @@ class CommandOverlayManager(
         }
         row.addView(textCol)
 
+        val isBn = AppLocale.isBangla(ctx)
         val stopBtn = buildActionButton(
             kind = AssistantIcons.Kind.STOP,
-            label = "Stop",
+            label = if (isBn) "থামান" else "Stop",
             fg = p.danger,
             bg = p.dangerSoft
         ) { onStopFlowClick() }
@@ -885,9 +890,10 @@ class CommandOverlayManager(
         row.addView(col)
 
         if (state.canRetry) {
+            val isBn = AppLocale.isBangla(ctx)
             val retryBtn = buildActionButton(
                 kind = AssistantIcons.Kind.REFRESH,
-                label = "আবার",
+                label = if (isBn) "আবার" else "Retry",
                 fg = p.primary,
                 bg = soft
             ) { onPttTriggerClick() }

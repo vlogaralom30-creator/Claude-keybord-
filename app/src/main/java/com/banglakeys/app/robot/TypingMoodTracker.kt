@@ -58,6 +58,8 @@ class TypingMoodTracker {
         return when {
             w in LAUGH_KEYWORDS -> RobotEvent.KeywordLaugh
             w in KISS_KEYWORDS -> RobotEvent.KeywordKiss
+            w in DANCE_KEYWORDS -> RobotEvent.KeywordDance
+            w in SLEEPY_KEYWORDS -> RobotEvent.KeywordSleepy
             w in SHOCK_KEYWORDS -> RobotEvent.KeywordShock
             w in CRY_KEYWORDS -> RobotEvent.KeywordCry
             w in CUTE_KEYWORDS -> RobotEvent.KeywordCute
@@ -86,9 +88,9 @@ class TypingMoodTracker {
         private const val SLOW_MAX_GAP_MS = 7_500L
 
         private val LAUGH_KEYWORDS = setOf(
-            "haha", "hahaha", "lol", "lmao", "rofl", "hehe", "hehehe",
-            "হাহা", "হাহাহা", "হাসি", "খিলখিল",
-            "😂", "🤣", "😆", "😄", "😁",
+            "haha", "hahaha", "lol", "lmao", "rofl", "hehe", "hehehe", "xd",
+            "হাহা", "হাহাহা", "হাসি", "খিলখিল", "মজা", "moja", "hasi",
+            "😂", "🤣", "😆", "😄", "😁", "😹", "🤪",
         )
 
         private val KISS_KEYWORDS = setOf(
@@ -97,37 +99,49 @@ class TypingMoodTracker {
             "😘", "😗", "😙", "😚",
         )
 
+        private val DANCE_KEYWORDS = setOf(
+            "dance", "party", "music", "song", "vibe", "dj", "boogie",
+            "নাচ", "নাচো", "গান", "পার্টি", "nach", "nacho", "gaan", "gan",
+            "💃", "🕺", "🎵", "🎶", "🎉", "🥳",
+        )
+
+        private val SLEEPY_KEYWORDS = setOf(
+            "sleep", "sleepy", "tired", "goodnight", "gn", "nap", "yawn",
+            "ঘুম", "ঘুমাবো", "ক্লান্ত", "শুভরাত্রি", "ghum", "klanto",
+            "😴", "🥱", "💤",
+        )
+
         private val SHOCK_KEYWORDS = setOf(
             "omg", "wtf", "whoa", "wow", "shocked", "what",
-            "অবাক", "বাপরে", "হায়",
-            "😳", "😱", "🤯", "😲",
+            "অবাক", "বাপরে", "হায়", "কিরে", "kire", "hain", "বাপ",
+            "😳", "😱", "🤯", "😲", "😮", "🙀",
         )
 
         private val CRY_KEYWORDS = setOf(
             "cry", "crying", "sad", "sob", "tears", "t_t", "uff",
-            "কান্না", "কাঁদছি", "দুঃখ", "কষ্ট",
-            "😭", "😢", "🥺", "💔",
+            "কান্না", "কাঁদছি", "দুঃখ", "কষ্ট", "dukkho", "kosto",
+            "😭", "😢", "🥺", "💔", "😞", "😔", "😿",
         )
 
         private val CUTE_KEYWORDS = setOf(
-            "cute", "uwu", "owo", "kawaii", "sweet", "pookie",
-            "কিউট", "মিষ্টি", "আদর",
-            "🥰", "🤭", "😋", "😏",
+            "cute", "uwu", "owo", "kawaii", "sweet", "pookie", "shy",
+            "কিউট", "মিষ্টি", "আদর", "সোনা", "বাবু", "লজ্জা", "lojja", "shona", "babu",
+            "🥰", "🤭", "😋", "😏", "🙈", "🫣", "🥹",
         )
 
         private val POSITIVE_KEYWORDS = setOf(
             "love", "lovely", "happy", "yay", "thanks", "thank",
-            "awesome", "great", "miss", "heart",
-            "ভালোবাসি", "ভালবাসি", "ভালো", "খুশি", "আনন্দ", "ধন্যবাদ", "সুন্দর", "মিস",
-            "bhalobashi", "valobashi", "bhalo", "valo", "khushi", "dhonnobad", "sundor",
-            "❤️", "😍", "😊", "💖", "💕",
+            "awesome", "great", "miss", "heart", "bestie", "cool", "fire",
+            "ভালোবাসি", "ভালবাসি", "ভালো", "খুশি", "আনন্দ", "ধন্যবাদ", "সুন্দর", "মিস", "বন্ধু", "প্রিয়", "জান",
+            "bhalobashi", "valobashi", "bhalo", "valo", "khushi", "dhonnobad", "sundor", "jaan", "priyo",
+            "❤️", "😍", "😊", "💖", "💕", "🫂", "✨",
         )
 
         private val ANGER_KEYWORDS = setOf(
             "angry", "hate", "mad", "annoyed", "ugh", "bad", "sorry",
-            "রাগ", "বিরক্ত", "ধ্যাত", "ধুর", "খারাপ", "দুঃখিত", "বাজে",
-            "raag", "rag", "birokto", "kharap", "baje",
-            "😡", "🤬", "😠", "😤",
+            "রাগ", "বিরক্ত", "ধ্যাত", "ধুর", "খারাপ", "দুঃখিত", "বাজে", "ফালতু",
+            "raag", "rag", "birokto", "kharap", "baje", "faltu", "pagol",
+            "😡", "🤬", "😠", "😤", "💢",
         )
     }
 }

@@ -299,14 +299,14 @@ object HdEyeRenderer {
                 val pr = r * 0.66f * pulse
                 val px = ex + gazeX * r * 0.24f
                 val py = ey + gazeY * r * 0.20f
-                drawGlossyPupil(canvas, px, py, pr, accentColor, bigHighlight = true, microSparkle = true, kawaii = true)
+                drawGlossyPupil(canvas, px, py, pr, accentColor, bigHighlight = true, microSparkle = true, kawaii = true, starTwinkle = tSec)
             }
 
             // Row 2 Right: Googly / Dizzy counter-orbiting small pupils
             HdEyeStyle.GOOGLY -> {
-                val angle = tSec * 3.2f * (if (isRight) -1f else 1f) + (if (isRight) 0.85f else 3.8f)
+                val angle = tSec * 3.5f * (if (isRight) -1f else 1f) + (if (isRight) 0.85f else 3.8f)
                 val orbitR = r * 0.42f
-                val pr = r * 0.27f
+                val pr = r * 0.27f * (1f + sin(tSec * 7f + if (isRight) 1.5f else 0f) * 0.08f)
                 val px = ex + cos(angle) * orbitR + gazeX * r * 0.18f
                 val py = ey + sin(angle) * orbitR + gazeY * r * 0.18f
                 drawGlossyPupil(canvas, px, py, pr, accentColor, bigHighlight = true, microSparkle = false)
@@ -351,7 +351,7 @@ object HdEyeRenderer {
                 val lookX = gazeX * r * 0.32f + sin(tSec * 2.2f) * r * 0.10f
                 val px = ex + lookX
                 val py = ey + r * 0.16f + gazeY * r * 0.16f
-                drawGlossyPupil(canvas, px, py, pr, accentColor, bigHighlight = true, microSparkle = true)
+                drawGlossyPupil(canvas, px, py, pr, accentColor, bigHighlight = true, microSparkle = true, starTwinkle = tSec + 0.4f)
             }
 
             // Row 4 Right: Fierce / Angry slanted eyes
@@ -360,7 +360,7 @@ object HdEyeRenderer {
                 val inward = if (isRight) -r * 0.10f else r * 0.10f
                 val px = ex + inward + gazeX * r * 0.28f
                 val py = ey + r * 0.08f + gazeY * r * 0.22f
-                drawGlossyPupil(canvas, px, py, pr, accentColor, bigHighlight = true, microSparkle = false)
+                drawGlossyPupil(canvas, px, py, pr, accentColor, bigHighlight = true, microSparkle = true)
             }
         }
     }
@@ -374,31 +374,62 @@ object HdEyeRenderer {
         bigHighlight: Boolean,
         microSparkle: Boolean,
         kawaii: Boolean = false,
+        starTwinkle: Float = -1f,
     ) {
         pupilPaint.color = PUPIL_DARK
         canvas.drawCircle(px, py, pr, pupilPaint)
 
+        // Deep lower-iris crystal glow crescent inside pupil
+        val lowerRect = RectF(px - pr * 0.72f, py + pr * 0.12f, px + pr * 0.72f, py + pr * 0.84f)
+        pupilRimPaint.color = blendColor(accentColor, CYAN_BRIGHT, 0.45f)
+        pupilRimPaint.alpha = 96
+        pupilRimPaint.strokeWidth = (pr * 0.12f).coerceAtLeast(1.4f)
+        canvas.drawArc(lowerRect, 18f, 144f, false, pupilRimPaint)
+
         // Subtle cyan rim inside pupil edge for HD depth
         pupilRimPaint.color = accentColor
-        pupilRimPaint.alpha = 140
+        pupilRimPaint.alpha = 155
         pupilRimPaint.strokeWidth = (pr * 0.08f).coerceAtLeast(1.2f)
         canvas.drawCircle(px, py, pr * 0.94f, pupilRimPaint)
         pupilRimPaint.alpha = 255
 
         if (bigHighlight) {
             catchPaint.color = CATCHLIGHT_WHITE
-            catchPaint.alpha = 245
+            catchPaint.alpha = 248
             val hr = if (kawaii) pr * 0.30f else pr * 0.36f
-            val hx = px - pr * 0.42f
-            val hy = py - pr * 0.42f
+            val hx = px - pr * 0.40f
+            val hy = py - pr * 0.40f
             canvas.drawCircle(hx, hy, hr, catchPaint)
+        }
+        if (starTwinkle >= 0f && pr >= 7f) {
+            val sr = (pr * 0.24f * (0.85f + 0.18f * sin(starTwinkle * 5.4f))).coerceAtLeast(2.2f)
+            val sx = px + pr * 0.36f
+            val sy = py - pr * 0.24f
+            catchPaint.color = CATCHLIGHT_WHITE
+            catchPaint.alpha = 228
+            drawFourPointStar(canvas, sx, sy, sr, catchPaint)
         }
         if (microSparkle) {
             catchPaint.color = CYAN_BRIGHT
-            catchPaint.alpha = 215
+            catchPaint.alpha = 220
             canvas.drawCircle(px + pr * 0.38f, py + pr * 0.34f, (pr * 0.14f).coerceAtLeast(1.8f), catchPaint)
         }
         catchPaint.alpha = 255
+    }
+
+    private fun drawFourPointStar(canvas: Canvas, sx: Float, sy: Float, r: Float, paint: Paint) {
+        val p = Path().apply {
+            moveTo(sx, sy - r)
+            lineTo(sx + r * 0.28f, sy - r * 0.28f)
+            lineTo(sx + r, sy)
+            lineTo(sx + r * 0.28f, sy + r * 0.28f)
+            lineTo(sx, sy + r)
+            lineTo(sx - r * 0.28f, sy + r * 0.28f)
+            lineTo(sx - r, sy)
+            lineTo(sx - r * 0.28f, sy - r * 0.28f)
+            close()
+        }
+        canvas.drawPath(p, paint)
     }
 
     private fun drawLightVisorEye(
@@ -498,12 +529,18 @@ object HdEyeRenderer {
 
                 // Crisp glossy specular catchlights just like the soft 3D character reference
                 catchPaint.color = 0xFFFFFFFF.toInt()
-                catchPaint.alpha = 248
-                val bigR = if (style == HdEyeStyle.SPARKLE) r * 0.27f else r * 0.23f
+                catchPaint.alpha = 250
+                val bigR = if (style == HdEyeStyle.SPARKLE) r * 0.28f else r * 0.23f
                 canvas.drawCircle(ox + ovalW * 0.26f, oy - ovalH * 0.32f, bigR.coerceAtLeast(2.4f), catchPaint)
 
+                if (style == HdEyeStyle.SPARKLE && r >= 8f) {
+                    val sr = (r * 0.20f * (0.85f + 0.16f * sin(tSec * 5f))).coerceAtLeast(2f)
+                    catchPaint.alpha = 232
+                    drawFourPointStar(canvas, ox - ovalW * 0.24f, oy - ovalH * 0.18f, sr, catchPaint)
+                }
+
                 if (style == HdEyeStyle.SPARKLE || style == HdEyeStyle.FOCUSED) {
-                    catchPaint.alpha = 210
+                    catchPaint.alpha = 215
                     canvas.drawCircle(ox - ovalW * 0.28f, oy + ovalH * 0.28f, (r * 0.11f).coerceAtLeast(1.6f), catchPaint)
                 }
                 catchPaint.alpha = 255

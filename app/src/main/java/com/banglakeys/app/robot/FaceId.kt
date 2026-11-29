@@ -1,5 +1,7 @@
 package com.banglakeys.app.robot
 
+import com.banglakeys.app.AppLocale
+
 /**
  * EMO রোবটের ৩২টি এক্সপ্রেশন:
  * - প্রথম ১২টি: ক্লাসিক চোখ-স্টাইল (Anki Vector / EMO Reference 1)
@@ -7,42 +9,44 @@ package com.banglakeys.app.robot
  *
  * [tag]: p=positive, n=negative, u=neutral, f=fun, r=rare, s=sleep
  */
-enum class FaceId(val bn: String, val tag: Char) {
+enum class FaceId(val en: String, val bn: String, val tag: Char) {
     // Classic 12
-    SMILE("হাসি", 'p'),
-    NORMAL("স্বাভাবিক", 'u'),
-    SLY("চালাক", 'f'),
-    ANGRY("রাগ", 'n'),
-    CURIOUS("কৌতূহলী", 'u'),
-    CALM("শান্ত", 'u'),
-    REST("বিশ্রাম", 's'),
-    JOY("আনন্দ", 'p'),
-    SQUEEZE("চোখ বন্ধ", 'n'),
-    DIZZY("মাথা ঘোরা", 'r'),
-    STARE("তাকিয়ে আছে", 'u'),
-    MEH("মেহ্‌", 'n'),
+    SMILE("Smile", "হাসি", 'p'),
+    NORMAL("Normal", "স্বাভাবিক", 'u'),
+    SLY("Sly", "চালাক", 'f'),
+    ANGRY("Angry", "রাগ", 'n'),
+    CURIOUS("Curious", "কৌতূহলী", 'u'),
+    CALM("Calm", "শান্ত", 'u'),
+    REST("Resting", "বিশ্রাম", 's'),
+    JOY("Joy", "আনন্দ", 'p'),
+    SQUEEZE("Squeeze", "চোখ বন্ধ", 'n'),
+    DIZZY("Dizzy", "মাথা ঘোরা", 'r'),
+    STARE("Stare", "তাকিয়ে আছে", 'u'),
+    MEH("Meh", "মেহ্‌", 'n'),
 
     // Expressive 20
-    PLEAD("অনুনয়", 'n'),
-    SMUG("দুষ্টুমি", 'f'),
-    SWIRL("চক্কর", 'r'),
-    MISCHIEF("দুষ্টু হাসি", 'f'),
-    WINK("চোখ মারা", 'p'),
-    SWEAT("হতাশ", 'n'),
-    FURIOUS("প্রচণ্ড রাগ", 'n'),
-    CRY_RIVER("ঝরঝর কান্না", 'n'),
-    HYPED("উত্তেজিত", 'p'),
-    HMPH("অভিমান", 'n'),
-    GRUMPY("গোমড়া", 'n'),
-    UWU("কিউট", 'f'),
-    GIGGLE("খিলখিল হাসি", 'p'),
-    SHOCKED("অবাক", 'r'),
-    NERVOUS("নার্ভাস", 'n'),
-    KISS_SHY("চুমু", 'p'),
-    SHOUT("চিৎকার", 'n'),
-    WINK_KISS("ফ্লাইং কিস", 'p'),
-    BORED("বিরক্ত", 'n'),
-    BEAMING("প্রাণখোলা হাসি", 'p');
+    PLEAD("Plead", "অনুনয়", 'n'),
+    SMUG("Smug", "দুষ্টুমি", 'f'),
+    SWIRL("Swirl", "চক্কর", 'r'),
+    MISCHIEF("Mischief", "দুষ্টু হাসি", 'f'),
+    WINK("Wink", "চোখ মারা", 'p'),
+    SWEAT("Sweat", "হতাশ", 'n'),
+    FURIOUS("Furious", "প্রচণ্ড রাগ", 'n'),
+    CRY_RIVER("Crying", "ঝরঝর কান্না", 'n'),
+    HYPED("Hyped", "উত্তেজিত", 'p'),
+    HMPH("Hmph", "অভিমান", 'n'),
+    GRUMPY("Grumpy", "গোমড়া", 'n'),
+    UWU("UwU", "কিউট", 'f'),
+    GIGGLE("Giggle", "খিলখিল হাসি", 'p'),
+    SHOCKED("Shocked", "অবাক", 'r'),
+    NERVOUS("Nervous", "নার্ভাস", 'n'),
+    KISS_SHY("Shy Kiss", "চুমু", 'p'),
+    SHOUT("Shout", "চিৎকার", 'n'),
+    WINK_KISS("Wink Kiss", "ফ্লাইং কিস", 'p'),
+    BORED("Bored", "বিরক্ত", 'n'),
+    BEAMING("Beaming", "প্রাণখোলা হাসি", 'p');
+
+    fun label(isBn: Boolean = AppLocale.isCurrentBangla): String = if (isBn) bn else en
 
     val isExpressive: Boolean
         get() = ordinal >= 12

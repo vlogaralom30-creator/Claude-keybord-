@@ -53,9 +53,9 @@ enum class KeyboardLanguageMode {
         ENGLISH -> "English"
     }
 
-    fun toastLabel(): String = when (this) {
-        AVRO -> "অভ্র (Phonetic)"
-        BANGLA -> "বাংলা (${Layouts.PROBHAT_NAME})"
+    fun toastLabel(isBn: Boolean = AppLocale.isCurrentBangla): String = when (this) {
+        AVRO -> if (isBn) "অভ্র (ফোনেটিক)" else "Avro (Phonetic)"
+        BANGLA -> if (isBn) "বাংলা (${Layouts.PROBHAT_NAME})" else "Bangla (Probhat)"
         ENGLISH -> "English"
     }
 
@@ -196,10 +196,11 @@ object Layouts {
 
     /** Notepad panel: সেভ করা note + clipboard history-র button-গুলো দেখায়। */
     fun panel(items: List<String>): List<List<Key>> {
+        val isBn = AppLocale.isCurrentBangla
         val rows = ArrayList<List<Key>>()
-        rows.add(listOf(Key("‹ কিবোর্ডে ফিরুন", KeyType.ABC, 10f)))
+        rows.add(listOf(Key(if (isBn) "‹ কিবোর্ডে ফিরুন" else "‹ Back to Keyboard", KeyType.ABC, 10f)))
         if (items.isEmpty()) {
-            rows.add(listOf(Key("কোনো note/clipboard নেই", KeyType.SPACER, 10f)))
+            rows.add(listOf(Key(if (isBn) "কোনো নোট/ক্লিপবোর্ড নেই" else "No notes or clipboard items", KeyType.SPACER, 10f)))
             return rows
         }
         var row = ArrayList<Key>()

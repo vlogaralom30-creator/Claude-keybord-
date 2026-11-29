@@ -168,7 +168,7 @@ class EmojiPanelView(
                 minWidth = dp(38f)
                 minHeight = dp(38f)
                 setPadding(dp(6f), dp(2f), dp(6f), dp(2f))
-                contentDescription = cat.title
+                contentDescription = cat.title(AppLocale.isBangla(context))
                 tag = "emoji_tab_${cat.id}"
                 layoutParams = LinearLayout.LayoutParams(
                     LayoutParams.WRAP_CONTENT,
@@ -379,11 +379,15 @@ class EmojiPanelView(
     }
 
     private fun renderHeader() {
-        categoryTitleView.text = activeCategory.title
+        val isBn = AppLocale.isBangla(context)
+        categoryTitleView.text = activeCategory.title(isBn)
+        tabButtons.forEach { (cat, btn) ->
+            btn.contentDescription = cat.title(isBn)
+        }
         when {
             activeCategory == EmojiCategory.RECENT && repo.hasRecents() -> {
                 hintOrClearBtn.visibility = View.VISIBLE
-                hintOrClearBtn.text = "Clear"
+                hintOrClearBtn.text = if (isBn) "মুছুন" else "Clear"
                 hintOrClearBtn.setTextColor(theme.accent)
                 hintOrClearBtn.background = pillRipple(theme.actionBg, strokeColor(), 8f)
                 hintOrClearBtn.setOnClickListener {
@@ -394,7 +398,7 @@ class EmojiPanelView(
             }
             activeCategory == EmojiCategory.PEOPLE -> {
                 hintOrClearBtn.visibility = View.VISIBLE
-                hintOrClearBtn.text = "Hold for skin tone"
+                hintOrClearBtn.text = if (isBn) "রঙের জন্য চেপে ধরুন" else "Hold for skin tone"
                 hintOrClearBtn.setTextColor(theme.hint)
                 hintOrClearBtn.background = null
                 hintOrClearBtn.setOnClickListener(null)
@@ -424,6 +428,7 @@ class EmojiPanelView(
         val items = repo.emojisFor(activeCategory)
 
         if (items.isEmpty()) {
+            val isBn = AppLocale.isBangla(context)
             val emptyBox = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
@@ -434,21 +439,22 @@ class EmojiPanelView(
                 )
             }
             emptyBox.addView(TextView(context).apply {
-                text = "🕒 এখনো কোনো Recent Emoji নেই"
+                text = if (isBn) "🕒 এখনো কোনো Recent Emoji নেই" else "🕒 No Recent Emojis Yet"
                 setTextColor(theme.text)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
             })
             emptyBox.addView(TextView(context).apply {
-                text = "যেকোনো ক্যাটাগরি থেকে ইমোজি ব্যবহার করলে এখানে সেভ হয়ে থাকবে।"
+                text = if (isBn) "যেকোনো ক্যাটাগরি থেকে ইমোজি ব্যবহার করলে এখানে সেভ হয়ে থাকবে।"
+                else "Emojis you use from any category will appear here."
                 setTextColor(theme.hint)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                 gravity = Gravity.CENTER
                 setPadding(0, dp(6f), 0, dp(14f))
             })
             emptyBox.addView(TextView(context).apply {
-                text = "😀 Smileys দেখুন"
+                text = if (isBn) "😀 Smileys দেখুন" else "😀 Browse Smileys"
                 setTextColor(theme.onAccent)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 typeface = Typeface.DEFAULT_BOLD

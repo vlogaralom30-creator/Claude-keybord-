@@ -42,12 +42,20 @@ object SecretInvite {
         )
 
     /** Share sheet-এ পাঠানোর পুরো লেখা। */
-    fun shareText(passphrase: String): String =
-        "🔐 EMO Keys secret code\n" +
-            "${PREFIX}${encode(passphrase)}\n" +
-            "যাচাই: ${fingerprint(passphrase)}\n\n" +
-            "EMO Keys-এর 🔐 Secret Message screen-এ \"Code import\"-এ এই লেখা পেস্ট করুন। " +
-            "এই code অন্য কাউকে দেবেন না।"
+    fun shareText(passphrase: String, isBn: Boolean = AppLocale.isCurrentBangla): String =
+        if (isBn) {
+            "🔐 EMO Keys secret code\n" +
+                "${PREFIX}${encode(passphrase)}\n" +
+                "যাচাই: ${fingerprint(passphrase)}\n\n" +
+                "EMO Keys-এর 🔐 Secret Message screen-এ \"Code import\"-এ এই লেখা পেস্ট করুন। " +
+                "এই code অন্য কাউকে দেবেন না।"
+        } else {
+            "🔐 EMO Keys secret code\n" +
+                "${PREFIX}${encode(passphrase)}\n" +
+                "Verify: ${fingerprint(passphrase)}\n\n" +
+                "Paste this message into \"Import Invite Code\" on EMO Keys' Secret Message screen. " +
+                "Do not share this code with anyone else."
+        }
 
     /** পেস্ট করা যেকোনো লেখা থেকে code বের করে; না পেলে null। */
     fun parse(text: String): String? {

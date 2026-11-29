@@ -1,5 +1,7 @@
 package com.banglakeys.app.robot
 
+import com.banglakeys.app.AppLocale
+
 /**
  * Plan-এর Section 7 (Brain design) অনুযায়ী state machine।
  * - needs (energy/bond/fun) সময়ের সাথে ধীরে ধীরে কমে (constants নিচে, Phase 2-এ
@@ -57,17 +59,17 @@ class RobotBrain(private val nowMs: () -> Long = { System.currentTimeMillis() })
 
         if (needs.energy < SLEEP_BELOW && !sleeping) {
             sleeping = true
-            setMood(FaceId.REST, "ঘুম পাচ্ছে… 😴", now)
+            setMood(FaceId.REST, AppLocale.pickCurrent("Getting sleepy… 😴", "ঘুম পাচ্ছে… 😴"), now)
         }
         if (sleeping && !forcedSleep && needs.energy >= WAKE_ABOVE) {
             sleeping = false
-            setMood(FaceId.NORMAL, "ভালো ঘুম হলো!", now)
+            setMood(FaceId.NORMAL, AppLocale.pickCurrent("Had a great nap!", "ভালো ঘুম হলো!"), now)
         }
         if (sleeping) return // ঘুমিয়ে থাকলে idle picker চলবে না
 
         if (isCrying && now - cryingSinceMs >= CRY_AUTO_SOOTHE_MS) {
             isCrying = false
-            setMood(FaceId.CALM, "ধীরে ধীরে শান্ত হচ্ছি…", now)
+            setMood(FaceId.CALM, AppLocale.pickCurrent("Calming down slowly…", "ধীরে ধীরে শান্ত হচ্ছি…"), now)
             return
         }
         if (isCrying || isFreeFalling) return
@@ -138,116 +140,126 @@ class RobotBrain(private val nowMs: () -> Long = { System.currentTimeMillis() })
         when (event) {
             RobotEvent.Tap -> {
                 if (isCrying) {
-                    soothe(now, "একটু ভালো লাগছে… আরেকটু আদর করো")
+                    soothe(now, AppLocale.pickCurrent("Feeling a bit better… pet me more", "একটু ভালো লাগছে… আরেকটু আদর করো"))
                 } else {
-                    needs.bond += 2; setMood(FaceId.SMILE, "হাই! 👋", now)
+                    needs.bond += 2; setMood(FaceId.SMILE, AppLocale.pickCurrent("Hi! 👋", "হাই! 👋"), now)
                 }
             }
             RobotEvent.LongPress -> {
                 if (isCrying) {
-                    soothe(now, "এখন ব্যথা কমেছে 🥰")
+                    soothe(now, AppLocale.pickCurrent("Doesn't hurt anymore 🥰", "এখন ব্যথা কমেছে 🥰"))
                 } else {
-                    needs.bond += 4; setMood(FaceId.JOY, "আদর লাগে ভালো 🥰", now)
+                    needs.bond += 4; setMood(FaceId.JOY, AppLocale.pickCurrent("Love those pets 🥰", "আদর লাগে ভালো 🥰"), now)
                 }
             }
             RobotEvent.Shake -> {
                 sleeping = false; forcedSleep = false; isFreeFalling = false
                 needs.funLevel -= 5
-                setMood(FaceId.ANGRY, "আরে আস্তে! 😠", now)
+                setMood(FaceId.ANGRY, AppLocale.pickCurrent("Hey, easy! 😠", "আরে আস্তে! 😠"), now)
             }
             RobotEvent.Lift -> {
                 if (isCrying) {
-                    soothe(now, "তুলে নিলে? বাঁচালে! 🥺")
+                    soothe(now, AppLocale.pickCurrent("You picked me up? Thanks! 🥺", "তুলে নিলে? বাঁচালে! 🥺"))
                 } else {
-                    setMood(FaceId.CURIOUS, "উপরে কই যাচ্ছি? 🤔", now)
+                    setMood(FaceId.CURIOUS, AppLocale.pickCurrent("Where are we going? 🤔", "উপরে কই যাচ্ছি? 🤔"), now)
                 }
             }
             RobotEvent.FreeFall -> {
                 sleeping = false; forcedSleep = false; isFreeFalling = true
-                setMoodForceSpeech(FaceId.SHOCKED, "আরে! পড়ে যাচ্ছি! 😱", now)
+                setMoodForceSpeech(FaceId.SHOCKED, AppLocale.pickCurrent("Whoa! Falling! 😱", "আরে! পড়ে যাচ্ছি! 😱"), now)
             }
             RobotEvent.Dropped -> {
                 sleeping = false; forcedSleep = false; isFreeFalling = false
                 isCrying = true; cryingSinceMs = now
                 needs.funLevel -= 10; needs.energy -= 6; needs.bond -= 2
-                setMoodForceSpeech(FaceId.CRY_RIVER, "উফ! ব্যথা পেলাম তো, আদর করো… 😭", now)
+                setMoodForceSpeech(FaceId.CRY_RIVER, AppLocale.pickCurrent("Ouch! That hurt, please comfort me… 😭", "উফ! ব্যথা পেলাম তো, আদর করো… 😭"), now)
             }
-            RobotEvent.Comforted -> soothe(now, "এখন শান্ত লাগছে ❤️")
+            RobotEvent.Comforted -> soothe(now, AppLocale.pickCurrent("Feeling calm now ❤️", "এখন শান্ত লাগছে ❤️"))
             RobotEvent.FaceDown -> {
                 forcedSleep = true; sleeping = true; isFreeFalling = false; isCrying = false
-                setMood(FaceId.REST, "জোর করে ঘুম... 😴", now)
+                setMood(FaceId.REST, AppLocale.pickCurrent("Nap time… 😴", "জোর করে ঘুম... 😴"), now)
             }
             RobotEvent.FaceUp -> {
                 forcedSleep = false; sleeping = false; isFreeFalling = false
-                if (!isCrying) setMood(FaceId.NORMAL, "উঠে গেলাম", now)
+                if (!isCrying) setMood(FaceId.NORMAL, AppLocale.pickCurrent("Wide awake!", "উঠে গেলাম"), now)
             }
             RobotEvent.Clap -> {
                 sleeping = false; forcedSleep = false; needs.funLevel += 5
-                setMood(FaceId.SHOCKED, "হুঁশ! কী হলো? 😳", now)
+                setMood(FaceId.SHOCKED, AppLocale.pickCurrent("Whoa! What was that? 😳", "হুঁশ! কী হলো? 😳"), now)
             }
             RobotEvent.LoudSound -> {
                 sleeping = false; forcedSleep = false
-                setMood(FaceId.STARE, "কীসের আওয়াজ? 👀", now)
+                setMood(FaceId.STARE, AppLocale.pickCurrent("What's that sound? 👀", "কীসের আওয়াজ? 👀"), now)
             }
-            RobotEvent.VoiceHeard -> setMood(FaceId.CURIOUS, "শুনছি...", now)
-            RobotEvent.BatteryLow -> setMood(FaceId.SWEAT, "চার্জ লাগবে 🔋", now)
+            RobotEvent.VoiceHeard -> setMood(FaceId.CURIOUS, AppLocale.pickCurrent("Listening…", "শুনছি..."), now)
+            RobotEvent.BatteryLow -> setMood(FaceId.SWEAT, AppLocale.pickCurrent("Need a charge 🔋", "চার্জ লাগবে 🔋"), now)
             RobotEvent.Charging -> {
                 needs.energy += 10
                 if (!sleeping) {
-                    setMood(FaceId.HYPED, "চার্জ হচ্ছে, দারুণ লাগছে ⚡", now)
+                    setMood(FaceId.HYPED, AppLocale.pickCurrent("Charging up, feels great ⚡", "চার্জ হচ্ছে, দারুণ লাগছে ⚡"), now)
                 }
             }
-            RobotEvent.Dark -> if (!isCrying) setMood(FaceId.PLEAD, "অন্ধকার লাগছে 🥺", now)
-            RobotEvent.Bright -> if (!isCrying) setMood(FaceId.WINK, "আলো! 😉", now)
+            RobotEvent.Dark -> if (!isCrying) setMood(FaceId.PLEAD, AppLocale.pickCurrent("It's getting dark 🥺", "অন্ধকার লাগছে 🥺"), now)
+            RobotEvent.Bright -> if (!isCrying) setMood(FaceId.WINK, AppLocale.pickCurrent("Bright light! 😉", "আলো! 😉"), now)
             RobotEvent.FingerprintMatched -> {
                 sleeping = false; forcedSleep = false; isCrying = false; isFreeFalling = false
                 needs.bond += 10; needs.funLevel += 6
-                setMoodForceSpeech(FaceId.BEAMING, "চিনতে পেরেছি! তুমি আমার প্রিয় মানুষ ❤️", now)
+                setMoodForceSpeech(FaceId.BEAMING, AppLocale.pickCurrent("I recognize you! You're my favorite ❤️", "চিনতে পেরেছি! তুমি আমার প্রিয় মানুষ ❤️"), now)
             }
             RobotEvent.FingerprintRejected -> {
-                setMoodForceSpeech(FaceId.GRUMPY, "হুম… ফিঙ্গারপ্রিন্ট মিলল না তো! 😒", now)
+                setMoodForceSpeech(FaceId.GRUMPY, AppLocale.pickCurrent("Hmm… fingerprint didn't match! 😒", "হুম… ফিঙ্গারপ্রিন্ট মিলল না তো! 😒"), now)
             }
             RobotEvent.CompassSpin -> {
                 sleeping = false; forcedSleep = false
                 needs.funLevel += 3
-                setMoodForceSpeech(FaceId.SWIRL, "চারদিকে ঘুরছি! মাথা ঘুরছে 😵‍💫", now)
+                setMoodForceSpeech(FaceId.SWIRL, AppLocale.pickCurrent("Spinning around! So dizzy 😵‍💫", "চারদিকে ঘুরছি! মাথা ঘুরছে 😵‍💫"), now)
             }
             RobotEvent.EarNear -> {
-                if (!isCrying) setMoodForceSpeech(FaceId.SMUG, "কানের কাছে কী বলবে? 🤫", now)
+                if (!isCrying) setMoodForceSpeech(FaceId.SMUG, AppLocale.pickCurrent("Whispering in my ear? 🤫", "কানের কাছে কী বলবে? 🤫"), now)
             }
             RobotEvent.EarAway -> {
-                if (!isCrying && !sleeping) setMood(FaceId.WINK, "পিক-আ-বু! 😉", now)
+                if (!isCrying && !sleeping) setMood(FaceId.WINK, AppLocale.pickCurrent("Peek-a-boo! 😉", "পিক-আ-বু! 😉"), now)
             }
-            RobotEvent.TypingFast -> setMood(FaceId.HYPED, "তাড়াতাড়ি লিখছো!", now)
-            RobotEvent.TypingSlow -> setMood(FaceId.BORED, "কিছু ভাবছো?", now)
+            RobotEvent.TypingFast -> setMood(FaceId.HYPED, AppLocale.pickCurrent("Typing so fast!", "তাড়াতাড়ি লিখছো!"), now)
+            RobotEvent.TypingSlow -> setMood(FaceId.BORED, AppLocale.pickCurrent("Thinking of something?", "কিছু ভাবছো?"), now)
             RobotEvent.BackspaceBurst -> {
                 val face = if (mood == FaceId.NERVOUS) FaceId.SWEAT else FaceId.NERVOUS
-                setMood(face, "ঠিক আছে, নার্ভাস হয়ো না 😅", now)
+                setMood(face, AppLocale.pickCurrent("It's okay, don't stress 😅", "ঠিক আছে, নার্ভাস হয়ো না 😅"), now)
             }
             RobotEvent.KeywordLove -> { needs.bond += 6; setMood(FaceId.JOY, "❤️", now) }
-            RobotEvent.KeywordAnger -> { needs.bond -= 3; setMood(FaceId.FURIOUS, "রাগ কোরো না, শান্ত হও 💢", now) }
+            RobotEvent.KeywordAnger -> { needs.bond -= 3; setMood(FaceId.FURIOUS, AppLocale.pickCurrent("Don't be mad, take a breath 💢", "রাগ কোরো না, শান্ত হও 💢"), now) }
             RobotEvent.KeywordLaugh -> {
                 needs.funLevel += 5
                 val face = if (mood == FaceId.GIGGLE) FaceId.BEAMING else FaceId.GIGGLE
-                setMood(face, "হাহাহা! 😂", now)
+                setMood(face, AppLocale.pickCurrent("Hahaha! 😂", "হাহাহা! 😂"), now)
             }
             RobotEvent.KeywordKiss -> {
                 needs.bond += 5
                 val face = if (mood == FaceId.WINK_KISS) FaceId.KISS_SHY else FaceId.WINK_KISS
-                setMood(face, "উম্মাহ! 😘", now)
+                setMood(face, AppLocale.pickCurrent("Mwah! 😘", "উম্মাহ! 😘"), now)
             }
             RobotEvent.KeywordShock -> {
                 needs.funLevel += 2
-                setMood(FaceId.SHOCKED, "অ্যাঁ?! সত্যি?! 😳", now)
+                setMood(FaceId.SHOCKED, AppLocale.pickCurrent("Wait?! Really?! 😳", "অ্যাঁ?! সত্যি?! 😳"), now)
             }
             RobotEvent.KeywordCry -> {
                 needs.bond += 1
-                setMood(FaceId.PLEAD, "মন খারাপ করো না 🥺", now)
+                setMood(FaceId.PLEAD, AppLocale.pickCurrent("Aw, don't be sad 🥺", "মন খারাপ করো না 🥺"), now)
             }
             RobotEvent.KeywordCute -> {
                 needs.bond += 4
                 val face = if (mood == FaceId.UWU) FaceId.MISCHIEF else FaceId.UWU
-                setMood(face, "কিউট! >ω<", now)
+                setMood(face, AppLocale.pickCurrent("So cute! >ω<", "কিউট! >ω<"), now)
+            }
+            RobotEvent.KeywordDance -> {
+                needs.funLevel += 7
+                needs.bond += 2
+                val face = if (mood == FaceId.GIGGLE) FaceId.BEAMING else FaceId.GIGGLE
+                setMood(face, AppLocale.pickCurrent("Let's dance! 💃✨", "নাচো তো! 💃✨"), now)
+            }
+            RobotEvent.KeywordSleepy -> {
+                needs.energy = (needs.energy - 3).coerceAtLeast(0)
+                setMood(FaceId.REST, AppLocale.pickCurrent("Getting sleepy… 😴", "ঘুম ঘুম পাচ্ছে… 😴"), now)
             }
             RobotEvent.MessageSent -> setMood(FaceId.WINK, null, now)
         }

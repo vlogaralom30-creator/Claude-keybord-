@@ -9,6 +9,7 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.BatteryManager
+import com.banglakeys.app.AppLocale
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -346,7 +347,7 @@ class EmoBodySensorController(context: Context) : SensorEventListener {
                             EmoBrainHub.handleEvent(RobotEvent.Shake)
                             EmoBrainHub.express(
                                 FaceId.SWIRL,
-                                "ওরে বাবা, চক্কর খাচ্ছি! 😵‍💫",
+                                AppLocale.pick(appCtx, "Whoa, spinning so fast! 😵‍💫", "ওরে বাবা, চক্কর খাচ্ছি! 😵‍💫"),
                                 forceSpeech = true,
                             )
                             EmoBrainHub.triggerEffect(BodyEffect.STARS)
@@ -435,18 +436,45 @@ class EmoLiveReactor(context: Context) {
         val soft = EmoBrainHub.bodyState.isNearEar
         when (event) {
             RobotEvent.FreeFall -> {
-                voice.react(EmoEventReaction(EmoTone.GASP_FALL, "আরে, পড়ে যাচ্ছি!", urgent = true), soft)
+                voice.react(
+                    EmoEventReaction(
+                        EmoTone.GASP_FALL,
+                        AppLocale.pick(appCtx, "Whoa, I'm falling!", "আরে, পড়ে যাচ্ছি!"),
+                        urgent = true
+                    ),
+                    soft
+                )
             }
             RobotEvent.Dropped -> {
-                voice.react(EmoEventReaction(EmoTone.CRY_SOB, "উফ! ব্যথা পেলাম তো, আদর করো!", urgent = true), soft)
+                voice.react(
+                    EmoEventReaction(
+                        EmoTone.CRY_SOB,
+                        AppLocale.pick(appCtx, "Ouch! That hurt, comfort me!", "উফ! ব্যথা পেলাম তো, আদর করো!"),
+                        urgent = true
+                    ),
+                    soft
+                )
                 EmoHaptics.cryTremble(appCtx)
             }
             RobotEvent.Comforted -> {
-                voice.react(EmoEventReaction(EmoTone.PURR_WARM, "এখন শান্ত লাগছে!", urgent = true), soft)
+                voice.react(
+                    EmoEventReaction(
+                        EmoTone.PURR_WARM,
+                        AppLocale.pick(appCtx, "Feeling calm now!", "এখন শান্ত লাগছে!"),
+                        urgent = true
+                    ),
+                    soft
+                )
                 EmoHaptics.purr(appCtx)
             }
             RobotEvent.LongPress -> {
-                voice.react(EmoEventReaction(EmoTone.PURR_WARM, "আদর ভালো লাগছে"), soft)
+                voice.react(
+                    EmoEventReaction(
+                        EmoTone.PURR_WARM,
+                        AppLocale.pick(appCtx, "Love those pets", "আদর ভালো লাগছে")
+                    ),
+                    soft
+                )
                 EmoHaptics.purr(appCtx)
             }
             RobotEvent.Tap -> {
@@ -454,19 +482,46 @@ class EmoLiveReactor(context: Context) {
                 EmoHaptics.tapPulse(appCtx)
             }
             RobotEvent.Shake -> {
-                voice.react(EmoEventReaction(EmoTone.DIZZY_WARBLE, "আরে আস্তে!", urgent = false), soft)
+                voice.react(
+                    EmoEventReaction(
+                        EmoTone.DIZZY_WARBLE,
+                        AppLocale.pick(appCtx, "Hey, easy!", "আরে আস্তে!"),
+                        urgent = false
+                    ),
+                    soft
+                )
                 EmoHaptics.dizzyBuzz(appCtx)
             }
             RobotEvent.CompassSpin -> {
-                voice.react(EmoEventReaction(EmoTone.DIZZY_WARBLE, "মাথা ঘুরছে!", urgent = true), soft)
+                voice.react(
+                    EmoEventReaction(
+                        EmoTone.DIZZY_WARBLE,
+                        AppLocale.pick(appCtx, "My head is spinning!", "মাথা ঘুরছে!"),
+                        urgent = true
+                    ),
+                    soft
+                )
                 EmoHaptics.dizzyBuzz(appCtx)
             }
             RobotEvent.FingerprintMatched -> {
-                voice.react(EmoEventReaction(EmoTone.HAPPY_CHIRP, "চিনতে পেরেছি! তুমি আমার প্রিয় মানুষ", urgent = true), soft)
+                voice.react(
+                    EmoEventReaction(
+                        EmoTone.HAPPY_CHIRP,
+                        AppLocale.pick(appCtx, "I recognize you! You're my favorite", "চিনতে পেরেছি! তুমি আমার প্রিয় মানুষ"),
+                        urgent = true
+                    ),
+                    soft
+                )
                 EmoHaptics.heartbeat(appCtx)
             }
             RobotEvent.FingerprintRejected -> {
-                voice.react(EmoEventReaction(EmoTone.CURIOUS_BLIP, "ফিঙ্গারপ্রিন্ট মিলল না তো!"), soft)
+                voice.react(
+                    EmoEventReaction(
+                        EmoTone.CURIOUS_BLIP,
+                        AppLocale.pick(appCtx, "Fingerprint didn't match!", "ফিঙ্গারপ্রিন্ট মিলল না তো!")
+                    ),
+                    soft
+                )
                 EmoHaptics.tapPulse(appCtx)
             }
             RobotEvent.Lift -> {
@@ -474,10 +529,23 @@ class EmoLiveReactor(context: Context) {
                 EmoHaptics.tapPulse(appCtx)
             }
             RobotEvent.EarNear -> {
-                voice.react(EmoEventReaction(EmoTone.CURIOUS_BLIP, "কানের কাছে কী বলবে?", urgent = true), softNearEar = true)
+                voice.react(
+                    EmoEventReaction(
+                        EmoTone.CURIOUS_BLIP,
+                        AppLocale.pick(appCtx, "Whispering in my ear?", "কানের কাছে কী বলবে?"),
+                        urgent = true
+                    ),
+                    softNearEar = true
+                )
             }
             RobotEvent.EarAway -> {
-                voice.react(EmoEventReaction(EmoTone.HAPPY_CHIRP, "পিক আ বু!"), softNearEar = false)
+                voice.react(
+                    EmoEventReaction(
+                        EmoTone.HAPPY_CHIRP,
+                        AppLocale.pick(appCtx, "Peek a boo!", "পিক আ বু!")
+                    ),
+                    softNearEar = false
+                )
             }
             RobotEvent.Clap, RobotEvent.LoudSound, RobotEvent.VoiceHeard -> {
                 voice.react(EmoEventReaction(EmoTone.CURIOUS_BLIP, null), soft)

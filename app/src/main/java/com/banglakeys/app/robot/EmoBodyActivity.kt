@@ -32,6 +32,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import com.banglakeys.app.AppLocale
 import com.banglakeys.app.AssistantIcons
 import com.banglakeys.app.AssistantListenerService
 import com.banglakeys.app.AssistantPrefs
@@ -93,9 +94,11 @@ class EmoBodyActivity : ComponentActivity() {
     private var hdEyesMode: Boolean = true
     private var selectedHdStyle: HdEyeStyle? = null
     private var bodySkin: RobotBodySkin = RobotBodySkin.LAVENDER_3D
+    private var emoForm: EmoForm = EmoForm.PURPLE_BODY
     private var pinnedBodyMove: RobotBodyMove? = null
     private lateinit var skinTogglePill: LinearLayout
     private lateinit var skinToggleText: TextView
+    private lateinit var oldFaceChip: LinearLayout
     private lateinit var moveAutoChip: LinearLayout
     private val moveChips = LinkedHashMap<RobotBodyMove, LinearLayout>()
     private lateinit var hdAutoChip: LinearLayout
@@ -108,7 +111,7 @@ class EmoBodyActivity : ComponentActivity() {
         pawHoldTriggered = true
         pawFallbackOverlay.visibility = View.GONE
         EmoBrainHub.handleEvent(RobotEvent.FingerprintMatched)
-        toast("🐾 EMO তোমার স্পর্শ চিনে নিয়েছে!")
+        toast(AppLocale.pick(this, "🐾 EMO recognized your touch!", "🐾 EMO তোমার স্পর্শ চিনে নিয়েছে!"))
     }
 
     private val cameraPermLauncher =
@@ -116,10 +119,10 @@ class EmoBodyActivity : ComponentActivity() {
             if (granted) {
                 AssistantPrefs.setEmoCameraEyesEnabled(this, true)
                 startCameraEyesIfAllowed()
-                toast("👁️ EMO-র চোখ এখন তোমাকে দেখছে")
+                toast(AppLocale.pick(this, "👁️ EMO's eyes can see you now", "👁️ EMO-র চোখ এখন তোমাকে দেখছে"))
             } else {
                 AssistantPrefs.setEmoCameraEyesEnabled(this, false)
-                toast("ক্যামেরা অনুমতি ছাড়া Eye Cam চালু করা যাবে না")
+                toast(AppLocale.pick(this, "Camera permission is required to enable Eye Cam", "ক্যামেরা অনুমতি ছাড়া Eye Cam চালু করা যাবে না"))
             }
             refreshHud()
         }
@@ -161,7 +164,12 @@ class EmoBodyActivity : ComponentActivity() {
         view.isFocusable = true
     }
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLocale.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        AppLocale.refresh(this)
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
@@ -169,6 +177,7 @@ class EmoBodyActivity : ComponentActivity() {
         liveReactor = EmoLiveReactor(this)
         cameraEyes = EmoCameraEyes(this)
         hdEyesMode = AssistantPrefs.emoHdEyesEnabled(this)
+        emoForm = AssistantPrefs.emoForm(this)
         bodySkin = AssistantPrefs.emoBodySkin(this)
 
         val outer = FrameLayout(this).apply {
@@ -205,6 +214,7 @@ class EmoBodyActivity : ComponentActivity() {
             hdEyesEnabled = hdEyesMode
             pinnedHdStyle = selectedHdStyle
             bodySkin = this@EmoBodyActivity.bodySkin
+            emoForm = this@EmoBodyActivity.emoForm
             pinnedBodyMove = this@EmoBodyActivity.pinnedBodyMove
         }
         root.addView(
@@ -287,7 +297,7 @@ class EmoBodyActivity : ComponentActivity() {
             PackageManager.PERMISSION_GRANTED
         if (hasCam) {
             cameraEyes.start(this) { err ->
-                toast("Eye Cam ত্রুটি: $err")
+                toast(AppLocale.pick(this, "Eye Cam error: $err", "Eye Cam ত্রুটি: $err"))
             }
         }
     }
@@ -304,12 +314,13 @@ class EmoBodyActivity : ComponentActivity() {
             ).apply { bottomMargin = dp(8) }
         }
 
+        val isBn = AppLocale.isBangla(this)
         val back = LinearLayout(this).apply {
             gravity = Gravity.CENTER
             minimumWidth = dp(48)
             minimumHeight = dp(48)
             tag = "emo_body_back"
-            contentDescription = "ফিরে যান"
+            contentDescription = AppLocale.pick(this@EmoBodyActivity, "Go back", "ফিরে যান")
             ripple(this, Pal.SURFACE, 14, Pal.BORDER)
             setOnClickListener { finish() }
             addView(ImageView(this@EmoBodyActivity).apply {
@@ -331,7 +342,7 @@ class EmoBodyActivity : ComponentActivity() {
                 setTextColor(Pal.TEXT)
             })
             addView(TextView(this@EmoBodyActivity).apply {
-                text = "ফোনের শরীর · সেন্সর ও অনুভূতি"
+                text = AppLocale.pick(this@EmoBodyActivity, "Phone Body · Sensors & Moods", "ফোনের শরীর · সেন্সর ও অনুভূতি")
                 textSize = 11.5f
                 setTextColor(Pal.SUB)
             })
@@ -344,7 +355,7 @@ class EmoBodyActivity : ComponentActivity() {
             minimumHeight = dp(48)
             setPadding(dp(11), dp(6), dp(11), dp(6))
             tag = "btn_body_skin_toggle"
-            contentDescription = "রোবট বডি স্কিন পরিবর্তন করুন"
+            contentDescription = AppLocale.pick(this@EmoBodyActivity, "Switch robot body skin", "রোবট বডি স্কিন পরিবর্তন করুন")
             ripple(this, Pal.SURFACE_ALT, 99, Pal.BORDER)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -353,7 +364,9 @@ class EmoBodyActivity : ComponentActivity() {
             setOnClickListener {
                 bodySkin = bodySkin.toggled()
                 AssistantPrefs.setEmoBodySkin(this@EmoBodyActivity, bodySkin)
+                emoForm = AssistantPrefs.emoForm(this@EmoBodyActivity)
                 visorView.bodySkin = bodySkin
+                visorView.emoForm = emoForm
                 visorView.triggerBounce()
                 EmoHaptics.tapPulse(this@EmoBodyActivity)
                 refreshHud()
@@ -361,7 +374,7 @@ class EmoBodyActivity : ComponentActivity() {
             }
         }
         skinToggleText = TextView(this).apply {
-            text = "${bodySkin.badge} ${bodySkin.titleEn}"
+            text = "${bodySkin.badge} ${bodySkin.label(isBn)}"
             textSize = 11.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Pal.TEXT)
@@ -376,7 +389,7 @@ class EmoBodyActivity : ComponentActivity() {
             tag = "emo_body_status_pill"
         }
         statusPillText = TextView(this).apply {
-            text = "লাইভ বডি"
+            text = if (isBn) "লাইভ বডি" else "Live Body"
             textSize = 11.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Pal.CYAN)
@@ -388,6 +401,7 @@ class EmoBodyActivity : ComponentActivity() {
     }
 
     private fun buildTelemetryHud(): View {
+        val isBn = AppLocale.isBangla(this)
         val wrap = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(
@@ -413,8 +427,8 @@ class EmoBodyActivity : ComponentActivity() {
         }
 
         val r1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        hudEye = makeChip("hud_eye", "👁️ Eye: OFF")
-        hudEar = makeChip("hud_ear", "👂 কান: খোলা")
+        hudEye = makeChip("hud_eye", if (isBn) "👁️ চোখ: বন্ধ" else "👁️ Eye: OFF")
+        hudEar = makeChip("hud_ear", if (isBn) "👂 কান: খোলা" else "👂 Ear: Open")
         hudCompass = makeChip("hud_compass", "🧭 0° N")
         r1.addView(hudEye)
         r1.addView(hudEar)
@@ -471,7 +485,23 @@ class EmoBodyActivity : ComponentActivity() {
             }
         }
 
-        moveAutoChip = makeMoveChip("btn_move_auto", "✨", "Auto Move") {
+        val isBn = AppLocale.isBangla(this)
+        oldFaceChip = makeMoveChip("btn_emo_old_face", "🤖", EmoForm.OLD_FACE.label(isBn)) {
+            emoForm = if (emoForm == EmoForm.OLD_FACE) {
+                if (bodySkin == RobotBodySkin.LAVENDER_3D) EmoForm.PURPLE_BODY else EmoForm.BLUE_BODY
+            } else {
+                EmoForm.OLD_FACE
+            }
+            AssistantPrefs.setEmoForm(this, emoForm)
+            visorView.emoForm = emoForm
+            visorView.triggerBounce()
+            EmoHaptics.tapPulse(this)
+            refreshHud()
+            visorView.invalidate()
+        }
+        row.addView(oldFaceChip)
+
+        moveAutoChip = makeMoveChip("btn_move_auto", "✨", if (isBn) "অটো মুভ" else "Auto Move") {
             pinnedBodyMove = null
             visorView.pinnedBodyMove = null
             visorView.triggerBounce()
@@ -484,16 +514,21 @@ class EmoBodyActivity : ComponentActivity() {
         val manualMoves = listOf(
             RobotBodyMove.IDLE,
             RobotBodyMove.JUMP_WAVE,
+            RobotBodyMove.BOOGIE_DANCE,
+            RobotBodyMove.SHY_PEEK,
+            RobotBodyMove.HAPPY_SPIN,
+            RobotBodyMove.SNUGGLE_PURR,
             RobotBodyMove.HEAD_TILT,
             RobotBodyMove.BELLY_FLOP,
             RobotBodyMove.WALK_SHUFFLE,
             RobotBodyMove.DIZZY_WOBBLE,
         )
         for (move in manualMoves) {
+            val moveLabel = move.label(isBn)
             val chip = makeMoveChip(
                 tagStr = "btn_move_${move.name.lowercase()}",
                 emoji = move.badge,
-                label = move.titleEn,
+                label = moveLabel,
             ) {
                 pinnedBodyMove = move
                 visorView.pinnedBodyMove = move
@@ -501,7 +536,7 @@ class EmoBodyActivity : ComponentActivity() {
                 EmoHaptics.tapPulse(this)
                 EmoBrainHub.express(
                     face = move.previewFace,
-                    speech = "${move.badge} ${move.titleBn}!",
+                    speech = "${move.badge} $moveLabel!",
                     forceSpeech = true,
                 )
                 refreshHud()
@@ -516,6 +551,7 @@ class EmoBodyActivity : ComponentActivity() {
     }
 
     private fun buildHdEyeSelectorStrip(): View {
+        val isBn = AppLocale.isBangla(this)
         val scroller = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
@@ -559,7 +595,7 @@ class EmoBodyActivity : ComponentActivity() {
             }
         }
 
-        hdAutoChip = makeModeChip("btn_hd_eyes_auto", "✨", "HD Auto") {
+        hdAutoChip = makeModeChip("btn_hd_eyes_auto", "✨", if (isBn) "HD অটো" else "HD Auto") {
             hdEyesMode = true
             selectedHdStyle = null
             AssistantPrefs.setEmoHdEyesEnabled(this, true)
@@ -573,6 +609,7 @@ class EmoBodyActivity : ComponentActivity() {
         row.addView(hdAutoChip)
 
         for (style in HdEyeStyle.entries) {
+            val styleLabel = style.label(isBn)
             val chip = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
@@ -580,7 +617,7 @@ class EmoBodyActivity : ComponentActivity() {
                 minimumHeight = dp(52)
                 setPadding(dp(7), dp(5), dp(7), dp(5))
                 tag = "btn_hd_eye_${style.name.lowercase()}"
-                contentDescription = "HD Eye: ${style.titleBn} (${style.titleEn})"
+                contentDescription = "HD Eye: $styleLabel"
                 ripple(this, Pal.SURFACE_ALT, 12, Pal.BORDER)
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -604,7 +641,11 @@ class EmoBodyActivity : ComponentActivity() {
                         HdEyeStyle.PEEK -> FaceId.SMILE
                         HdEyeStyle.FIERCE -> FaceId.ANGRY
                     }
-                    EmoBrainHub.express(targetFace, "${style.badge} ${style.titleBn} চোখ!", forceSpeech = true)
+                    EmoBrainHub.express(
+                        targetFace,
+                        if (isBn) "${style.badge} ${style.titleBn} চোখ!" else "${style.badge} ${style.titleEn} Eyes!",
+                        forceSpeech = true,
+                    )
                     refreshHud()
                     visorView.invalidate()
                 }
@@ -617,7 +658,7 @@ class EmoBodyActivity : ComponentActivity() {
                 }
             )
             chip.addView(TextView(this@EmoBodyActivity).apply {
-                text = style.titleEn
+                text = styleLabel
                 textSize = 10f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(Pal.TEXT)
@@ -628,7 +669,7 @@ class EmoBodyActivity : ComponentActivity() {
             row.addView(chip)
         }
 
-        hdClassicChip = makeModeChip("btn_hd_eyes_classic", "🤖", "Classic") {
+        hdClassicChip = makeModeChip("btn_hd_eyes_classic", "🤖", if (isBn) "ক্লাসিক" else "Classic") {
             hdEyesMode = false
             selectedHdStyle = null
             AssistantPrefs.setEmoHdEyesEnabled(this, false)
@@ -646,13 +687,14 @@ class EmoBodyActivity : ComponentActivity() {
     }
 
     private fun buildSootheBanner(): LinearLayout {
+        val isBn = AppLocale.isBangla(this)
         return LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             minimumHeight = dp(52)
             setPadding(dp(14), dp(10), dp(14), dp(10))
             tag = "btn_soothe_emo"
-            contentDescription = "EMO কাঁদছে, ট্যাপ করে আদর করো"
+            contentDescription = if (isBn) "EMO কাঁদছে, ট্যাপ করে আদর করো" else "EMO is crying, tap to comfort"
             ripple(this, Pal.CORAL_SOFT, 16, Pal.CORAL)
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(
@@ -664,7 +706,7 @@ class EmoBodyActivity : ComponentActivity() {
                 refreshHud()
             }
             addView(TextView(this@EmoBodyActivity).apply {
-                text = "😢 পড়ে ব্যথা পেয়েছে! ট্যাপ করে আদর করো"
+                text = if (isBn) "😢 পড়ে ব্যথা পেয়েছে! ট্যাপ করে আদর করো" else "😢 Dropped and hurt! Tap to comfort"
                 textSize = 13.5f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(Pal.TEXT)
@@ -749,7 +791,8 @@ class EmoBodyActivity : ComponentActivity() {
             return DockBtn(box, ic, tv)
         }
 
-        dockEyeCam = makeDockButton("btn_body_eye_cam", "👁️", "Eye Cam") {
+        val isBn = AppLocale.isBangla(this)
+        dockEyeCam = makeDockButton("btn_body_eye_cam", "👁️", if (isBn) "আই ক্যাম" else "Eye Cam") {
             val next = !AssistantPrefs.emoCameraEyesEnabled(this)
             if (next) {
                 val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) ==
@@ -767,14 +810,14 @@ class EmoBodyActivity : ComponentActivity() {
             refreshHud()
         }
 
-        val dockFinger = makeDockButton("btn_body_fingerprint", "🐾", "Paw Scan") {
+        val dockFinger = makeDockButton("btn_body_fingerprint", "🐾", if (isBn) "পাও স্ক্যান" else "Paw Scan") {
             EmoFingerprintBridge.launchFingerprintScan(
                 activity = this,
                 onMatched = { refreshHud() },
                 onRejected = { msg -> toast(msg) },
                 onNeedHoldFallback = {
                     pawHoldTriggered = false
-                    pawHoldHint.text = "EMO-কে চেনাতে ১ সেকেন্ড চেপে ধরো"
+                    pawHoldHint.text = AppLocale.pick(this, "Hold for 1 second so EMO learns your touch", "EMO-কে চেনাতে ১ সেকেন্ড চেপে ধরো")
                     pawFallbackOverlay.visibility = View.VISIBLE
                 }
             )
@@ -782,7 +825,7 @@ class EmoBodyActivity : ComponentActivity() {
 
         val dockVoice = makeDockButton("btn_body_voice_ptt", "🎙️", "Hey EMO") {
             if (!AssistantSetup.isReady(this)) {
-                toast("আগে EMO Control Center থেকে Accessibility ও Mic চালু করুন")
+                toast(AppLocale.pick(this, "Enable Accessibility & Mic in EMO Control Center first", "আগে EMO Control Center থেকে Accessibility ও Mic চালু করুন"))
             } else {
                 AssistantListenerService.triggerPtt(this)
                 EmoBrainHub.onListeningStarted(isPtt = true)
@@ -790,14 +833,20 @@ class EmoBodyActivity : ComponentActivity() {
             }
         }
 
-        dockAudio = makeDockButton("btn_body_audio_toggle", "🔊", "Voice") {
+        dockAudio = makeDockButton("btn_body_audio_toggle", "🔊", if (isBn) "ভয়েস" else "Voice") {
             val next = !AssistantPrefs.emoVoiceSfxEnabled(this)
             AssistantPrefs.setEmoVoiceSfxEnabled(this, next)
             refreshHud()
-            toast(if (next) "EMO স্পিকার ও সাউন্ড চালু" else "EMO স্পিকার মিউট করা হয়েছে")
+            toast(
+                if (next) {
+                    AppLocale.pick(this, "EMO speaker & SFX enabled", "EMO স্পিকার ও সাউন্ড চালু")
+                } else {
+                    AppLocale.pick(this, "EMO speaker muted", "EMO স্পিকার মিউট করা হয়েছে")
+                }
+            )
         }
 
-        dockHaptic = makeDockButton("btn_body_haptic_toggle", "💓", "Haptic") {
+        dockHaptic = makeDockButton("btn_body_haptic_toggle", "💓", if (isBn) "হ্যাপটিক" else "Haptic") {
             val next = !AssistantPrefs.emoHapticsEnabled(this)
             AssistantPrefs.setEmoHapticsEnabled(this, next)
             if (next) EmoHaptics.heartbeat(this)
@@ -814,6 +863,7 @@ class EmoBodyActivity : ComponentActivity() {
 
     @SuppressLint("ClickableViewAccessibility")
     private fun buildPawFallbackOverlay(): LinearLayout {
+        val isBn = AppLocale.isBangla(this)
         val backdrop = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -840,7 +890,7 @@ class EmoBodyActivity : ComponentActivity() {
         }
 
         card.addView(TextView(this).apply {
-            text = "🐾 EMO Paw Scan"
+            text = if (isBn) "🐾 EMO পাও স্ক্যান" else "🐾 EMO Paw Scan"
             textSize = 18f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Pal.TEXT)
@@ -848,7 +898,7 @@ class EmoBodyActivity : ComponentActivity() {
         })
 
         pawHoldHint = TextView(this).apply {
-            text = "EMO-কে চেনাতে ১ সেকেন্ড চেপে ধরো"
+            text = if (isBn) "EMO-কে চেনাতে ১ সেকেন্ড চেপে ধরো" else "Hold for 1 second so EMO learns your touch"
             textSize = 13f
             setTextColor(Pal.SUB)
             gravity = Gravity.CENTER
@@ -867,7 +917,7 @@ class EmoBodyActivity : ComponentActivity() {
             minimumWidth = dp(96)
             minimumHeight = dp(96)
             tag = "btn_paw_hold_pad"
-            contentDescription = "চেপে ধরে EMO-কে চেনান"
+            contentDescription = if (isBn) "চেপে ধরে EMO-কে চেনান" else "Hold to let EMO recognize you"
             ripple(this, Pal.CYAN_SOFT, 48, Pal.CYAN)
             addView(TextView(this@EmoBodyActivity).apply {
                 text = "🫆"
@@ -877,7 +927,7 @@ class EmoBodyActivity : ComponentActivity() {
                 when (ev.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         pawHoldTriggered = false
-                        pawHoldHint.text = "স্ক্যান হচ্ছে… ধরে রাখো ❤️"
+                        pawHoldHint.text = AppLocale.pick(this@EmoBodyActivity, "Scanning… keep holding ❤️", "স্ক্যান হচ্ছে… ধরে রাখো ❤️")
                         EmoHaptics.tapPulse(this@EmoBodyActivity)
                         mainHandler.removeCallbacks(pawHoldRunnable)
                         mainHandler.postDelayed(pawHoldRunnable, 950L)
@@ -888,7 +938,7 @@ class EmoBodyActivity : ComponentActivity() {
                         v.isPressed = false
                         mainHandler.removeCallbacks(pawHoldRunnable)
                         if (!pawHoldTriggered) {
-                            pawHoldHint.text = "আরেকটু সময় ধরে রাখো (১ সেকেন্ড)"
+                            pawHoldHint.text = AppLocale.pick(this@EmoBodyActivity, "Hold a little longer (1 second)", "আরেকটু সময় ধরে রাখো (১ সেকেন্ড)")
                         }
                         true
                     }
@@ -899,7 +949,7 @@ class EmoBodyActivity : ComponentActivity() {
         card.addView(pawHoldBtn, LinearLayout.LayoutParams(dp(96), dp(96)))
 
         val closeBtn = TextView(this).apply {
-            text = "বন্ধ করুন"
+            text = if (isBn) "বন্ধ করুন" else "Close"
             textSize = 13f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Pal.SUB)
@@ -926,42 +976,51 @@ class EmoBodyActivity : ComponentActivity() {
     private fun refreshHud() {
         val b = EmoBrainHub.brain
         val s = EmoBrainHub.bodyState
+        val isBn = AppLocale.isBangla(this)
 
         // Status pill
         when {
             b.isCrying -> {
                 statusPillBg.background = roundedBg(Pal.CORAL_SOFT, 99, Pal.CORAL)
                 statusPillText.setTextColor(Pal.CORAL)
-                statusPillText.text = "কাঁদছে 😢"
+                statusPillText.text = if (isBn) "কাঁদছে 😢" else "Crying 😢"
             }
             s.isNearEar -> {
                 statusPillBg.background = roundedBg(Pal.CYAN_SOFT, 99, Pal.CYAN)
                 statusPillText.setTextColor(Pal.CYAN)
-                statusPillText.text = "ফিসফিস 🤫"
+                statusPillText.text = if (isBn) "ফিসফিস 🤫" else "Whisper 🤫"
             }
             s.cameraEyesActive && s.faceDetected -> {
                 statusPillBg.background = roundedBg(Pal.OK_SOFT, 99, Pal.OK)
                 statusPillText.setTextColor(Pal.OK)
-                statusPillText.text = "চোখে দেখছে 👁️"
+                statusPillText.text = if (isBn) "চোখে দেখছে 👁️" else "Seeing You 👁️"
             }
             else -> {
                 statusPillBg.background = roundedBg(Pal.CYAN_SOFT, 99, Pal.CYAN)
                 statusPillText.setTextColor(Pal.CYAN)
-                statusPillText.text = "লাইভ বডি"
+                statusPillText.text = if (isBn) "লাইভ বডি" else "Live Body"
             }
         }
 
         // Telemetry chips
         val camWanted = AssistantPrefs.emoCameraEyesEnabled(this)
         hudEye.text = when {
-            s.cameraEyesActive && s.faceDetected -> "👁️ Eye: ট্র্যাকিং"
-            s.cameraEyesActive || camWanted -> "👁️ Eye: খুঁজছে"
-            else -> "👁️ Eye: OFF"
+            s.cameraEyesActive && s.faceDetected -> if (isBn) "👁️ চোখ: ট্র্যাকিং" else "👁️ Eye: Tracking"
+            s.cameraEyesActive || camWanted -> if (isBn) "👁️ চোখ: খুঁজছে" else "👁️ Eye: Searching"
+            else -> if (isBn) "👁️ চোখ: বন্ধ" else "👁️ Eye: OFF"
         }
-        hudEar.text = if (s.isNearEar) "👂 কান: ফিসফিস 🤫" else "👂 কান: খোলা"
+        hudEar.text = if (s.isNearEar) {
+            if (isBn) "👂 কান: ফিসফিস 🤫" else "👂 Ear: Whisper 🤫"
+        } else {
+            if (isBn) "👂 কান: খোলা" else "👂 Ear: Open"
+        }
         hudCompass.text = "🧭 ${s.azimuthDeg.toInt()}° ${s.compassLabel}"
         hudTilt.text = "⚖️ ${s.rollDeg.toInt()}° / ${s.pitchDeg.toInt()}°"
-        hudBattery.text = if (s.isCharging) "⚡ ${s.batteryPct}% চার্জ" else "🔋 ${s.batteryPct}%"
+        hudBattery.text = if (s.isCharging) {
+            if (isBn) "⚡ ${s.batteryPct}% চার্জ" else "⚡ ${s.batteryPct}% Charging"
+        } else {
+            "🔋 ${s.batteryPct}%"
+        }
 
         // Soothe banner
         sootheBanner.visibility = if (b.isCrying) View.VISIBLE else View.GONE
@@ -1004,15 +1063,24 @@ class EmoBodyActivity : ComponentActivity() {
             val pillFill = if (isLav) 0xFF261B3E.toInt() else Pal.CYAN_SOFT
             val pillStroke = if (isLav) 0xFFC4A1FF.toInt() else Pal.CYAN
             ripple(skinTogglePill, pillFill, 99, pillStroke)
-            skinToggleText.text = "${bodySkin.badge} ${bodySkin.titleEn}"
+            skinToggleText.text = "${bodySkin.badge} ${bodySkin.label(isBn)}"
             skinToggleText.setTextColor(pillStroke)
         }
 
         // Body Move selector strip highlights
+        if (::oldFaceChip.isInitialized) {
+            val isOld = emoForm == EmoForm.OLD_FACE
+            ripple(
+                oldFaceChip,
+                if (isOld) Pal.CYAN_SOFT else Pal.SURFACE_ALT,
+                12,
+                if (isOld) Pal.CYAN else Pal.BORDER
+            )
+        }
         if (::moveAutoChip.isInitialized) {
             val isMoveAuto = pinnedBodyMove == null
-            val activeAccent = if (bodySkin == RobotBodySkin.LAVENDER_3D) 0xFFC4A1FF.toInt() else Pal.CYAN
-            val activeSoft = if (bodySkin == RobotBodySkin.LAVENDER_3D) 0xFF241A3B.toInt() else Pal.CYAN_SOFT
+            val activeAccent = if (emoForm == EmoForm.PURPLE_BODY) 0xFFC4A1FF.toInt() else Pal.CYAN
+            val activeSoft = if (emoForm == EmoForm.PURPLE_BODY) 0xFF241A3B.toInt() else Pal.CYAN_SOFT
             ripple(
                 moveAutoChip,
                 if (isMoveAuto) activeSoft else Pal.SURFACE_ALT,
@@ -1115,6 +1183,7 @@ class EmoBodyActivity : ComponentActivity() {
         var hdEyesEnabled: Boolean = true
         var pinnedHdStyle: HdEyeStyle? = null
         var bodySkin: RobotBodySkin = RobotBodySkin.LAVENDER_3D
+        var emoForm: EmoForm = EmoForm.PURPLE_BODY
         var pinnedBodyMove: RobotBodyMove? = null
         private var lastDrawnKey: String = ""
         private var bounceStartMs: Long = 0L
@@ -1167,7 +1236,11 @@ class EmoBodyActivity : ComponentActivity() {
             isFocusable = true
             isLongClickable = true
             cameraDistance = 14000f * density
-            contentDescription = "EMO ফুল-বডি রোবট — ট্যাপ করলে লাফ দেবে, আঙুল বোলালে আদর নেবে"
+            contentDescription = AppLocale.pick(
+                context,
+                "EMO full-body robot — tap to jump, pet for affection",
+                "EMO ফুল-বডি রোবট — ট্যাপ করলে লাফ দেবে, আঙুল বোলালে আদর নেবে"
+            )
             setOnClickListener {
                 if (!petTriggered) {
                     tapHopAtMs = System.currentTimeMillis()
@@ -1274,7 +1347,7 @@ class EmoBodyActivity : ComponentActivity() {
                 else -> HdEyeStyle.fromFace(brain.mood)
             }
 
-            val drawnKey = "${activeMove.name}:${if (hdEyesEnabled) activeHdStyle.name else brain.mood.name}:${bodySkin.name}"
+            val drawnKey = "${activeMove.name}:${if (hdEyesEnabled) activeHdStyle.name else brain.mood.name}:${emoForm.name}"
             if (drawnKey != lastDrawnKey) {
                 lastDrawnKey = drawnKey
                 bounceStartMs = nowMs
@@ -1303,27 +1376,50 @@ class EmoBodyActivity : ComponentActivity() {
             val pose = blendedPose?.let { RobotBodyMotionEngine.lerpPose(it, targetPose, blendAlpha) } ?: targetPose
             blendedPose = pose
 
-            val robotBounds = RobotBodyRenderer.draw(
-                canvas = canvas,
-                cx = cx,
-                cy = stageCy,
-                maxW = width - 20f * density,
-                maxH = availH,
-                skin = bodySkin,
-                pose = pose,
-                hdEyesEnabled = hdEyesEnabled,
-                hdStyle = activeHdStyle,
-                face = brain.mood,
-                blink = if (brain.sleeping || activeMove == RobotBodyMove.BELLY_FLOP) 0.85f else blink.tick(),
-                gazeNormX = gx,
-                gazeNormY = gy,
-                isCrying = brain.isCrying,
-                effect = body.lastEffect,
-                effectAgeMs = nowMs - body.lastEffectAtMs,
-                nowMs = nowMs,
-                visorBounceX = bScaleX,
-                visorBounceY = bScaleY,
-            )
+            val robotBounds = if (emoForm == EmoForm.OLD_FACE) {
+                OldFaceRenderer.draw(
+                    canvas = canvas,
+                    cx = cx,
+                    cy = stageCy,
+                    maxW = width - 20f * density,
+                    maxH = availH,
+                    pose = pose,
+                    hdEyesEnabled = hdEyesEnabled,
+                    hdStyle = activeHdStyle,
+                    face = brain.mood,
+                    blink = if (brain.sleeping || activeMove == RobotBodyMove.BELLY_FLOP) 0.85f else blink.tick(),
+                    gazeNormX = gx,
+                    gazeNormY = gy,
+                    isCrying = brain.isCrying,
+                    effect = body.lastEffect,
+                    effectAgeMs = nowMs - body.lastEffectAtMs,
+                    nowMs = nowMs,
+                    visorBounceX = bScaleX,
+                    visorBounceY = bScaleY,
+                )
+            } else {
+                RobotBodyRenderer.draw(
+                    canvas = canvas,
+                    cx = cx,
+                    cy = stageCy,
+                    maxW = width - 20f * density,
+                    maxH = availH,
+                    skin = bodySkin,
+                    pose = pose,
+                    hdEyesEnabled = hdEyesEnabled,
+                    hdStyle = activeHdStyle,
+                    face = brain.mood,
+                    blink = if (brain.sleeping || activeMove == RobotBodyMove.BELLY_FLOP) 0.85f else blink.tick(),
+                    gazeNormX = gx,
+                    gazeNormY = gy,
+                    isCrying = brain.isCrying,
+                    effect = body.lastEffect,
+                    effectAgeMs = nowMs - body.lastEffectAtMs,
+                    nowMs = nowMs,
+                    visorBounceX = bScaleX,
+                    visorBounceY = bScaleY,
+                )
+            }
 
             brain.speechText?.let { speech ->
                 bubbleStroke.color = if (bodySkin == RobotBodySkin.LAVENDER_3D) 0x99C4A1FF.toInt() else 0x8036D1FF.toInt()
@@ -1340,10 +1436,15 @@ class EmoBodyActivity : ComponentActivity() {
                 canvas.drawText(speech, cx, rect.centerY() - (fm.ascent + fm.descent) / 2f, bubbleText)
             }
 
+            val isBn = AppLocale.isBangla(context)
             val hint = when {
-                brain.isCrying -> "😢 পড়ে ব্যথা পেয়েছে — ট্যাপ বা আদর করো"
-                brain.sleeping || activeMove == RobotBodyMove.BELLY_FLOP -> "😴 ঘুমন্ত ভঙ্গি — ট্যাপ করলে লাফ দিয়ে জাগবে"
-                else -> "${activeMove.badge} ${activeMove.titleBn} · ট্যাপ করলে লাফ দেবে, বোলালে আদর নেবে"
+                brain.isCrying -> if (isBn) "😢 পড়ে ব্যথা পেয়েছে — ট্যাপ বা আদর করো" else "😢 Dropped & hurt — tap or pet to comfort"
+                brain.sleeping || activeMove == RobotBodyMove.BELLY_FLOP -> if (isBn) "😴 ঘুমন্ত ভঙ্গি — ট্যাপ করলে লাফ দিয়ে জাগবে" else "😴 Sleepy pose — tap to wake up"
+                else -> if (isBn) {
+                    "${activeMove.badge} ${activeMove.titleBn} · ট্যাপ করলে লাফ দেবে, বোলালে আদর নেবে"
+                } else {
+                    "${activeMove.badge} ${activeMove.titleEn} · Tap to jump, stroke to pet"
+                }
             }
             canvas.drawText(hint, cx, height - 9f * density, hintPaint)
 

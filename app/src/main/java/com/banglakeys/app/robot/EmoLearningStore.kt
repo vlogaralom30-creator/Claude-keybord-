@@ -2,6 +2,7 @@ package com.banglakeys.app.robot
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.banglakeys.app.AppLocale
 import com.banglakeys.app.EmojiRepository
 import com.banglakeys.app.Suggestions
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -15,38 +16,47 @@ enum class LearningStage(
     val titleBn: String,
     val titleEn: String,
     val subtitleBn: String,
+    val subtitleEn: String,
     val face: FaceId,
 ) {
     JUST_MET(
         titleBn = "নতুন পরিচয়",
         titleEn = "Just Met",
         subtitleBn = "কিবোর্ডে টাইপ শুরু করলে EMO আপনার শব্দ ও ইমোজি পছন্দ শেখা শুরু করবে।",
+        subtitleEn = "Start typing on the keyboard so EMO can learn your words and favorite emojis.",
         face = FaceId.CURIOUS,
     ),
     WARMING_UP(
         titleBn = "শুরু করছে",
         titleEn = "Warming Up",
         subtitleBn = "EMO আপনার প্রাথমিক শব্দভাণ্ডার ও টাইপিং গতি চিনতে শুরু করেছে।",
+        subtitleEn = "EMO is starting to recognize your vocabulary and typing rhythm.",
         face = FaceId.CURIOUS,
     ),
     ADAPTING(
         titleBn = "বুঝতে শিখছে",
         titleEn = "Adapting",
         subtitleBn = "আপনার বাংলা-ইংরেজি অভ্যাস ও পছন্দের ইমোজিগুলো EMO ধরতে পারছে।",
+        subtitleEn = "EMO is picking up your Bangla-English balance and favorite emojis.",
         face = FaceId.SMILE,
     ),
     IN_SYNC(
         titleBn = "ভালো চেনে",
         titleEn = "In Sync",
         subtitleBn = "আপনার লেখার ধরন, পরের শব্দ ও ইমোজি মুডের সাথে EMO দারুণভাবে মিশে গেছে।",
+        subtitleEn = "EMO is closely synced with your writing flow, next words, and emoji vibe.",
         face = FaceId.BEAMING,
     ),
     MIND_READER(
         titleBn = "সম্পূর্ণ অভ্যস্ত",
         titleEn = "Mind Reader",
         subtitleBn = "EMO এখন আপনার নিজস্ব টাইপিং প্যাটার্ন ও ইমোজি স্টাইল নিখুঁতভাবে বোঝে!",
+        subtitleEn = "EMO now understands your personal typing pattern and emoji style effortlessly!",
         face = FaceId.JOY,
-    ),
+    );
+
+    fun title(isBn: Boolean = AppLocale.isCurrentBangla): String = if (isBn) titleBn else titleEn
+    fun subtitle(isBn: Boolean = AppLocale.isCurrentBangla): String = if (isBn) subtitleBn else subtitleEn
 }
 
 data class EmojiUsageItem(
@@ -72,8 +82,8 @@ data class EmoLearningSnapshot(
     val skinTonesRemembered: Int = 0,
     val moodKeywordMatches: Int = 0,
     val topEmojis: List<EmojiUsageItem> = emptyList(),
-    val languageStyleLabel: String = "এখনো পর্যাপ্ত ডেটা নেই",
-    val emojiVibeLabel: String = "এখনো ইমোজি শেখা হয়নি",
+    val languageStyleLabel: String = "Not enough typing data yet",
+    val emojiVibeLabel: String = "No emojis learned yet",
     val lastUpdatedMs: Long = 0L,
 ) {
     val overallPercent: Int get() = (overallProgress * 100f).roundToInt().coerceIn(0, 100)
@@ -255,7 +265,11 @@ object EmoLearningStore {
             val updated = snapshot(ctx)
             EmoBrainHub.express(
                 face = updated.stage.face,
-                speech = "শিখে নিলাম! (${updated.overallPercent}%)",
+                speech = AppLocale.pick(
+                    ctx,
+                    "Learned! (${updated.overallPercent}%)",
+                    "শিখে নিলাম! (${updated.overallPercent}%)",
+                ),
                 bondDelta = 2,
                 funDelta = 2,
                 forceSpeech = true,
@@ -336,11 +350,13 @@ object EmoLearningStore {
             .take(6)
             .map { EmojiUsageItem(it.key, it.value) }
 
+        val isBn = AppLocale.isBangla(ctx)
         val languageStyle = resolveLanguageStyle(
             bnWords = suggestStats.learnedBnWords + bnCommits,
             enWords = suggestStats.learnedEnWords + enCommits,
+            isBn = isBn,
         )
-        val emojiVibe = resolveEmojiVibe(moodMap, uniqueEmojis)
+        val emojiVibe = resolveEmojiVibe(moodMap, uniqueEmojis, isBn = isBn)
 
         val snap = EmoLearningSnapshot(
             enabled = enabled,
@@ -368,28 +384,32 @@ object EmoLearningStore {
         return snap
     }
 
-    private fun resolveLanguageStyle(bnWords: Int, enWords: Int): String {
+    private fun resolveLanguageStyle(bnWords: Int, enWords: Int, isBn: Boolean): String {
         val total = bnWords + enWords
-        if (total == 0) return "এখনো টাইপিং ডেটা নেই"
+        if (total == 0) return if (isBn) "এখনো টাইপিং ডেটা নেই" else "Not enough typing data yet"
         val bnRatio = bnWords.toFloat() / total.toFloat()
         return when {
-            bnRatio >= 0.72f -> "প্রধানত বাংলা ও অভ্র ফনেটিক"
-            bnRatio <= 0.28f -> "প্রধানত English টাইপিং"
-            else -> "বাংলা + English দ্বিভাষিক"
+            bnRatio >= 0.72f -> if (isBn) "প্রধানত বাংলা ও অভ্র ফনেটিক" else "Mostly Bangla & Avro Phonetic"
+            bnRatio <= 0.28f -> if (isBn) "প্রধানত English টাইপিং" else "Mostly English Typing"
+            else -> if (isBn) "বাংলা + English দ্বিভাষিক" else "Bilingual (English + Bangla)"
         }
     }
 
-    private fun resolveEmojiVibe(moodMap: Map<String, Int>, uniqueEmojis: Int): String {
+    private fun resolveEmojiVibe(moodMap: Map<String, Int>, uniqueEmojis: Int, isBn: Boolean): String {
         val topMood = moodMap.maxByOrNull { it.value }?.key
         return when (topMood) {
-            "love" -> "ভালোবাসা ও আন্তরিক"
-            "laugh" -> "হাসিখুশি ও রসিক"
-            "kiss" -> "আদুরে ও স্নেহময়"
-            "cute" -> "মিষ্টি ও কিউট"
-            "shock" -> "উচ্ছ্বসিত ও চমকপ্রদ"
-            "cry" -> "সংবেদনশীল ও আবেগী"
-            "anger" -> "তীব্র ও সরাসরি"
-            else -> if (uniqueEmojis > 0) "বৈচিত্র্যময় ও প্রাণবন্ত" else "এখনো ইমোজি শেখা হয়নি"
+            "love" -> if (isBn) "ভালোবাসা ও আন্তরিক" else "Warm & Affectionate"
+            "laugh" -> if (isBn) "হাসিখুশি ও রসিক" else "Cheerful & Playful"
+            "kiss" -> if (isBn) "আদুরে ও স্নেহময়" else "Sweet & Lovely"
+            "cute" -> if (isBn) "মিষ্টি ও কিউট" else "Soft & Cute"
+            "shock" -> if (isBn) "উচ্ছ্বসিত ও চমকপ্রদ" else "Expressive & Surprised"
+            "cry" -> if (isBn) "সংবেদনশীল ও আবেগী" else "Sensitive & Emotional"
+            "anger" -> if (isBn) "তীব্র ও সরাসরি" else "Bold & Direct"
+            else -> if (uniqueEmojis > 0) {
+                if (isBn) "বৈচিত্র্যময় ও প্রাণবন্ত" else "Varied & Lively"
+            } else {
+                if (isBn) "এখনো ইমোজি শেখা হয়নি" else "No emojis learned yet"
+            }
         }
     }
 

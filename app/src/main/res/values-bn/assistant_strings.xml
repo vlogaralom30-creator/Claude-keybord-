@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="assistant_a11y_label">ইমো রোবট</string>
+    <string name="assistant_a11y_description">কণ্ঠস্বরের কমান্ড অনুযায়ী ফোনে স্ক্রল, ট্যাপ, ব্যাক এবং অ্যাপ খোলার জন্য। স্ক্রিনের কোনো তথ্য ফোনের বাইরে পাঠানো হয় না।</string>
+</resources>
