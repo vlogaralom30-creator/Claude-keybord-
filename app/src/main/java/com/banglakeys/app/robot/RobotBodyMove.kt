@@ -16,6 +16,7 @@ enum class RobotBodyMove(
     val badge: String,
     val previewFace: FaceId,
     val previewHdEye: HdEyeStyle,
+    val defaultProp: EmoProp = EmoProp.NONE,
 ) {
     IDLE(
         titleBn = "দাঁড়িয়ে",
@@ -93,6 +94,45 @@ enum class RobotBodyMove(
         badge = "🥰",
         previewFace = FaceId.CALM,
         previewHdEye = HdEyeStyle.CHILL,
+    ),
+    DJ_HEADPHONES(
+        titleBn = "ডিজে ড্যান্স",
+        titleEn = "DJ Groove",
+        badge = "🎧",
+        previewFace = FaceId.DJ_VIBE,
+        previewHdEye = HdEyeStyle.TOON_PIE,
+        defaultProp = EmoProp.HEADPHONES,
+    ),
+    GUITAR_ROCK(
+        titleBn = "গিটার রক",
+        titleEn = "Guitar Rock",
+        badge = "🎸",
+        previewFace = FaceId.ROCK_STAR,
+        previewHdEye = HdEyeStyle.STAR_POP,
+        defaultProp = EmoProp.GUITAR,
+    ),
+    MIC_KARAOKE(
+        titleBn = "কারাওকে গান",
+        titleEn = "Karaoke",
+        badge = "🎤",
+        previewFace = FaceId.SING_LA,
+        previewHdEye = HdEyeStyle.PEEK,
+        defaultProp = EmoProp.MIC,
+    ),
+    MOONWALK_ROAM(
+        titleBn = "মুনওয়াক",
+        titleEn = "Moonwalk",
+        badge = "🕺",
+        previewFace = FaceId.PIE_WINK,
+        previewHdEye = HdEyeStyle.TALL_TOON,
+    ),
+    PARTY_BOUNCE(
+        titleBn = "পার্টি হপ",
+        titleEn = "Party Hop",
+        badge = "🎉",
+        previewFace = FaceId.BEAMING,
+        previewHdEye = HdEyeStyle.STAR_POP,
+        defaultProp = EmoProp.HEADPHONES,
     );
 
     fun label(isBn: Boolean = AppLocale.isCurrentBangla): String = if (isBn) titleBn else titleEn
@@ -100,9 +140,9 @@ enum class RobotBodyMove(
 
 /**
  * কী-বোর্ড EMO থিমের ভিসর অভিনয় মোড:
- * - [AUTO_UNIFIED]: পরিস্থিতি বুঝে ৩২টি ফেস, ৮টি HD চোখ ও ফুল-বডি মুভ একসাথে অভিনয় করে।
- * - [HD_EYES]: ফুল-বডি ভিসরে সবসময় ৮টি অ্যানিমেটেড HD চোখ দেখায়।
- * - [CLASSIC_32]: ফুল-বডি ভিসরে সবসময় ৩২টি ক্লাসিক/এক্সপ্রেসিভ ফেস দেখায়।
+ * - [AUTO_UNIFIED]: পরিস্থিতি বুঝে সব ফেস, HD/কার্টুন চোখ ও ফুল-বডি মুভ একসাথে অভিনয় করে।
+ * - [HD_EYES]: ফুল-বডি ভিসরে সবসময় অ্যানিমেটেড HD চোখ দেখায়।
+ * - [CLASSIC_32]: ফুল-বডি ভিসরে সবসময় ক্লাসিক/এক্সপ্রেসিভ ফেস দেখায়।
  */
 enum class EmoVisualMode(
     val titleBn: String,
@@ -110,8 +150,8 @@ enum class EmoVisualMode(
     val badge: String,
 ) {
     AUTO_UNIFIED("পরিস্থিতি অটো", "Smart Auto", "🎭"),
-    HD_EYES("৮টি HD চোখ", "8 HD Eyes", "👀"),
-    CLASSIC_32("৩২টি ফেস", "32 Faces", "😀");
+    HD_EYES("HD ও কার্টুন চোখ", "HD & Toon Eyes", "👀"),
+    CLASSIC_32("৪০টি ফেস", "40 Faces", "😀");
 
     fun label(isBn: Boolean = AppLocale.isCurrentBangla): String = if (isBn) titleBn else titleEn
 }
@@ -137,6 +177,9 @@ data class RobotBodyPose(
     val showCheekBlush: Boolean = false,
     val shadowScaleX: Float = 1f,
     val shadowAlpha: Float = 1f,
+    val roamNormX: Float = 0f,
+    val roamNormY: Float = 0f,
+    val prop: EmoProp = EmoProp.NONE,
 )
 
 /**
@@ -145,7 +188,7 @@ data class RobotBodyPose(
 object RobotBodyMotionEngine {
 
     /**
-     * পরিস্থিতি অনুযায়ী ৮টি HD চোখ নাকি ৩২টি মুখ-সহ ফেস রেন্ডার হবে তা নির্ধারণ করে।
+     * পরিস্থিতি অনুযায়ী HD/কার্টুন চোখ নাকি ফেস+মুখ রেন্ডার হবে তা নির্ধারণ করে।
      */
     fun shouldUseHdEyes(
         face: FaceId,
@@ -164,7 +207,9 @@ object RobotBodyMotionEngine {
                 FaceId.BORED,
                 FaceId.STARE,
                 FaceId.SHOCKED,
-                FaceId.DIZZY -> true
+                FaceId.DIZZY,
+                FaceId.HALF_LID,
+                FaceId.TALL_TOON -> true
                 FaceId.NORMAL,
                 FaceId.HYPED,
                 FaceId.SWIRL,
@@ -182,11 +227,14 @@ object RobotBodyMotionEngine {
     ): HdEyeStyle {
         if (isVoiceListening) return HdEyeStyle.GLANCE
         if (isIdlePlay && face == FaceId.NORMAL) {
-            return when (((nowMs / 4200L) % 5L).toInt()) {
+            return when (((nowMs / 3800L) % 8L).toInt()) {
                 0 -> HdEyeStyle.SPARKLE
                 1 -> HdEyeStyle.GLANCE
-                2 -> HdEyeStyle.PEEK
-                3 -> HdEyeStyle.FOCUSED
+                2 -> HdEyeStyle.TOON_PIE
+                3 -> HdEyeStyle.PEEK
+                4 -> HdEyeStyle.TALL_TOON
+                5 -> HdEyeStyle.FOCUSED
+                6 -> HdEyeStyle.DROOPY_PIE
                 else -> HdEyeStyle.CHILL
             }
         }
@@ -197,7 +245,14 @@ object RobotBodyMotionEngine {
         brain.isCrying -> RobotBodyMove.CRY_SIT
         brain.isFreeFalling -> RobotBodyMove.JUMP_WAVE
         brain.sleeping -> RobotBodyMove.BELLY_FLOP
+        body.activeProp == EmoProp.GUITAR -> RobotBodyMove.GUITAR_ROCK
+        body.activeProp == EmoProp.MIC -> RobotBodyMove.MIC_KARAOKE
+        body.activeProp == EmoProp.HEADPHONES -> RobotBodyMove.DJ_HEADPHONES
         brain.mood == FaceId.DIZZY || brain.mood == FaceId.SWIRL -> RobotBodyMove.DIZZY_WOBBLE
+        brain.mood == FaceId.DJ_VIBE -> RobotBodyMove.DJ_HEADPHONES
+        brain.mood == FaceId.ROCK_STAR -> RobotBodyMove.GUITAR_ROCK
+        brain.mood == FaceId.SING_LA -> RobotBodyMove.MIC_KARAOKE
+        brain.mood == FaceId.PIE_WINK || brain.mood == FaceId.TALL_TOON -> RobotBodyMove.MOONWALK_ROAM
         brain.mood == FaceId.CURIOUS || brain.mood == FaceId.STARE || brain.mood == FaceId.NERVOUS ->
             RobotBodyMove.HEAD_TILT
         brain.mood == FaceId.MISCHIEF || brain.mood == FaceId.PLEAD ->
@@ -213,7 +268,7 @@ object RobotBodyMotionEngine {
             brain.mood == FaceId.WINK_KISS -> RobotBodyMove.JUMP_WAVE
         brain.mood == FaceId.HYPED -> RobotBodyMove.HAPPY_SPIN
         brain.mood == FaceId.CALM -> RobotBodyMove.SNUGGLE_PURR
-        brain.mood == FaceId.REST || brain.mood == FaceId.BORED ->
+        brain.mood == FaceId.REST || brain.mood == FaceId.BORED || brain.mood == FaceId.HALF_LID ->
             if (brain.needs.energy < 40) RobotBodyMove.BELLY_FLOP else RobotBodyMove.HEAD_TILT
         body.isNearEar -> RobotBodyMove.HEAD_TILT
         else -> RobotBodyMove.IDLE
@@ -233,28 +288,45 @@ object RobotBodyMotionEngine {
         if (brain.isFreeFalling) return RobotBodyMove.JUMP_WAVE
         if (brain.sleeping) return RobotBodyMove.BELLY_FLOP
         if (isVoiceListening) return RobotBodyMove.HEAD_TILT
+        if (body.activeProp != EmoProp.NONE) {
+            return when (body.activeProp) {
+                EmoProp.GUITAR -> RobotBodyMove.GUITAR_ROCK
+                EmoProp.MIC -> RobotBodyMove.MIC_KARAOKE
+                EmoProp.HEADPHONES -> RobotBodyMove.DJ_HEADPHONES
+                EmoProp.NONE -> RobotBodyMove.IDLE
+            }
+        }
         if (messageSentAtMs > 0L && nowMs - messageSentAtMs in 0L..1450L) {
             return RobotBodyMove.JUMP_WAVE
         }
-        if (celebrationAtMs > 0L && nowMs - celebrationAtMs in 0L..2100L) {
-            return if (brain.mood == FaceId.GIGGLE || brain.mood == FaceId.BEAMING) {
-                RobotBodyMove.BOOGIE_DANCE
-            } else {
-                RobotBodyMove.JUMP_WAVE
+        if (celebrationAtMs > 0L && nowMs - celebrationAtMs in 0L..2300L) {
+            return when (brain.mood) {
+                FaceId.DJ_VIBE -> RobotBodyMove.DJ_HEADPHONES
+                FaceId.ROCK_STAR -> RobotBodyMove.GUITAR_ROCK
+                FaceId.SING_LA -> RobotBodyMove.MIC_KARAOKE
+                FaceId.GIGGLE -> RobotBodyMove.BOOGIE_DANCE
+                FaceId.BEAMING -> RobotBodyMove.PARTY_BOUNCE
+                else -> RobotBodyMove.JUMP_WAVE
             }
         }
-        if (typingCombo >= 10 && nowMs - lastInteractionMs <= 1600L) {
+        if (typingCombo >= 14 && nowMs - lastInteractionMs <= 1800L) {
+            return RobotBodyMove.PARTY_BOUNCE
+        }
+        if (typingCombo >= 9 && nowMs - lastInteractionMs <= 1600L) {
             return RobotBodyMove.BOOGIE_DANCE
         }
         val base = resolveAutoMove(brain, body)
-        // Idle থাকা অবস্থায় কী-বোর্ডের নিচে রোবট নিজের মতো খেলাধুলা ও অভিনয় করে
-        if (base == RobotBodyMove.IDLE && brain.mood == FaceId.NORMAL && nowMs - lastInteractionMs > 2600L) {
-            return when (((nowMs / 4000L) % 6L).toInt()) {
+        // Idle থাকা অবস্থায় রোবট পুরো কিবোর্ড জুড়ে ঘুরে, নাচে ও মজার মুভ করে
+        if (base == RobotBodyMove.IDLE && brain.mood == FaceId.NORMAL && nowMs - lastInteractionMs > 2400L) {
+            return when (((nowMs / 3800L) % 9L).toInt()) {
                 0 -> RobotBodyMove.IDLE
-                1 -> RobotBodyMove.HEAD_TILT
-                2 -> RobotBodyMove.JUMP_WAVE
-                3 -> RobotBodyMove.WALK_SHUFFLE
-                4 -> RobotBodyMove.SHY_PEEK
+                1 -> RobotBodyMove.WALK_SHUFFLE
+                2 -> RobotBodyMove.MOONWALK_ROAM
+                3 -> RobotBodyMove.HEAD_TILT
+                4 -> RobotBodyMove.DJ_HEADPHONES
+                5 -> RobotBodyMove.JUMP_WAVE
+                6 -> RobotBodyMove.GUITAR_ROCK
+                7 -> RobotBodyMove.MIC_KARAOKE
                 else -> RobotBodyMove.BOOGIE_DANCE
             }
         }
@@ -375,6 +447,7 @@ object RobotBodyMotionEngine {
                 val phase = t * 5.4f
                 val step = sin(phase)
                 val hop = abs(step)
+                val roamX = sin(t * 0.65f) * 0.56f
                 RobotBodyPose(
                     jumpLiftNorm = hop * 0.09f,
                     squashX = 1f + (1f - hop) * 0.05f - hop * 0.04f,
@@ -393,6 +466,8 @@ object RobotBodyMotionEngine {
                     showCheekBlush = true,
                     shadowScaleX = 1f - hop * 0.14f,
                     shadowAlpha = 0.85f - hop * 0.15f,
+                    roamNormX = roamX,
+                    roamNormY = cos(t * 1.1f) * 0.10f,
                 )
             }
 
@@ -465,6 +540,8 @@ object RobotBodyMotionEngine {
                     showCheekBlush = true,
                     shadowScaleX = 1f - beat * 0.20f,
                     shadowAlpha = 0.88f - beat * 0.22f,
+                    roamNormX = sin(t * 0.80f) * 0.38f,
+                    roamNormY = cos(t * 1.4f) * 0.08f,
                 )
             }
 
@@ -514,6 +591,7 @@ object RobotBodyMotionEngine {
                     showCheekBlush = true,
                     shadowScaleX = (0.94f - bounce * 0.28f).coerceAtLeast(0.55f),
                     shadowAlpha = (0.86f - bounce * 0.32f).coerceAtLeast(0.4f),
+                    roamNormX = sin(t * 0.95f) * 0.26f,
                 )
             }
 
@@ -538,6 +616,140 @@ object RobotBodyMotionEngine {
                     showCheekBlush = true,
                     shadowScaleX = 1.14f,
                     shadowAlpha = 0.96f,
+                )
+            }
+
+            RobotBodyMove.DJ_HEADPHONES -> {
+                val beat = abs(sin(t * 8.2f))
+                val nod = sin(t * 8.2f)
+                RobotBodyPose(
+                    jumpLiftNorm = beat * 0.09f,
+                    squashX = 1f + (1f - beat) * 0.07f - beat * 0.04f,
+                    squashY = 1f - (1f - beat) * 0.06f + beat * 0.05f,
+                    bodyTiltDeg = sin(t * 4.1f) * 8.5f + rollBias * 0.4f,
+                    antennaAngleDeg = nod * 18f - 6f,
+                    antennaBob = beat * 0.14f,
+                    leftArmRaise = 0.25f + beat * 0.32f,
+                    leftArmForward = 0.15f,
+                    rightArmRaise = 0.68f + sin(t * 8.2f) * 0.12f,
+                    rightArmForward = 0.28f,
+                    leftLegStep = max(0f, nod) * 0.35f,
+                    rightLegStep = max(0f, -nod) * 0.35f,
+                    legsTuckedNorm = 0f,
+                    waveLinesAlpha = (0.35f + beat * 0.45f).coerceIn(0f, 1f),
+                    showCheekBlush = true,
+                    shadowScaleX = 1f - beat * 0.12f,
+                    shadowAlpha = 0.90f,
+                    roamNormX = sin(t * 0.52f) * 0.26f,
+                    prop = EmoProp.HEADPHONES,
+                )
+            }
+
+            RobotBodyMove.GUITAR_ROCK -> {
+                val strum = sin(t * 15.5f)
+                val groove = abs(sin(t * 5.2f))
+                val sway = sin(t * 2.6f)
+                RobotBodyPose(
+                    jumpLiftNorm = groove * 0.11f,
+                    squashX = 1f + (1f - groove) * 0.05f,
+                    squashY = 1f - (1f - groove) * 0.04f + groove * 0.05f,
+                    bodyTiltDeg = -6f + sway * 11.5f + rollBias * 0.4f,
+                    antennaAngleDeg = -sway * 22f,
+                    antennaBob = groove * 0.16f,
+                    leftArmRaise = 0.42f + sway * 0.14f,
+                    leftArmForward = 0.48f,
+                    rightArmRaise = 0.16f + strum * 0.36f,
+                    rightArmForward = 0.52f,
+                    leftLegStep = 0.18f + max(0f, sway) * 0.30f,
+                    rightLegStep = 0.18f + max(0f, -sway) * 0.30f,
+                    legsTuckedNorm = 0f,
+                    waveLinesAlpha = (0.45f + abs(strum) * 0.5f).coerceIn(0f, 1f),
+                    showCheekBlush = true,
+                    shadowScaleX = 1.02f - groove * 0.14f,
+                    shadowAlpha = 0.88f,
+                    roamNormX = sin(t * 0.72f) * 0.34f,
+                    prop = EmoProp.GUITAR,
+                )
+            }
+
+            RobotBodyMove.MIC_KARAOKE -> {
+                val melody = sin(t * 4.8f)
+                val bounce = abs(sin(t * 6.0f))
+                RobotBodyPose(
+                    jumpLiftNorm = bounce * 0.12f,
+                    squashX = 1f + (1f - bounce) * 0.05f,
+                    squashY = 1f - (1f - bounce) * 0.04f + bounce * 0.06f,
+                    bodyTiltDeg = melody * 9.5f + rollBias * 0.4f,
+                    antennaAngleDeg = -melody * 16f,
+                    antennaBob = bounce * 0.15f,
+                    leftArmRaise = 0.34f + sin(t * 3.2f) * 0.28f,
+                    leftArmForward = 0.05f,
+                    rightArmRaise = 0.54f + sin(t * 6.0f) * 0.10f,
+                    rightArmForward = 0.52f,
+                    leftLegStep = max(0f, melody) * 0.26f,
+                    rightLegStep = max(0f, -melody) * 0.26f,
+                    legsTuckedNorm = 0f,
+                    waveLinesAlpha = 0.55f,
+                    showCheekBlush = true,
+                    shadowScaleX = 1f - bounce * 0.15f,
+                    shadowAlpha = 0.88f,
+                    roamNormX = sin(t * 0.58f) * 0.30f,
+                    prop = EmoProp.MIC,
+                )
+            }
+
+            RobotBodyMove.MOONWALK_ROAM -> {
+                val glide = sin(t * 0.85f)
+                val slideStep = sin(t * 6.4f)
+                val hop = abs(slideStep) * 0.5f
+                RobotBodyPose(
+                    jumpLiftNorm = hop * 0.07f,
+                    squashX = 0.98f + hop * 0.05f,
+                    squashY = 1.02f - hop * 0.03f,
+                    bodyTiltDeg = -glide * 10.5f + rollBias * 0.35f,
+                    antennaAngleDeg = glide * 20f,
+                    antennaBob = hop * 0.10f,
+                    leftArmRaise = 0.14f - slideStep * 0.38f,
+                    leftArmForward = 0.22f,
+                    rightArmRaise = 0.14f + slideStep * 0.38f,
+                    rightArmForward = 0.22f,
+                    leftLegStep = max(0f, -slideStep) * 0.72f,
+                    rightLegStep = max(0f, slideStep) * 0.72f,
+                    legsTuckedNorm = 0f,
+                    waveLinesAlpha = 0.35f,
+                    showCheekBlush = true,
+                    shadowScaleX = 1.04f - hop * 0.10f,
+                    shadowAlpha = 0.86f,
+                    roamNormX = glide * 0.72f,
+                    roamNormY = cos(t * 1.3f) * 0.12f,
+                )
+            }
+
+            RobotBodyMove.PARTY_BOUNCE -> {
+                val hopPhase = (t * 1.85f) % 1f
+                val jumpArc = sin(hopPhase * PI.toFloat()).coerceAtLeast(0f)
+                val cheer = sin(t * 10.5f)
+                RobotBodyPose(
+                    jumpLiftNorm = jumpArc * 0.26f,
+                    squashX = 1f + (1f - jumpArc) * 0.09f - jumpArc * 0.07f,
+                    squashY = 1f - (1f - jumpArc) * 0.08f + jumpArc * 0.09f,
+                    bodyTiltDeg = sin(t * 4.5f) * 8.5f + rollBias * 0.4f,
+                    antennaAngleDeg = cheer * 22f,
+                    antennaBob = jumpArc * 0.22f,
+                    leftArmRaise = 0.82f + cheer * 0.16f,
+                    leftArmForward = -0.08f,
+                    rightArmRaise = 0.82f - cheer * 0.16f,
+                    rightArmForward = -0.08f,
+                    leftLegStep = jumpArc * 0.42f,
+                    rightLegStep = jumpArc * 0.38f,
+                    legsTuckedNorm = jumpArc * 0.22f,
+                    waveLinesAlpha = (0.55f + 0.45f * abs(cheer)).coerceIn(0f, 1f),
+                    showCheekBlush = true,
+                    shadowScaleX = (1f - jumpArc * 0.34f).coerceIn(0.55f, 1.15f),
+                    shadowAlpha = (1f - jumpArc * 0.46f).coerceIn(0.38f, 1f),
+                    roamNormX = sin(t * 0.90f) * 0.46f,
+                    roamNormY = cos(t * 1.6f) * 0.10f,
+                    prop = EmoProp.HEADPHONES,
                 )
             }
         }
@@ -592,6 +804,9 @@ object RobotBodyMotionEngine {
             showCheekBlush = if (k < 0.5f) a.showCheekBlush else b.showCheekBlush,
             shadowScaleX = mix(a.shadowScaleX, b.shadowScaleX),
             shadowAlpha = mix(a.shadowAlpha, b.shadowAlpha),
+            roamNormX = mix(a.roamNormX, b.roamNormX),
+            roamNormY = mix(a.roamNormY, b.roamNormY),
+            prop = if (k < 0.5f) a.prop else b.prop,
         )
     }
 }

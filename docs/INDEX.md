@@ -1,14 +1,11 @@
-# docs ম্যাপ
+# Documentation Index (`EMO Keys v3.3`)
 
-| বিষয় | ফাইল |
+| Topic | Document |
 |---|---|
-| কোড কাঠামো | ARCHITECTURE.md, APP-FLOWS.md |
-| 🔐 Secret Message | SECRET-MESSAGE.md |
-| ✨ Key effects | FX-README.md · রেকর্ড: PERF-BASELINE.md · ফেরত: FX-ROLLBACK.md · ব্যাকআপ: fx-backup/ |
-| 🎨 Theme | THEMES.md |
-| 🎤 Voice / Assistant | VOICE-TROUBLESHOOTING.md, COMMANDS.md, SETUP-GEMINI.md, GEMINI-LIMITATIONS.md |
-| Permission / Test | PERMISSIONS.md, TEST-AND-DEBUG.md |
-| পরিকল্পনা | PLAN.md |
-| পুরনো/বাতিল | archive/ (পুরনো duplicate কপিও এখানে) |
-
-নিয়ম: নতুন বড় বদলের আগে `docs/fx-backup`-এর মতো `.orig` ব্যাকআপ + CHANGELOG এন্ট্রি।
+| Architecture & Extension Map | [ARCHITECTURE.md](ARCHITECTURE.md), [APP-FLOWS.md](APP-FLOWS.md) |
+| Privacy & Password-Safe Guarantee | [SECRET-MESSAGE.md](SECRET-MESSAGE.md) |
+| Themes & EMO Visual Controls | [THEMES.md](THEMES.md) |
+| Key Effects & Latency Guard | [FX-README.md](FX-README.md), [PERF-BASELINE.md](PERF-BASELINE.md), [FX-ROLLBACK.md](FX-ROLLBACK.md) |
+| Voice, Commands & Translation | [VOICE-TROUBLESHOOTING.md](VOICE-TROUBLESHOOTING.md), [COMMANDS.md](COMMANDS.md), [TRANSLATE-DEBUG.md](TRANSLATE-DEBUG.md) |
+| Permissions & Local Testing | [PERMISSIONS.md](PERMISSIONS.md), [TEST-AND-DEBUG.md](TEST-AND-DEBUG.md) |
+| Roadmap & Status | [PLAN.md](PLAN.md) |

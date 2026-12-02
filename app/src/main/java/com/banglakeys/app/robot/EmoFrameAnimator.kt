@@ -50,6 +50,10 @@ class EmoFrameAnimator(
     private var typingCombo: Int = 0
     private var lastComboKeyMs: Long = 0L
     private var lastFrameMs: Long = nowMs()
+    var currentRoamNormX: Float = 0f
+        private set
+    var currentRoamNormY: Float = 0f
+        private set
 
     private var curPose: RobotBodyPose = RobotBodyMotionEngine.samplePose(RobotBodyMove.IDLE, lastFrameMs)
 
@@ -81,7 +85,7 @@ class EmoFrameAnimator(
 
         if (privacyMode) return
 
-        when (keyOut) {
+        when (keyOut ?: "") {
             "!" -> {
                 brain.express(FaceId.HYPED, text = null, funDelta = 1, wakeUp = true)
                 celebrationAtMs = now
@@ -90,6 +94,27 @@ class EmoFrameAnimator(
             }
             "?" -> {
                 brain.express(FaceId.CURIOUS, text = null, funDelta = 1, wakeUp = true)
+            }
+            "@", "#", "$", "%" -> {
+                brain.express(FaceId.PIE_WINK, text = null, funDelta = 1, wakeUp = true)
+            }
+            "♪", "♫", "~", "*" -> {
+                brain.express(FaceId.DJ_VIBE, text = null, funDelta = 1, wakeUp = true)
+                lastParticleEffect = BodyEffect.MUSIC
+                lastParticleAtMs = now
+            }
+            ".", "।" -> {
+                if (typingCombo >= 5) {
+                    brain.express(FaceId.SMILE, text = null, funDelta = 1, wakeUp = true)
+                }
+            }
+            in "0".."9", in "০".."৯" -> {
+                brain.express(FaceId.TALL_TOON, text = null, funDelta = 1, wakeUp = true)
+            }
+            " " -> {
+                if (typingCombo % 6 == 0 && typingCombo > 0) {
+                    brain.express(FaceId.GIGGLE, text = null, funDelta = 1, wakeUp = true)
+                }
             }
         }
 
@@ -134,14 +159,19 @@ class EmoFrameAnimator(
                     lastParticleAtMs = now
                 }
                 RobotEvent.KeywordLaugh,
-                RobotEvent.KeywordCute -> {
+                RobotEvent.KeywordCute,
+                RobotEvent.KeywordCool -> {
                     celebrationAtMs = now
                     localTapHopAtMs = now
                     localPetWiggleAtMs = now
                     lastParticleEffect = BodyEffect.SPARKLES
                     lastParticleAtMs = now
                 }
-                RobotEvent.KeywordDance -> {
+                RobotEvent.KeywordDance,
+                RobotEvent.KeywordMusic,
+                RobotEvent.KeywordGuitar,
+                RobotEvent.KeywordSing,
+                RobotEvent.KeywordParty -> {
                     celebrationAtMs = now
                     localTapHopAtMs = now
                     localPetWiggleAtMs = now
@@ -192,10 +222,12 @@ class EmoFrameAnimator(
         currentMove = RobotBodyMove.IDLE
         currentUsingHdEyes = true
         currentHdStyle = HdEyeStyle.SPARKLE
+        currentRoamNormX = 0f
+        currentRoamNormY = 0f
         curPose = RobotBodyMotionEngine.samplePose(RobotBodyMove.IDLE, nowMs())
     }
 
-    /** কী-বোর্ড ব্যাকগ্রাউন্ডের জন্য ৬০fps ফুল-বডি / Old Face + ৮টি HD চোখ + ৩২টি রিয়্যাকশন ফ্রেম আঁকে। */
+    /** কী-বোর্ড ব্যাকগ্রাউন্ডের জন্য ৬০fps ফুল-বডি / Old Face + ১২টি HD/কার্টুন চোখ + ৪০টি রিয়্যাকশন + ফুল কিবোর্ড রোমিং ফ্রেম আঁকে। */
     fun drawBackdrop(
         canvas: Canvas,
         cx: Float,
@@ -212,6 +244,7 @@ class EmoFrameAnimator(
         externalTapHopAtMs: Long = -10_000L,
         externalPetWiggleAtMs: Long = -10_000L,
         emoForm: EmoForm = if (skin == RobotBodySkin.LAVENDER_3D) EmoForm.PURPLE_BODY else EmoForm.BLUE_BODY,
+        forcedProp: EmoProp? = null,
     ) {
         if (areaW <= 0f || areaH <= 0f) return
         val now = nowMs()
@@ -256,7 +289,11 @@ class EmoFrameAnimator(
             1f to (1f + breath)
         }
 
-        val glowColor = if (emoForm == EmoForm.PURPLE_BODY) 0xFFC4A1FF.toInt() else accentColor
+        val glowColor = when (emoForm) {
+            EmoForm.PURPLE_BODY -> 0xFFC4A1FF.toInt()
+            EmoForm.SLIME_V4 -> 0xFF79C4FF.toInt()
+            else -> accentColor
+        }
         if (auraShader == null || auraW != areaW || auraH != areaH || auraCx != cx || auraCy != cy || auraGlowColor != glowColor) {
             auraW = areaW
             auraH = areaH
@@ -310,10 +347,32 @@ class EmoFrameAnimator(
             tapHopElapsedMs = tapElapsed,
             petWiggleElapsedMs = petElapsed,
         )
-        curPose = RobotBodyMotionEngine.lerpPose(curPose, rawTargetPose, (dt * 9.5f).coerceIn(0.08f, 1f))
+        val brainProp = brain.effectiveProp(now).takeIf { it != EmoProp.NONE }
+        val activeProp = forcedProp
+            ?: brainProp
+            ?: targetMove.defaultProp.takeIf { it != EmoProp.NONE }
+            ?: bodyState.activeProp
+        curPose = RobotBodyMotionEngine.lerpPose(curPose, rawTargetPose.copy(prop = activeProp), (dt * 9.5f).coerceIn(0.08f, 1f))
 
-        // 2. Situational 8 HD Eyes vs 32 Face Reactions inside visor
-        val isIdlePlay = (now - lastInteractionMs > 2800L) && forcedMove == null && !isVoiceListening
+        // Full-keyboard roaming ("pura keybord ghura") across key area without clipping edges
+        val isIdlePlayMode = (now - lastInteractionMs > 2800L) && forcedMove == null && !isVoiceListening
+        val keyFollowX = if (!privacyMode && now - lastGazeInputMs <= 1800L) curGazeNormX * 0.24f else 0f
+        val keyFollowY = if (!privacyMode && now - lastGazeInputMs <= 1800L) curGazeNormY * 0.14f else 0f
+        val idlePatrolX = if (!privacyMode && !brain.sleeping && isIdlePlayMode) {
+            sin((now % 14_000L) / 14_000f * 2f * PI.toFloat()) * 0.34f
+        } else 0f
+        val targetRoamX = if (privacyMode || brain.sleeping) 0f else (curPose.roamNormX + keyFollowX + idlePatrolX).coerceIn(-0.78f, 0.78f)
+        val targetRoamY = if (privacyMode || brain.sleeping) 0f else (curPose.roamNormY + keyFollowY).coerceIn(-0.28f, 0.28f)
+        val roamRate = (dt * 4.5f).coerceIn(0.05f, 1f)
+        currentRoamNormX += (targetRoamX - currentRoamNormX) * roamRate
+        currentRoamNormY += (targetRoamY - currentRoamNormY) * roamRate
+
+        val roamDx = currentRoamNormX * (areaW * 0.34f)
+        val roamDy = currentRoamNormY * (areaH * 0.14f)
+        val drawCx = cx + roamDx
+        val drawCy = cy + roamDy
+
+        // 2. Situational 12 HD/Toon Eyes vs 40 Face Reactions inside visor
         val useHdEyes = if (privacyMode) {
             true
         } else {
@@ -331,7 +390,7 @@ class EmoFrameAnimator(
                 face = activeMood,
                 nowMs = now,
                 isVoiceListening = isVoiceListening,
-                isIdlePlay = isIdlePlay,
+                isIdlePlay = isIdlePlayMode,
             )
         }
         currentUsingHdEyes = useHdEyes
@@ -360,50 +419,75 @@ class EmoFrameAnimator(
             else -> BodyEffect.NONE to 0L
         }
 
-        if (emoForm == EmoForm.OLD_FACE) {
-            OldFaceRenderer.draw(
-                canvas = canvas,
-                cx = cx,
-                cy = cy + areaH * 0.01f,
-                maxW = areaW * 0.94f,
-                maxH = areaH * 0.90f,
-                pose = curPose,
-                hdEyesEnabled = useHdEyes,
-                hdStyle = activeHdStyle,
-                face = activeMood,
-                blink = blinkProgress,
-                gazeNormX = combinedGazeX,
-                gazeNormY = combinedGazeY,
-                isCrying = !privacyMode && (brain.isCrying || activeMood == FaceId.CRY_RIVER),
-                effect = activeEffect,
-                effectAgeMs = finalEffectAge,
-                nowMs = now,
-                visorBounceX = visorScaleX,
-                visorBounceY = visorScaleY,
-                accentColor = accentColor,
-            )
-        } else {
-            RobotBodyRenderer.draw(
-                canvas = canvas,
-                cx = cx,
-                cy = cy + areaH * 0.02f,
-                maxW = areaW * 0.96f,
-                maxH = areaH * 0.94f,
-                skin = emoForm.bodySkin,
-                pose = curPose,
-                hdEyesEnabled = useHdEyes,
-                hdStyle = activeHdStyle,
-                face = activeMood,
-                blink = blinkProgress,
-                gazeNormX = combinedGazeX,
-                gazeNormY = combinedGazeY,
-                isCrying = !privacyMode && (brain.isCrying || activeMood == FaceId.CRY_RIVER),
-                effect = activeEffect,
-                effectAgeMs = finalEffectAge,
-                nowMs = now,
-                visorBounceX = visorScaleX,
-                visorBounceY = visorScaleY,
-            )
+        when (emoForm) {
+            EmoForm.OLD_FACE -> {
+                OldFaceRenderer.draw(
+                    canvas = canvas,
+                    cx = drawCx,
+                    cy = drawCy + areaH * 0.01f,
+                    maxW = areaW * 0.88f,
+                    maxH = areaH * 0.88f,
+                    pose = curPose,
+                    hdEyesEnabled = useHdEyes,
+                    hdStyle = activeHdStyle,
+                    face = activeMood,
+                    blink = blinkProgress,
+                    gazeNormX = combinedGazeX,
+                    gazeNormY = combinedGazeY,
+                    isCrying = !privacyMode && (brain.isCrying || activeMood == FaceId.CRY_RIVER),
+                    effect = activeEffect,
+                    effectAgeMs = finalEffectAge,
+                    nowMs = now,
+                    visorBounceX = visorScaleX,
+                    visorBounceY = visorScaleY,
+                    accentColor = accentColor,
+                )
+            }
+            EmoForm.SLIME_V4 -> {
+                SlimeRenderer.draw(
+                    canvas = canvas,
+                    cx = drawCx,
+                    cy = drawCy + areaH * 0.03f,
+                    maxW = areaW * 0.88f,
+                    maxH = areaH * 0.88f,
+                    pose = curPose,
+                    hdEyesEnabled = useHdEyes,
+                    hdStyle = activeHdStyle,
+                    face = activeMood,
+                    blink = blinkProgress,
+                    gazeNormX = combinedGazeX,
+                    gazeNormY = combinedGazeY,
+                    isCrying = !privacyMode && (brain.isCrying || activeMood == FaceId.CRY_RIVER),
+                    effect = activeEffect,
+                    effectAgeMs = finalEffectAge,
+                    nowMs = now,
+                    visorBounceX = visorScaleX,
+                    visorBounceY = visorScaleY,
+                )
+            }
+            EmoForm.PURPLE_BODY, EmoForm.BLUE_BODY -> {
+                RobotBodyRenderer.draw(
+                    canvas = canvas,
+                    cx = drawCx,
+                    cy = drawCy + areaH * 0.02f,
+                    maxW = areaW * 0.88f,
+                    maxH = areaH * 0.90f,
+                    skin = emoForm.bodySkin,
+                    pose = curPose,
+                    hdEyesEnabled = useHdEyes,
+                    hdStyle = activeHdStyle,
+                    face = activeMood,
+                    blink = blinkProgress,
+                    gazeNormX = combinedGazeX,
+                    gazeNormY = combinedGazeY,
+                    isCrying = !privacyMode && (brain.isCrying || activeMood == FaceId.CRY_RIVER),
+                    effect = activeEffect,
+                    effectAgeMs = finalEffectAge,
+                    nowMs = now,
+                    visorBounceX = visorScaleX,
+                    visorBounceY = visorScaleY,
+                )
+            }
         }
     }
 }

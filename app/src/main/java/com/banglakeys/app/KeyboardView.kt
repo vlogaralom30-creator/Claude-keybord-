@@ -174,7 +174,7 @@ class KeyboardView(context: Context) : View(context) {
     private var emoBgForm: EmoForm? = null
     private val emoAnimator = EmoFrameAnimator(brain = EmoBrainHub.brain)
     private val emoHubListener: () -> Unit = {
-        if (theme.id == Themes.EMO_ID && isAttachedToWindow) {
+        if (Themes.isEmoThemeId(theme.id) && isAttachedToWindow) {
             postInvalidateOnAnimation()
         }
     }
@@ -291,14 +291,14 @@ class KeyboardView(context: Context) : View(context) {
     }
 
     fun notifyEmoWord(word: String, isPassword: Boolean) {
-        if (theme.id == Themes.EMO_ID) {
+        if (Themes.isEmoThemeId(theme.id)) {
             if (!isPassword) EmoBrainHub.clearPlayOverrides()
             emoAnimator.onWordCommitted(word, isPassword)
         }
     }
 
     fun notifyEmoSend(isPassword: Boolean) {
-        if (theme.id == Themes.EMO_ID) {
+        if (Themes.isEmoThemeId(theme.id)) {
             if (!isPassword) EmoBrainHub.clearPlayOverrides()
             emoAnimator.onMessageSent(isPassword)
         }
@@ -314,7 +314,7 @@ class KeyboardView(context: Context) : View(context) {
 
     fun emoCurrentForm(): EmoForm = emoForm
 
-    fun isEmoThemeActive(): Boolean = theme.id == Themes.EMO_ID
+    fun isEmoThemeActive(): Boolean = Themes.isEmoThemeId(theme.id)
 
     fun triggerEmoListeningVisual(active: Boolean) {
         if (active) {
@@ -363,31 +363,41 @@ class KeyboardView(context: Context) : View(context) {
         bgShaderH = 0
         emoBgForm = null
 
-        if (t.id == Themes.EMO_ID) {
-            emoForm = AssistantPrefs.emoForm(context)
+        if (Themes.isEmoThemeId(t.id)) {
+            emoForm = Themes.emoFormForTheme(t.id) ?: AssistantPrefs.emoForm(context)
             emoSkin = emoForm.bodySkin
             emoVisualMode = AssistantPrefs.emoVisualMode(context)
+            com.banglakeys.app.robot.EmoRoamingOverlayController.syncBrainFlags(context)
             val a = (ThemeStore.emoKeyAlpha(context) / 100f * 255f).toInt().coerceIn(55, 225)
-            if (emoForm == EmoForm.PURPLE_BODY) {
-                accentC = 0xFFC4A1FF.toInt()
-                borderC = withAlpha(0xC4A1FF, 0x5A)
-                keyC = withAlpha(0x161224, (a * 0.86f).toInt().coerceIn(48, 220))
-                fnC = withAlpha(0x0E0B1A, (a + 14).coerceAtMost(232))
-                pressC = withAlpha(0xC4A1FF, 0x8A)
-                hintC = 0xFFD2C0F7.toInt()
-                popupC = 0xFF211836.toInt()
-                pillC = keyC
-                pillStrokeC = borderC
-                badgeBgC = withAlpha(0x2D1E4A, 0xB8)
-                badgeStrokeC = accentC
-                badgeTextC = 0xFFF1E8FF.toInt()
-                actionBgC = fnC
-            } else {
-                // Blue Body & Classic Old Face share the sleek smoked-glass + cyber cyan accent look
-                keyC = withAlpha(0x101824, a)
-                fnC = withAlpha(0x0A1018, (a + 26).coerceAtMost(240))
-                pillC = keyC
-                actionBgC = fnC
+            when (emoForm) {
+                EmoForm.PURPLE_BODY -> {
+                    accentC = 0xFFC4A1FF.toInt()
+                    borderC = withAlpha(0xC4A1FF, 0x5A)
+                    keyC = withAlpha(0x161224, (a * 0.86f).toInt().coerceIn(48, 220))
+                    fnC = withAlpha(0x0E0B1A, (a + 14).coerceAtMost(232))
+                    pressC = withAlpha(0xC4A1FF, 0x8A)
+                    hintC = 0xFFD2C0F7.toInt()
+                    popupC = 0xFF211836.toInt()
+                    pillC = keyC
+                    pillStrokeC = borderC
+                    badgeBgC = withAlpha(0x2D1E4A, 0xB8)
+                    badgeStrokeC = accentC
+                    badgeTextC = 0xFFF1E8FF.toInt()
+                    actionBgC = fnC
+                }
+                EmoForm.SLIME_V4 -> {
+                    keyC = withAlpha(0x15202E, (a * 0.86f).toInt().coerceIn(48, 220))
+                    fnC = withAlpha(0x0F1722, (a + 16).coerceAtMost(232))
+                    pillC = keyC
+                    actionBgC = fnC
+                }
+                else -> {
+                    // Blue Body & Classic Old Robo Face share sleek smoked-glass + cyber cyan accent look
+                    keyC = withAlpha(0x101824, a)
+                    fnC = withAlpha(0x0A1018, (a + 26).coerceAtMost(240))
+                    pillC = keyC
+                    actionBgC = fnC
+                }
             }
             bgBitmap = null
             bgBitmapStamp = -1L
@@ -619,7 +629,7 @@ class KeyboardView(context: Context) : View(context) {
         val fxRunning = fx.draw(canvas, now, accentC, radius)
         drawPopups(canvas, now)
         if (fxRunning || fx.popupAnimating(now)) fx.scheduleNext(this)
-        if (theme.id == Themes.EMO_ID && isAttachedToWindow && windowVisibility == VISIBLE) {
+        if (Themes.isEmoThemeId(theme.id) && isAttachedToWindow && windowVisibility == VISIBLE) {
             postInvalidateOnAnimation()
         }
         PerfRecorder.onDrawDone(t0)
@@ -657,13 +667,13 @@ class KeyboardView(context: Context) : View(context) {
         }
 
         if (theme.bgTop != 0 && theme.bgBottom != 0) {
-            val topCol = if (theme.id == Themes.EMO_ID && emoForm == EmoForm.PURPLE_BODY) {
+            val topCol = if (Themes.isEmoThemeId(theme.id) && emoForm == EmoForm.PURPLE_BODY) {
                 0xFF171029.toInt()
             } else theme.bgTop
-            val botCol = if (theme.id == Themes.EMO_ID && emoForm == EmoForm.PURPLE_BODY) {
+            val botCol = if (Themes.isEmoThemeId(theme.id) && emoForm == EmoForm.PURPLE_BODY) {
                 0xFF07050D.toInt()
             } else theme.bgBottom
-            if (bgShader == null || bgShaderH != h || (theme.id == Themes.EMO_ID && emoBgForm != emoForm)) {
+            if (bgShader == null || bgShaderH != h || (Themes.isEmoThemeId(theme.id) && emoBgForm != emoForm)) {
                 bgShader = LinearGradient(0f, 0f, 0f, h.toFloat(), topCol, botCol, Shader.TileMode.CLAMP)
                 bgShaderH = h
                 emoBgForm = emoForm
@@ -673,26 +683,49 @@ class KeyboardView(context: Context) : View(context) {
             bgPaint.shader = null
         }
 
-        if (theme.id == Themes.EMO_ID && h > stripH) {
+        if (Themes.isEmoThemeId(theme.id) && h > stripH) {
             val padAreaH = h - stripH
-            val nowMs = System.currentTimeMillis()
-            emoAnimator.drawBackdrop(
-                canvas = c,
-                cx = w / 2f,
-                cy = stripH + padAreaH / 2f,
-                areaW = w.toFloat(),
-                areaH = padAreaH,
-                accentColor = accentC,
-                skin = emoSkin,
-                visualMode = emoVisualMode,
-                bodyState = EmoBrainHub.bodyState,
-                isVoiceListening = EmoBrainHub.isVoiceListening,
-                forcedMove = EmoBrainHub.activeForcedMove(nowMs),
-                forcedHdEye = EmoBrainHub.activeForcedHdEye(nowMs),
-                externalTapHopAtMs = EmoBrainHub.lastKeyboardHopAtMs,
-                externalPetWiggleAtMs = EmoBrainHub.lastKeyboardPetAtMs,
-                emoForm = emoForm,
-            )
+            if (EmoBrainHub.isRoamingOutside) {
+                emoAnimator.brain.tick()
+                paint.style = Paint.Style.FILL
+                paint.color = withAlpha(accentC, 34)
+                val pillW = min(w * 0.72f, 260f * d)
+                val pillH = 26f * d
+                val px = (w - pillW) * 0.5f
+                val py = stripH + (padAreaH - pillH) * 0.5f
+                c.drawRoundRect(px, py, px + pillW, py + pillH, pillH * 0.5f, pillH * 0.5f, paint)
+                paint.color = hintC
+                paint.alpha = 200
+                paint.textAlign = Paint.Align.CENTER
+                paint.textSize = 11.5f * d
+                val msg = if (AppLocale.isBangla(context)) {
+                    "${emoForm.badge} ইমো স্ক্রিনে ঘুরছে — ডাকতে খালি জায়গায় ট্যাপ করুন"
+                } else {
+                    "${emoForm.badge} EMO is roaming on screen — tap blank space to call back"
+                }
+                c.drawText(msg, w * 0.5f, py + pillH * 0.65f, paint)
+                paint.alpha = 255
+            } else {
+                val nowMs = System.currentTimeMillis()
+                emoAnimator.drawBackdrop(
+                    canvas = c,
+                    cx = w / 2f,
+                    cy = stripH + padAreaH / 2f,
+                    areaW = w.toFloat(),
+                    areaH = padAreaH,
+                    accentColor = accentC,
+                    skin = emoSkin,
+                    visualMode = emoVisualMode,
+                    bodyState = EmoBrainHub.bodyState,
+                    isVoiceListening = EmoBrainHub.isVoiceListening,
+                    forcedMove = EmoBrainHub.activeForcedMove(nowMs),
+                    forcedHdEye = EmoBrainHub.activeForcedHdEye(nowMs),
+                    externalTapHopAtMs = EmoBrainHub.lastKeyboardHopAtMs,
+                    externalPetWiggleAtMs = EmoBrainHub.lastKeyboardPetAtMs,
+                    emoForm = emoForm,
+                    forcedProp = EmoBrainHub.activeForcedProp(nowMs),
+                )
+            }
         }
     }
 
@@ -1551,11 +1584,17 @@ class KeyboardView(context: Context) : View(context) {
         val p = Ptr(b, inStrip = false)
         ptrs.put(id, p)
         if (b != null) {
-            if (theme.id == Themes.EMO_ID && width > 0 && height > stripH) {
+            if (Themes.isEmoThemeId(theme.id) && width > 0 && height > stripH) {
                 val padAreaH = (height - stripH).coerceAtLeast(1f)
                 val nx = ((x - width / 2f) / (width / 2f)).coerceIn(-1f, 1f)
                 val ny = (((y - stripH) - padAreaH / 2f) / (padAreaH / 2f)).coerceIn(-1f, 1f)
-                val keyText = if (!emoAnimator.privacyMode && b.key.type == KeyType.CHAR) displayLabel(b.key) else null
+                val keyText = if (!emoAnimator.privacyMode) {
+                    when (b.key.type) {
+                        KeyType.CHAR -> displayLabel(b.key)
+                        KeyType.SPACE -> " "
+                        else -> null
+                    }
+                } else null
                 emoAnimator.onKeyTap(nx, ny, b.key.type == KeyType.DELETE, keyText)
             }
             listener?.onFeedback()
@@ -1571,7 +1610,10 @@ class KeyboardView(context: Context) : View(context) {
                 KeyType.LANG -> scheduleLong(p)
                 else -> {}
             }
-        } else if (theme.id == Themes.EMO_ID) {
+        } else if (Themes.isEmoThemeId(theme.id)) {
+            if (EmoBrainHub.isRoamingOutside) {
+                com.banglakeys.app.robot.EmoRoamingOverlayController.returnToKeyboard()
+            }
             EmoBrainHub.clearPlayOverrides()
             emoAnimator.onBlankTap()
         }
@@ -1685,7 +1727,7 @@ class KeyboardView(context: Context) : View(context) {
     private fun scheduleRepeat(p: Ptr) {
         val r = object : Runnable {
             override fun run() {
-                if (theme.id == Themes.EMO_ID) {
+                if (Themes.isEmoThemeId(theme.id)) {
                     emoAnimator.onKeyTap(0.8f, 0.5f, isBackspace = true)
                 }
                 listener?.onDelete()
@@ -1733,7 +1775,7 @@ class KeyboardView(context: Context) : View(context) {
         // কিবোর্ড আবার দেখালে Settings-এর নতুন effects level ও EMO স্কিন/মোড নেয়
         if (visibility == VISIBLE) {
             fx.level = EffectsConfig.level(context)
-            if (theme.id == Themes.EMO_ID) {
+            if (Themes.isEmoThemeId(theme.id)) {
                 applyTheme()
             }
         } else {
@@ -1744,8 +1786,9 @@ class KeyboardView(context: Context) : View(context) {
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        com.banglakeys.app.robot.EmoRoamingOverlayController.init(context)
         EmoBrainHub.addListener(emoHubListener)
-        if (theme.id == Themes.EMO_ID) {
+        if (Themes.isEmoThemeId(theme.id)) {
             applyTheme()
         }
     }

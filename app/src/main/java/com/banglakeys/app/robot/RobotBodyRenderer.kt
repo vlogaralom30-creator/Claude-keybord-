@@ -335,6 +335,20 @@ object RobotBodyRenderer {
             nowMs = nowMs,
         )
 
+        // 7. Interactive Stage Props (Headphones, Mic, Guitar)
+        EmoPropRenderer.draw(
+            canvas = canvas,
+            cx = torsoCx,
+            cy = torsoCy,
+            bodyW = bodyW,
+            bodyH = bodyH,
+            prop = pose.prop,
+            accentColor = if (skin.isLightVisor) 0xFF7E57FF.toInt() else skin.eyeAccent,
+            isLightVisor = skin.isLightVisor,
+            isOldFace = false,
+            nowMs = nowMs,
+        )
+
         canvas.restore()
 
         return RectF(

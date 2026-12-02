@@ -241,6 +241,10 @@ object HdEyeRenderer {
                     close()
                 }
             }
+            HdEyeStyle.TALL_TOON -> {
+                val oval = RectF(cx - r * 0.68f, cy - r * 1.12f, cx + r * 0.68f, cy + r * 1.12f)
+                addOval(oval, Path.Direction.CW)
+            }
             else -> {
                 addCircle(cx, cy, r, Path.Direction.CW)
             }
@@ -362,7 +366,88 @@ object HdEyeRenderer {
                 val py = ey + r * 0.08f + gazeY * r * 0.22f
                 drawGlossyPupil(canvas, px, py, pr, accentColor, bigHighlight = true, microSparkle = true)
             }
+
+            // Retro Pie-Cut Cartoon Eyes (classic notched pupil)
+            HdEyeStyle.TOON_PIE -> {
+                val sweep = sin(tSec * 2.1f) * 0.35f
+                val px = ex + (gazeX * 0.55f + sweep * 0.45f) * r * 0.42f
+                val py = ey + gazeY * r * 0.26f
+                drawPiePupil(canvas, px, py, r * 0.48f, accentColor, notchAngleDeg = 35f)
+            }
+
+            // Heavy Half-Lid Pie-Cut Cartoon Eyes
+            HdEyeStyle.DROOPY_PIE -> {
+                val lidBottom = ey - r * 0.02f
+                val px = ex + gazeX * r * 0.30f
+                val py = ey + r * 0.32f + gazeY * r * 0.10f
+                drawPiePupil(canvas, px, py, r * 0.36f, accentColor, notchAngleDeg = 32f)
+                lidPaint.alpha = 240
+                canvas.drawRect(ex - r * 1.1f, ey - r * 1.1f, ex + r * 1.1f, lidBottom, lidPaint)
+                rimPaint.color = brightAccent
+                rimPaint.strokeWidth = (r * 0.085f).coerceAtLeast(2f)
+                val lidPath = Path().apply {
+                    moveTo(ex - r * 1.05f, lidBottom)
+                    quadTo(ex, lidBottom - r * 0.12f, ex + r * 1.05f, lidBottom)
+                }
+                canvas.drawPath(lidPath, rimPaint)
+            }
+
+            // Tall Rubber-Hose Oval Eyes
+            HdEyeStyle.TALL_TOON -> {
+                val px = ex + gazeX * r * 0.22f
+                val py = ey + r * 0.20f + gazeY * r * 0.24f
+                drawPiePupil(canvas, px, py, r * 0.38f, accentColor, notchAngleDeg = 30f)
+            }
+
+            // Rockstar Pop Star Eyes
+            HdEyeStyle.STAR_POP -> {
+                val pulse = 1f + sin(tSec * 6.0f) * 0.08f
+                val px = ex + gazeX * r * 0.22f
+                val py = ey + gazeY * r * 0.22f
+                val outerR = r * 0.62f * pulse
+                val innerR = r * 0.27f * pulse
+                val starPath = Path().apply {
+                    for (i in 0 until 10) {
+                        val rPt = if (i % 2 == 0) outerR else innerR
+                        val ang = Math.toRadians((-90 + i * 36 + sin(tSec * 2.5f) * 8f).toDouble())
+                        val sx = px + cos(ang).toFloat() * rPt
+                        val sy = py + sin(ang).toFloat() * rPt
+                        if (i == 0) moveTo(sx, sy) else lineTo(sx, sy)
+                    }
+                    close()
+                }
+                pupilPaint.color = PUPIL_DARK
+                canvas.drawPath(starPath, pupilPaint)
+                pupilRimPaint.color = brightAccent
+                pupilRimPaint.strokeWidth = (r * 0.07f).coerceAtLeast(1.6f)
+                canvas.drawPath(starPath, pupilRimPaint)
+                catchPaint.color = CATCHLIGHT_WHITE
+                canvas.drawCircle(px - outerR * 0.18f, py - outerR * 0.18f, (r * 0.14f).coerceAtLeast(2f), catchPaint)
+            }
         }
+    }
+
+    private fun drawPiePupil(
+        canvas: Canvas,
+        px: Float,
+        py: Float,
+        pr: Float,
+        accentColor: Int,
+        notchAngleDeg: Float = 35f,
+    ) {
+        val pie = Path().apply {
+            val rect = RectF(px - pr, py - pr, px + pr, py + pr)
+            moveTo(px, py)
+            arcTo(rect, notchAngleDeg, 360f - notchAngleDeg * 2f, false)
+            close()
+        }
+        pupilPaint.color = PUPIL_DARK
+        canvas.drawPath(pie, pupilPaint)
+        pupilRimPaint.color = blendColor(accentColor, CYAN_BRIGHT, 0.45f)
+        pupilRimPaint.alpha = 180
+        pupilRimPaint.strokeWidth = (pr * 0.09f).coerceAtLeast(1.4f)
+        canvas.drawPath(pie, pupilRimPaint)
+        pupilRimPaint.alpha = 255
     }
 
     private fun drawGlossyPupil(
@@ -506,6 +591,91 @@ object HdEyeRenderer {
                 pupilPaint.shader = null
                 catchPaint.color = CATCHLIGHT_WHITE
                 canvas.drawCircle(ex - r * 0.22f, ey - r * 0.12f, (r * 0.19f).coerceAtLeast(2.2f), catchPaint)
+            }
+            // Pie-Cut Retro Cartoon Eyes on Lavender cream visor
+            HdEyeStyle.TOON_PIE -> {
+                scleraPaint.color = 0xFFFFFFFF.toInt()
+                canvas.drawCircle(ex, ey, r * 0.88f, scleraPaint)
+                rimPaint.color = inkColor
+                rimPaint.strokeWidth = (r * 0.12f).coerceAtLeast(2.5f)
+                canvas.drawCircle(ex, ey, r * 0.88f, rimPaint)
+                val sweep = sin(tSec * 2.1f) * 0.30f
+                val px = ex + (gazeX * 0.45f + sweep * 0.55f) * r * 0.34f
+                val py = ey + gazeY * r * 0.24f
+                val pr = r * 0.42f
+                val pie = Path().apply {
+                    moveTo(px, py)
+                    arcTo(RectF(px - pr, py - pr, px + pr, py + pr), 35f, 290f, false)
+                    close()
+                }
+                pupilPaint.color = inkColor
+                canvas.drawPath(pie, pupilPaint)
+            }
+            // Droopy Half-Lid Pie-Cut Eyes
+            HdEyeStyle.DROOPY_PIE -> {
+                scleraPaint.color = 0xFFFFFFFF.toInt()
+                canvas.drawCircle(ex, ey, r * 0.88f, scleraPaint)
+                val lidRect = RectF(ex - r * 0.88f, ey - r * 0.88f, ex + r * 0.88f, ey + r * 0.04f)
+                val lidFill = Path().apply {
+                    arcTo(RectF(ex - r * 0.88f, ey - r * 0.88f, ex + r * 0.88f, ey + r * 0.88f), 180f, 180f, true)
+                    close()
+                }
+                catchPaint.color = 0xFFF4EAE0.toInt()
+                canvas.drawPath(lidFill, catchPaint)
+                rimPaint.color = inkColor
+                rimPaint.strokeWidth = (r * 0.12f).coerceAtLeast(2.5f)
+                canvas.drawCircle(ex, ey, r * 0.88f, rimPaint)
+                canvas.drawLine(ex - r * 0.86f, ey - r * 0.02f, ex + r * 0.86f, ey - r * 0.02f, rimPaint)
+                val pr = r * 0.28f
+                val px = ex + gazeX * r * 0.25f
+                val py = ey + r * 0.32f
+                val pie = Path().apply {
+                    moveTo(px, py)
+                    arcTo(RectF(px - pr, py - pr, px + pr, py + pr), 32f, 296f, false)
+                    close()
+                }
+                pupilPaint.color = inkColor
+                canvas.drawPath(pie, pupilPaint)
+                catchPaint.color = CATCHLIGHT_WHITE
+            }
+            // Tall Rubber-Hose Ovals
+            HdEyeStyle.TALL_TOON -> {
+                val rect = RectF(ex - r * 0.62f, ey - r * 1.05f, ex + r * 0.62f, ey + r * 1.05f)
+                scleraPaint.color = 0xFFFFFFFF.toInt()
+                canvas.drawOval(rect, scleraPaint)
+                rimPaint.color = inkColor
+                rimPaint.strokeWidth = (r * 0.12f).coerceAtLeast(2.5f)
+                canvas.drawOval(rect, rimPaint)
+                val px = ex + gazeX * r * 0.18f
+                val py = ey + r * 0.22f + gazeY * r * 0.22f
+                val pr = r * 0.34f
+                val pie = Path().apply {
+                    moveTo(px, py)
+                    arcTo(RectF(px - pr, py - pr, px + pr, py + pr), 30f, 300f, false)
+                    close()
+                }
+                pupilPaint.color = inkColor
+                canvas.drawPath(pie, pupilPaint)
+            }
+            // Star Pop Eyes
+            HdEyeStyle.STAR_POP -> {
+                val pulse = 1f + sin(tSec * 6.0f) * 0.08f
+                val outerR = r * 0.82f * pulse
+                val innerR = r * 0.36f * pulse
+                val starPath = Path().apply {
+                    for (i in 0 until 10) {
+                        val rPt = if (i % 2 == 0) outerR else innerR
+                        val ang = Math.toRadians((-90 + i * 36 + sin(tSec * 2.5f) * 8f).toDouble())
+                        val sx = ex + cos(ang).toFloat() * rPt
+                        val sy = ey + sin(ang).toFloat() * rPt
+                        if (i == 0) moveTo(sx, sy) else lineTo(sx, sy)
+                    }
+                    close()
+                }
+                pupilPaint.color = inkColor
+                canvas.drawPath(starPath, pupilPaint)
+                catchPaint.color = CATCHLIGHT_WHITE
+                canvas.drawCircle(ex - outerR * 0.18f, ey - outerR * 0.18f, (r * 0.16f).coerceAtLeast(2f), catchPaint)
             }
             // Classic soft-3D dark glossy oval eyes with double white catchlights (GLANCE, SPARKLE, FOCUSED)
             else -> {

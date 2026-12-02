@@ -32,11 +32,15 @@ import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import com.banglakeys.app.AppLocale
 import com.banglakeys.app.AssistantIcons
 import com.banglakeys.app.AssistantListenerService
 import com.banglakeys.app.AssistantPrefs
 import com.banglakeys.app.AssistantSetup
+import com.banglakeys.app.ThemeStore
 import kotlin.math.min
 import kotlin.math.sin
 
@@ -104,6 +108,10 @@ class EmoBodyActivity : ComponentActivity() {
     private lateinit var hdAutoChip: LinearLayout
     private lateinit var hdClassicChip: LinearLayout
     private val hdStyleChips = LinkedHashMap<HdEyeStyle, LinearLayout>()
+    private var selectedProp: EmoProp? = null
+    private val propChips = LinkedHashMap<EmoProp, LinearLayout>()
+    private lateinit var cuteChirpChip: LinearLayout
+    private lateinit var screenRoamChip: LinearLayout
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var pawHoldTriggered = false
@@ -132,9 +140,11 @@ class EmoBodyActivity : ComponentActivity() {
             if (EmoBrainHub.brain.isCrying || EmoBrainHub.brain.isFreeFalling) {
                 selectedHdStyle = null
                 pinnedBodyMove = null
+                selectedProp = null
                 if (::visorView.isInitialized) {
                     visorView.pinnedHdStyle = null
                     visorView.pinnedBodyMove = null
+                    visorView.pinnedProp = null
                 }
             }
             refreshHud()
@@ -177,8 +187,9 @@ class EmoBodyActivity : ComponentActivity() {
         liveReactor = EmoLiveReactor(this)
         cameraEyes = EmoCameraEyes(this)
         hdEyesMode = AssistantPrefs.emoHdEyesEnabled(this)
-        emoForm = AssistantPrefs.emoForm(this)
-        bodySkin = AssistantPrefs.emoBodySkin(this)
+        emoForm = ThemeStore.resolveActiveEmoForm(this)
+        bodySkin = emoForm.bodySkin
+        EmoRoamingOverlayController.init(this)
 
         val outer = FrameLayout(this).apply {
             setBackgroundColor(Pal.BG)
@@ -229,10 +240,13 @@ class EmoBodyActivity : ComponentActivity() {
             }
         )
 
-        // 3a. Cute Full-Body Moves Strip (Auto + Idle, Jump, Tilt, Sleepy, Walk, Dizzy)
+        // 3a. Cute Full-Body Moves Strip (Auto + Idle, Jump, DJ, Guitar, Karaoke, Moonwalk, Party, Dance, Tilt, Sleepy, Walk, Dizzy)
         root.addView(buildBodyMoveSelectorStrip())
 
-        // 3b. HD Cyan-Glow Eye Animations Strip (Auto + 8 HD Styles + Classic toggle)
+        // 3a-bis. Stage Props (Headphones, Mic, Guitar) + Cute Voice Chirp Strip
+        root.addView(buildPropsAndVoiceStrip())
+
+        // 3b. HD Cyan-Glow & Toon Eye Animations Strip (Auto + 12 Styles + Classic toggle)
         root.addView(buildHdEyeSelectorStrip())
 
         // 4. Crying Recovery Banner (Hidden unless isCrying)
@@ -269,6 +283,16 @@ class EmoBodyActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        EmoRoamingOverlayController.init(this)
+        val synced = ThemeStore.resolveActiveEmoForm(this)
+        if (synced != emoForm) {
+            emoForm = synced
+            bodySkin = synced.bodySkin
+            if (::visorView.isInitialized) {
+                visorView.emoForm = emoForm
+                visorView.bodySkin = bodySkin
+            }
+        }
         EmoBrainHub.addListener(hubListener)
         sensorController.start()
         liveReactor.start()
@@ -362,9 +386,9 @@ class EmoBodyActivity : ComponentActivity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { marginEnd = dp(6) }
             setOnClickListener {
-                bodySkin = bodySkin.toggled()
-                AssistantPrefs.setEmoBodySkin(this@EmoBodyActivity, bodySkin)
-                emoForm = AssistantPrefs.emoForm(this@EmoBodyActivity)
+                emoForm = emoForm.next()
+                bodySkin = emoForm.bodySkin
+                AssistantPrefs.setEmoForm(this@EmoBodyActivity, emoForm)
                 visorView.bodySkin = bodySkin
                 visorView.emoForm = emoForm
                 visorView.triggerBounce()
@@ -374,7 +398,7 @@ class EmoBodyActivity : ComponentActivity() {
             }
         }
         skinToggleText = TextView(this).apply {
-            text = "${bodySkin.badge} ${bodySkin.label(isBn)}"
+            text = "${emoForm.badge} ${emoForm.label(isBn)}"
             textSize = 11.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Pal.TEXT)
@@ -487,13 +511,11 @@ class EmoBodyActivity : ComponentActivity() {
 
         val isBn = AppLocale.isBangla(this)
         oldFaceChip = makeMoveChip("btn_emo_old_face", "🤖", EmoForm.OLD_FACE.label(isBn)) {
-            emoForm = if (emoForm == EmoForm.OLD_FACE) {
-                if (bodySkin == RobotBodySkin.LAVENDER_3D) EmoForm.PURPLE_BODY else EmoForm.BLUE_BODY
-            } else {
-                EmoForm.OLD_FACE
-            }
+            emoForm = if (emoForm == EmoForm.OLD_FACE) EmoForm.BLUE_BODY else EmoForm.OLD_FACE
+            bodySkin = emoForm.bodySkin
             AssistantPrefs.setEmoForm(this, emoForm)
             visorView.emoForm = emoForm
+            visorView.bodySkin = bodySkin
             visorView.triggerBounce()
             EmoHaptics.tapPulse(this)
             refreshHud()
@@ -504,6 +526,7 @@ class EmoBodyActivity : ComponentActivity() {
         moveAutoChip = makeMoveChip("btn_move_auto", "✨", if (isBn) "অটো মুভ" else "Auto Move") {
             pinnedBodyMove = null
             visorView.pinnedBodyMove = null
+            EmoBrainHub.clearPlayOverrides()
             visorView.triggerBounce()
             EmoHaptics.tapPulse(this)
             refreshHud()
@@ -514,6 +537,11 @@ class EmoBodyActivity : ComponentActivity() {
         val manualMoves = listOf(
             RobotBodyMove.IDLE,
             RobotBodyMove.JUMP_WAVE,
+            RobotBodyMove.DJ_HEADPHONES,
+            RobotBodyMove.GUITAR_ROCK,
+            RobotBodyMove.MIC_KARAOKE,
+            RobotBodyMove.MOONWALK_ROAM,
+            RobotBodyMove.PARTY_BOUNCE,
             RobotBodyMove.BOOGIE_DANCE,
             RobotBodyMove.SHY_PEEK,
             RobotBodyMove.HAPPY_SPIN,
@@ -532,19 +560,156 @@ class EmoBodyActivity : ComponentActivity() {
             ) {
                 pinnedBodyMove = move
                 visorView.pinnedBodyMove = move
+                if (move.defaultProp != EmoProp.NONE) {
+                    selectedProp = move.defaultProp
+                    visorView.pinnedProp = move.defaultProp
+                }
                 visorView.triggerBounce()
                 EmoHaptics.tapPulse(this)
-                EmoBrainHub.express(
-                    face = move.previewFace,
-                    speech = "${move.badge} $moveLabel!",
-                    forceSpeech = true,
-                )
+                if (AssistantPrefs.emoVoiceSfxEnabled(this)) {
+                    val tone = when (move) {
+                        RobotBodyMove.DJ_HEADPHONES -> EmoTone.DJ_GROOVE
+                        RobotBodyMove.GUITAR_ROCK -> EmoTone.GUITAR_CHORD
+                        RobotBodyMove.MIC_KARAOKE -> EmoTone.MIC_MELODY
+                        RobotBodyMove.PARTY_BOUNCE, RobotBodyMove.BOOGIE_DANCE, RobotBodyMove.MOONWALK_ROAM -> EmoTone.CUTE_GIGGLE
+                        RobotBodyMove.BELLY_FLOP -> EmoTone.YAWN_SLEEP
+                        RobotBodyMove.SHY_PEEK -> EmoTone.SHY_CHIRP
+                        else -> EmoTone.HAPPY_CHIRP
+                    }
+                    EmoSoundSynth.play(tone)
+                }
+                EmoBrainHub.playBodyMove(move)
                 refreshHud()
                 visorView.invalidate()
             }
             moveChips[move] = chip
             row.addView(chip)
         }
+
+        scroller.addView(row)
+        return scroller
+    }
+
+    private fun buildPropsAndVoiceStrip(): View {
+        val isBn = AppLocale.isBangla(this)
+        val scroller = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(5) }
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        fun makePropChip(tagStr: String, emoji: String, label: String, onClick: () -> Unit): LinearLayout {
+            return LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                minimumWidth = dp(56)
+                minimumHeight = dp(48)
+                setPadding(dp(11), dp(6), dp(11), dp(6))
+                tag = tagStr
+                contentDescription = label
+                ripple(this, Pal.SURFACE_ALT, 12, Pal.BORDER)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dp(6) }
+                setOnClickListener { onClick() }
+                addView(TextView(this@EmoBodyActivity).apply {
+                    text = "$emoji $label"
+                    textSize = 11.5f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(Pal.TEXT)
+                    maxLines = 1
+                    gravity = Gravity.CENTER
+                })
+            }
+        }
+
+        for (prop in EmoProp.entries) {
+            val label = prop.label(isBn)
+            val chip = makePropChip(
+                tagStr = "btn_prop_${prop.name.lowercase()}",
+                emoji = prop.badge,
+                label = label,
+            ) {
+                selectedProp = if (prop == EmoProp.NONE) null else prop
+                visorView.pinnedProp = selectedProp
+                if (prop == EmoProp.NONE) {
+                    pinnedBodyMove = null
+                    visorView.pinnedBodyMove = null
+                }
+                EmoBrainHub.setProp(prop)
+                visorView.triggerBounce()
+                EmoHaptics.tapPulse(this)
+                if (AssistantPrefs.emoVoiceSfxEnabled(this)) {
+                    val tone = when (prop) {
+                        EmoProp.HEADPHONES -> EmoTone.DJ_GROOVE
+                        EmoProp.MIC -> EmoTone.MIC_MELODY
+                        EmoProp.GUITAR -> EmoTone.GUITAR_CHORD
+                        EmoProp.NONE -> EmoTone.WAKE_CHIME
+                    }
+                    EmoSoundSynth.play(tone)
+                }
+                refreshHud()
+                visorView.invalidate()
+            }
+            propChips[prop] = chip
+            row.addView(chip)
+        }
+
+        cuteChirpChip = makePropChip(
+            tagStr = "btn_body_cute_chirp",
+            emoji = "🎵",
+            label = if (isBn) "কিউট ভয়েস" else "Cute Voice",
+        ) {
+            visorView.triggerBounce()
+            EmoHaptics.heartbeat(this)
+            if (AssistantPrefs.emoVoiceSfxEnabled(this)) {
+                EmoSoundSynth.play(EmoTone.CUTE_GIGGLE)
+                liveReactor.voice.speakCuteSample(soft = EmoBrainHub.bodyState.isNearEar)
+            } else {
+                EmoSoundSynth.play(EmoTone.HAPPY_CHIRP, soft = true)
+            }
+            EmoBrainHub.express(
+                face = FaceId.GIGGLE,
+                speech = AppLocale.pick(this, "Hehe! Let's play & sing!", "হিহি! চলো গান আর নাচ করি!"),
+                funDelta = 2,
+                forceSpeech = true,
+            )
+            refreshHud()
+            visorView.invalidate()
+        }
+        row.addView(cuteChirpChip)
+
+        screenRoamChip = makePropChip(
+            tagStr = "btn_body_screen_roam",
+            emoji = "🐾",
+            label = if (isBn) "স্ক্রিন রোম" else "Screen Roam",
+        ) {
+            if (!AssistantSetup.canOverlay(this)) {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:$packageName"),
+                    )
+                )
+                toast(AppLocale.pick(this, "Grant Display Over Other Apps to let EMO roam freely", "স্ক্রিনজুড়ে ঘোরার জন্য Overlay অনুমতি দিন"))
+            } else {
+                val roaming = EmoRoamingOverlayController.toggleStepOut(this)
+                toast(
+                    if (roaming) AppLocale.pick(this, "🐾 EMO stepped out on screen!", "🐾 EMO স্ক্রিনে ঘুরতে বেরিয়েছে!")
+                    else AppLocale.pick(this, "EMO returned inside", "EMO ভেতরে ফিরে এসেছে")
+                )
+            }
+            refreshHud()
+        }
+        row.addView(screenRoamChip)
 
         scroller.addView(row)
         return scroller
@@ -640,12 +805,20 @@ class EmoBodyActivity : ComponentActivity() {
                         HdEyeStyle.FOCUSED -> FaceId.HYPED
                         HdEyeStyle.PEEK -> FaceId.SMILE
                         HdEyeStyle.FIERCE -> FaceId.ANGRY
+                        HdEyeStyle.TOON_PIE -> FaceId.PIE_WINK
+                        HdEyeStyle.DROOPY_PIE -> FaceId.HALF_LID
+                        HdEyeStyle.TALL_TOON -> FaceId.TALL_TOON
+                        HdEyeStyle.STAR_POP -> FaceId.ROCK_STAR
                     }
+                    EmoBrainHub.playHdEye(style)
                     EmoBrainHub.express(
                         targetFace,
                         if (isBn) "${style.badge} ${style.titleBn} চোখ!" else "${style.badge} ${style.titleEn} Eyes!",
                         forceSpeech = true,
                     )
+                    if (AssistantPrefs.emoVoiceSfxEnabled(this@EmoBodyActivity)) {
+                        EmoSoundSynth.play(EmoTone.SHY_CHIRP)
+                    }
                     refreshHud()
                     visorView.invalidate()
                 }
@@ -998,7 +1171,7 @@ class EmoBodyActivity : ComponentActivity() {
             else -> {
                 statusPillBg.background = roundedBg(Pal.CYAN_SOFT, 99, Pal.CYAN)
                 statusPillText.setTextColor(Pal.CYAN)
-                statusPillText.text = if (isBn) "লাইভ বডি" else "Live Body"
+                statusPillText.text = "${b.lifeActivity.badge} ${b.lifeActivity.label(isBn)}"
             }
         }
 
@@ -1057,14 +1230,17 @@ class EmoBodyActivity : ComponentActivity() {
             if (hapticOn) Pal.CYAN else Pal.BORDER
         )
 
-        // Skin toggle pill highlight
+        val (formAccent, formSoft) = when (emoForm) {
+            EmoForm.PURPLE_BODY -> 0xFFC4A1FF.toInt() to 0xFF261B3E.toInt()
+            EmoForm.SLIME_V4 -> 0xFF79C4FF.toInt() to 0xFF14273B.toInt()
+            else -> Pal.CYAN to Pal.CYAN_SOFT
+        }
+
+        // Skin/Form toggle pill highlight
         if (::skinTogglePill.isInitialized) {
-            val isLav = bodySkin == RobotBodySkin.LAVENDER_3D
-            val pillFill = if (isLav) 0xFF261B3E.toInt() else Pal.CYAN_SOFT
-            val pillStroke = if (isLav) 0xFFC4A1FF.toInt() else Pal.CYAN
-            ripple(skinTogglePill, pillFill, 99, pillStroke)
-            skinToggleText.text = "${bodySkin.badge} ${bodySkin.label(isBn)}"
-            skinToggleText.setTextColor(pillStroke)
+            ripple(skinTogglePill, formSoft, 99, formAccent)
+            skinToggleText.text = "${emoForm.badge} ${emoForm.label(isBn)}"
+            skinToggleText.setTextColor(formAccent)
         }
 
         // Body Move selector strip highlights
@@ -1079,13 +1255,11 @@ class EmoBodyActivity : ComponentActivity() {
         }
         if (::moveAutoChip.isInitialized) {
             val isMoveAuto = pinnedBodyMove == null
-            val activeAccent = if (emoForm == EmoForm.PURPLE_BODY) 0xFFC4A1FF.toInt() else Pal.CYAN
-            val activeSoft = if (emoForm == EmoForm.PURPLE_BODY) 0xFF241A3B.toInt() else Pal.CYAN_SOFT
             ripple(
                 moveAutoChip,
-                if (isMoveAuto) activeSoft else Pal.SURFACE_ALT,
+                if (isMoveAuto) formSoft else Pal.SURFACE_ALT,
                 12,
-                if (isMoveAuto) activeAccent else Pal.BORDER
+                if (isMoveAuto) formAccent else Pal.BORDER
             )
             val resolvedMove = pinnedBodyMove ?: RobotBodyMotionEngine.resolveAutoMove(b, s)
             for ((move, chip) in moveChips) {
@@ -1093,11 +1267,11 @@ class EmoBodyActivity : ComponentActivity() {
                 val isCurrentAuto = pinnedBodyMove == null && resolvedMove == move
                 ripple(
                     chip,
-                    if (isSelected || isCurrentAuto) activeSoft else Pal.SURFACE_ALT,
+                    if (isSelected || isCurrentAuto) formSoft else Pal.SURFACE_ALT,
                     12,
                     when {
-                        isSelected -> activeAccent
-                        isCurrentAuto -> (activeAccent and 0x00FFFFFF) or (0x88 shl 24)
+                        isSelected -> formAccent
+                        isCurrentAuto -> (formAccent and 0x00FFFFFF) or (0x88 shl 24)
                         else -> Pal.BORDER
                     }
                 )
@@ -1134,6 +1308,29 @@ class EmoBodyActivity : ComponentActivity() {
                     }
                 )
             }
+        }
+
+        // Props strip highlights
+        if (propChips.isNotEmpty()) {
+            val activeProp = selectedProp ?: EmoBrainHub.activeForcedProp() ?: s.activeProp
+            for ((prop, chip) in propChips) {
+                val isSelected = activeProp == prop
+                ripple(
+                    chip,
+                    if (isSelected) formSoft else Pal.SURFACE_ALT,
+                    12,
+                    if (isSelected) formAccent else Pal.BORDER
+                )
+            }
+        }
+        if (::screenRoamChip.isInitialized) {
+            val roaming = EmoBrainHub.isRoamingOutside
+            ripple(
+                screenRoamChip,
+                if (roaming) formSoft else Pal.SURFACE_ALT,
+                12,
+                if (roaming) formAccent else Pal.BORDER
+            )
         }
     }
 
@@ -1185,6 +1382,7 @@ class EmoBodyActivity : ComponentActivity() {
         var bodySkin: RobotBodySkin = RobotBodySkin.LAVENDER_3D
         var emoForm: EmoForm = EmoForm.PURPLE_BODY
         var pinnedBodyMove: RobotBodyMove? = null
+        var pinnedProp: EmoProp? = null
         private var lastDrawnKey: String = ""
         private var bounceStartMs: Long = 0L
         private var tapHopAtMs: Long = -10_000L
@@ -1315,10 +1513,15 @@ class EmoBodyActivity : ComponentActivity() {
             val cx = width / 2f
             val stageRect = RectF(2f * density, 2f * density, width - 2f * density, height - 2f * density)
             val stageRadius = 24f * density
-            stageBgPaint.color = if (bodySkin == RobotBodySkin.LAVENDER_3D) 0xFF130F21.toInt() else 0xFF0A1019.toInt()
+            stageBgPaint.color = when (emoForm) {
+                EmoForm.PURPLE_BODY -> 0xFF130F21.toInt()
+                EmoForm.SLIME_V4 -> 0xFF13202E.toInt()
+                else -> 0xFF0A1019.toInt()
+            }
             stageOutlinePaint.color = when {
                 brain.isCrying -> 0x88FF5A76.toInt()
-                bodySkin == RobotBodySkin.LAVENDER_3D -> 0x55C4A1FF
+                emoForm == EmoForm.PURPLE_BODY -> 0x55C4A1FF
+                emoForm == EmoForm.SLIME_V4 -> 0x6679C4FF
                 else -> 0x5536D1FF
             }
             canvas.drawRoundRect(stageRect, stageRadius, stageRadius, stageBgPaint)
@@ -1362,6 +1565,13 @@ class EmoBodyActivity : ComponentActivity() {
                 1f to 1f
             }
 
+            val resolvedProp = when {
+                brain.isCrying -> EmoProp.NONE
+                pinnedProp != null -> pinnedProp!!
+                else -> EmoBrainHub.activeForcedProp(nowMs)
+                    ?: activeMove.defaultProp.takeIf { it != EmoProp.NONE }
+                    ?: body.activeProp
+            }
             val targetPose = RobotBodyMotionEngine.samplePose(
                 move = activeMove,
                 nowMs = nowMs,
@@ -1373,57 +1583,91 @@ class EmoBodyActivity : ComponentActivity() {
             val dtMs = if (lastPoseFrameMs == 0L) 16L else (nowMs - lastPoseFrameMs).coerceIn(4L, 64L)
             lastPoseFrameMs = nowMs
             val blendAlpha = (dtMs / 110f).coerceIn(0.12f, 0.45f)
-            val pose = blendedPose?.let { RobotBodyMotionEngine.lerpPose(it, targetPose, blendAlpha) } ?: targetPose
+            val pose = (blendedPose?.let { RobotBodyMotionEngine.lerpPose(it, targetPose, blendAlpha) } ?: targetPose)
+                .copy(prop = resolvedProp)
             blendedPose = pose
 
-            val robotBounds = if (emoForm == EmoForm.OLD_FACE) {
-                OldFaceRenderer.draw(
-                    canvas = canvas,
-                    cx = cx,
-                    cy = stageCy,
-                    maxW = width - 20f * density,
-                    maxH = availH,
-                    pose = pose,
-                    hdEyesEnabled = hdEyesEnabled,
-                    hdStyle = activeHdStyle,
-                    face = brain.mood,
-                    blink = if (brain.sleeping || activeMove == RobotBodyMove.BELLY_FLOP) 0.85f else blink.tick(),
-                    gazeNormX = gx,
-                    gazeNormY = gy,
-                    isCrying = brain.isCrying,
-                    effect = body.lastEffect,
-                    effectAgeMs = nowMs - body.lastEffectAtMs,
-                    nowMs = nowMs,
-                    visorBounceX = bScaleX,
-                    visorBounceY = bScaleY,
-                )
-            } else {
-                RobotBodyRenderer.draw(
-                    canvas = canvas,
-                    cx = cx,
-                    cy = stageCy,
-                    maxW = width - 20f * density,
-                    maxH = availH,
-                    skin = bodySkin,
-                    pose = pose,
-                    hdEyesEnabled = hdEyesEnabled,
-                    hdStyle = activeHdStyle,
-                    face = brain.mood,
-                    blink = if (brain.sleeping || activeMove == RobotBodyMove.BELLY_FLOP) 0.85f else blink.tick(),
-                    gazeNormX = gx,
-                    gazeNormY = gy,
-                    isCrying = brain.isCrying,
-                    effect = body.lastEffect,
-                    effectAgeMs = nowMs - body.lastEffectAtMs,
-                    nowMs = nowMs,
-                    visorBounceX = bScaleX,
-                    visorBounceY = bScaleY,
-                )
+            val robotBounds = when (emoForm) {
+                EmoForm.OLD_FACE -> {
+                    OldFaceRenderer.draw(
+                        canvas = canvas,
+                        cx = cx,
+                        cy = stageCy,
+                        maxW = width - 20f * density,
+                        maxH = availH,
+                        pose = pose,
+                        hdEyesEnabled = hdEyesEnabled,
+                        hdStyle = activeHdStyle,
+                        face = brain.mood,
+                        blink = if (brain.sleeping || activeMove == RobotBodyMove.BELLY_FLOP) 0.85f else blink.tick(),
+                        gazeNormX = gx,
+                        gazeNormY = gy,
+                        isCrying = brain.isCrying,
+                        effect = body.lastEffect,
+                        effectAgeMs = nowMs - body.lastEffectAtMs,
+                        nowMs = nowMs,
+                        visorBounceX = bScaleX,
+                        visorBounceY = bScaleY,
+                    )
+                }
+                EmoForm.SLIME_V4 -> {
+                    SlimeRenderer.draw(
+                        canvas = canvas,
+                        cx = cx,
+                        cy = stageCy,
+                        maxW = width - 20f * density,
+                        maxH = availH,
+                        pose = pose,
+                        hdEyesEnabled = hdEyesEnabled,
+                        hdStyle = activeHdStyle,
+                        face = brain.mood,
+                        blink = if (brain.sleeping || activeMove == RobotBodyMove.BELLY_FLOP) 0.85f else blink.tick(),
+                        gazeNormX = gx,
+                        gazeNormY = gy,
+                        isCrying = brain.isCrying,
+                        effect = body.lastEffect,
+                        effectAgeMs = nowMs - body.lastEffectAtMs,
+                        nowMs = nowMs,
+                        visorBounceX = bScaleX,
+                        visorBounceY = bScaleY,
+                    )
+                }
+                else -> {
+                    RobotBodyRenderer.draw(
+                        canvas = canvas,
+                        cx = cx,
+                        cy = stageCy,
+                        maxW = width - 20f * density,
+                        maxH = availH,
+                        skin = bodySkin,
+                        pose = pose,
+                        hdEyesEnabled = hdEyesEnabled,
+                        hdStyle = activeHdStyle,
+                        face = brain.mood,
+                        blink = if (brain.sleeping || activeMove == RobotBodyMove.BELLY_FLOP) 0.85f else blink.tick(),
+                        gazeNormX = gx,
+                        gazeNormY = gy,
+                        isCrying = brain.isCrying,
+                        effect = body.lastEffect,
+                        effectAgeMs = nowMs - body.lastEffectAtMs,
+                        nowMs = nowMs,
+                        visorBounceX = bScaleX,
+                        visorBounceY = bScaleY,
+                    )
+                }
             }
 
             brain.speechText?.let { speech ->
-                bubbleStroke.color = if (bodySkin == RobotBodySkin.LAVENDER_3D) 0x99C4A1FF.toInt() else 0x8036D1FF.toInt()
-                bubblePaint.color = if (bodySkin == RobotBodySkin.LAVENDER_3D) 0xFF211738.toInt() else 0xFF102738.toInt()
+                bubbleStroke.color = when (emoForm) {
+                    EmoForm.PURPLE_BODY -> 0x99C4A1FF.toInt()
+                    EmoForm.SLIME_V4 -> 0x9979C4FF.toInt()
+                    else -> 0x8036D1FF.toInt()
+                }
+                bubblePaint.color = when (emoForm) {
+                    EmoForm.PURPLE_BODY -> 0xFF211738.toInt()
+                    EmoForm.SLIME_V4 -> 0xFF14273B.toInt()
+                    else -> 0xFF102738.toInt()
+                }
                 val maxW = (width - 28f * density).coerceAtLeast(100f)
                 val tw = bubbleText.measureText(speech)
                 val bw = (tw + 28f * density).coerceAtMost(maxW)

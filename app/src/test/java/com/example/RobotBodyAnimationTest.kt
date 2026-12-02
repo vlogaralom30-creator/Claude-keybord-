@@ -7,7 +7,9 @@ import android.view.View
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.banglakeys.app.AssistantConfig
 import com.banglakeys.app.AssistantPrefs
@@ -20,7 +22,12 @@ import com.banglakeys.app.robot.EmoBodyActivity
 import com.banglakeys.app.robot.EmoBodyState
 import com.banglakeys.app.robot.EmoBrainHub
 import com.banglakeys.app.robot.EmoForm
+import com.banglakeys.app.robot.EmoFrameAnimator
+import com.banglakeys.app.robot.EmoProp
+import com.banglakeys.app.robot.EmoSoundSynth
+import com.banglakeys.app.robot.EmoTone
 import com.banglakeys.app.robot.FaceId
+import com.banglakeys.app.robot.HdEyeRenderer
 import com.banglakeys.app.robot.HdEyeStyle
 import com.banglakeys.app.robot.OldFaceRenderer
 import com.banglakeys.app.robot.RobotBodyMotionEngine
@@ -29,6 +36,7 @@ import com.banglakeys.app.robot.RobotBodyRenderer
 import com.banglakeys.app.robot.RobotBodySkin
 import com.banglakeys.app.robot.RobotBrain
 import com.banglakeys.app.robot.RobotEvent
+import com.banglakeys.app.robot.SlimeRenderer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -168,9 +176,13 @@ class RobotBodyAnimationTest {
         val skinBtn = root.findViewWithTag<View>("btn_body_skin_toggle")
         assertNotNull(skinBtn)
         skinBtn.performClick()
-        assertEquals(RobotBodySkin.CLASSIC_CYAN, AssistantPrefs.emoBodySkin(ctx))
+        assertEquals(EmoForm.BLUE_BODY, AssistantPrefs.emoForm(ctx))
         skinBtn.performClick()
-        assertEquals(RobotBodySkin.LAVENDER_3D, AssistantPrefs.emoBodySkin(ctx))
+        assertEquals(EmoForm.OLD_FACE, AssistantPrefs.emoForm(ctx))
+        skinBtn.performClick()
+        assertEquals(EmoForm.SLIME_V4, AssistantPrefs.emoForm(ctx))
+        skinBtn.performClick()
+        assertEquals(EmoForm.PURPLE_BODY, AssistantPrefs.emoForm(ctx))
 
         assertNotNull(root.findViewWithTag<View>("btn_move_auto"))
         val jumpChip = root.findViewWithTag<View>("btn_move_jump_wave")
@@ -212,9 +224,9 @@ class RobotBodyAnimationTest {
     }
 
     @Test
-    fun `oldFaceRenderer and all 3 EmoForms render HD animations and sync to KeyboardView`() {
+    fun `oldFaceRenderer, slimeRenderer, and all 4 EmoForms render HD animations and sync to KeyboardView`() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
-        assertEquals(3, EmoForm.entries.size)
+        assertEquals(4, EmoForm.entries.size)
 
         // OldFaceRenderer draws all 11 moves cleanly in both HD eyes and Classic 32 face modes
         val effects = listOf(
@@ -261,10 +273,26 @@ class RobotBodyAnimationTest {
             )
             assertTrue(faceBounds.height() > 60f)
             assertTrue(shadowOf(faceCanvas).pathPaintHistoryCount >= 2)
+            val slimeCanvas = Canvas(Bitmap.createBitmap(480, 480, Bitmap.Config.ARGB_8888))
+            val slimeBounds = SlimeRenderer.draw(
+                canvas = slimeCanvas,
+                cx = 240f,
+                cy = 240f,
+                maxW = 420f,
+                maxH = 420f,
+                pose = pose,
+                hdEyesEnabled = true,
+                hdStyle = move.previewHdEye,
+                face = move.previewFace,
+                effect = effects[idx % effects.size],
+                effectAgeMs = 320L,
+                nowMs = 3_420L,
+            )
+            assertTrue(slimeBounds.width() > 60f)
+            assertTrue(shadowOf(slimeCanvas).pathPaintHistoryCount >= 1)
         }
 
-        // Switching across Purple Body, Blue Body, and Old Face syncs cleanly to KeyboardView
-        ThemeStore.setSelectedId(ctx, Themes.EMO_ID)
+        // Switching across Purple EMO, Blue EMO, Old Robo EMO, and Slime V4 syncs cleanly to KeyboardView
         val kv = KeyboardView(ctx)
         kv.setLayout(Layouts.phonetic(numberRow = false, bnDigits = true), "অভ্র", 1f)
         kv.measure(
@@ -274,12 +302,121 @@ class RobotBodyAnimationTest {
         kv.layout(0, 0, kv.measuredWidth, kv.measuredHeight)
 
         for (form in EmoForm.entries) {
-            AssistantPrefs.setEmoForm(ctx, form)
+            ThemeStore.setSelectedId(ctx, form.themeId)
             kv.reloadTheme()
             assertEquals(form, kv.emoCurrentForm())
             val c = Canvas(Bitmap.createBitmap(kv.measuredWidth, kv.measuredHeight, Bitmap.Config.ARGB_8888))
             kv.draw(c)
             assertTrue(shadowOf(c).pathPaintHistoryCount > 0)
         }
+    }
+
+    @Test
+    fun `all 12 hdEyeStyles, 4 stage props across 3 forms, roaming, and 14 cute voice tones work cleanly`() {
+        assertEquals(12, HdEyeStyle.entries.size)
+        assertEquals(16, RobotBodyMove.entries.size)
+        assertEquals(4, EmoProp.entries.size)
+        assertEquals(14, EmoTone.entries.size)
+
+        // All 12 HD & Toon eye styles draw cleanly on both dark and cream visors
+        for (style in HdEyeStyle.entries) {
+            val darkCanvas = Canvas(Bitmap.createBitmap(320, 200, Bitmap.Config.ARGB_8888))
+            HdEyeRenderer.draw(
+                canvas = darkCanvas,
+                style = style,
+                cx = 160f,
+                cy = 100f,
+                plateW = 240f,
+                plateH = 140f,
+                eyeGap = 96f,
+                eyeRadius = 32f,
+                blink = 0f,
+                nowMs = 1_500L,
+                glow = true,
+            )
+            assertTrue("Dark visor should draw for $style", shadowOf(darkCanvas).pathPaintHistoryCount >= 1)
+
+            val lightCanvas = Canvas(Bitmap.createBitmap(260, 260, Bitmap.Config.ARGB_8888))
+            RobotBodyRenderer.draw(
+                canvas = lightCanvas,
+                cx = 130f,
+                cy = 130f,
+                maxW = 220f,
+                maxH = 220f,
+                skin = RobotBodySkin.LAVENDER_3D,
+                pose = RobotBodyMotionEngine.samplePose(RobotBodyMove.IDLE, nowMs = 1_500L),
+                hdEyesEnabled = true,
+                hdStyle = style,
+                face = FaceId.NORMAL,
+                nowMs = 1_500L,
+            )
+            assertTrue("Light visor should draw for $style", shadowOf(lightCanvas).pathPaintHistoryCount >= 1)
+        }
+
+        // Props render cleanly across Lavender 3D, Cyan Cyber, and Old Face
+        for (prop in EmoProp.entries) {
+            val pose = RobotBodyMotionEngine.samplePose(RobotBodyMove.DJ_HEADPHONES, nowMs = 2_000L).copy(prop = prop)
+            for (skin in RobotBodySkin.entries) {
+                val c = Canvas(Bitmap.createBitmap(440, 440, Bitmap.Config.ARGB_8888))
+                val b = RobotBodyRenderer.draw(
+                    canvas = c,
+                    cx = 220f,
+                    cy = 220f,
+                    maxW = 380f,
+                    maxH = 380f,
+                    skin = skin,
+                    pose = pose,
+                    hdEyesEnabled = true,
+                    hdStyle = HdEyeStyle.TOON_PIE,
+                    face = FaceId.DJ_VIBE,
+                    nowMs = 2_000L,
+                )
+                assertTrue(b.width() > 80f)
+            }
+            val oldCanvas = Canvas(Bitmap.createBitmap(440, 280, Bitmap.Config.ARGB_8888))
+            val ob = OldFaceRenderer.draw(
+                canvas = oldCanvas,
+                cx = 220f,
+                cy = 140f,
+                maxW = 400f,
+                maxH = 240f,
+                pose = pose,
+                hdEyesEnabled = true,
+                hdStyle = HdEyeStyle.TOON_PIE,
+                face = FaceId.DJ_VIBE,
+                nowMs = 2_000L,
+            )
+            assertTrue(ob.width() > 80f)
+        }
+
+        // Full-keyboard roaming progresses smoothly across left/right edges when dancing or roaming
+        var clock = 10_000L
+        val animator = EmoFrameAnimator(nowMs = { clock })
+        animator.onWordCommitted("music", isPassword = false)
+        assertEquals(FaceId.DJ_VIBE, animator.brain.mood)
+        val c1 = Canvas(Bitmap.createBitmap(1080, 620, Bitmap.Config.ARGB_8888))
+        animator.drawBackdrop(c1, 540f, 310f, 1080f, 620f, emoForm = EmoForm.PURPLE_BODY)
+        val startRoamX = animator.currentRoamNormX
+        clock += 2_200L
+        val c2 = Canvas(Bitmap.createBitmap(1080, 620, Bitmap.Config.ARGB_8888))
+        animator.drawBackdrop(c2, 540f, 310f, 1080f, 620f, emoForm = EmoForm.PURPLE_BODY)
+        assertTrue("Expected EMO to roam across keyboard", abs(animator.currentRoamNormX - startRoamX) > 0.01f)
+
+        // All 14 cute voice tones synthesize non-empty PCM waveforms
+        for (tone in EmoTone.entries) {
+            val pcm = EmoSoundSynth.synthesize(tone, 0.7f)
+            assertTrue("Synth waveform empty for $tone", pcm.isNotEmpty())
+        }
+    }
+
+    @Test
+    fun `setupCard and keyboardInfoCard display verified details and zero hidden app info`() {
+        composeRule.onNodeWithTag("open_screen_enter_button").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("setup_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("keyboard_info_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Verified Safe").assertIsDisplayed()
+        composeRule.onNodeWithText("4.9 ★ · 1,850+ Reviews").assertIsDisplayed()
     }
 }

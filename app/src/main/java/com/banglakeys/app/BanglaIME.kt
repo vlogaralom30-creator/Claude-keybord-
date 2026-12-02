@@ -98,6 +98,7 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
         startSecretClipboardListener()
         voice = VoiceInput(this)
         voice.listener = this
+        com.banglakeys.app.robot.EmoRoamingOverlayController.init(this)
     }
 
     override fun onDestroy() {

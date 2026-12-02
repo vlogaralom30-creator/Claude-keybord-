@@ -1,6 +1,8 @@
 package com.banglakeys.app
 
 import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -75,8 +77,13 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.banglakeys.app.robot.EmoBrainHub
 import com.banglakeys.app.robot.EmoForm
+import com.banglakeys.app.robot.EmoProp
+import com.banglakeys.app.robot.EmoRoamingOverlayController
+import com.banglakeys.app.robot.EmoSoundSynth
+import com.banglakeys.app.robot.EmoTone
 import com.banglakeys.app.robot.EmoVisualMode
 import com.banglakeys.app.robot.HdEyeStyle
+import com.banglakeys.app.robot.PropSource
 import com.banglakeys.app.robot.RobotBodyMove
 import com.banglakeys.app.robot.RobotBodySkin
 import java.util.Calendar
@@ -98,8 +105,13 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
     var keyAlpha by remember { mutableIntStateOf(ThemeStore.imageAlpha(ctx)) }
     var dim by remember { mutableIntStateOf(ThemeStore.imageDim(ctx)) }
     var emoAlpha by remember { mutableIntStateOf(ThemeStore.emoKeyAlpha(ctx)) }
-    var emoForm by remember { mutableStateOf(AssistantPrefs.emoForm(ctx)) }
+    var emoForm by remember { mutableStateOf(ThemeStore.resolveActiveEmoForm(ctx)) }
     var emoVisualMode by remember { mutableStateOf(AssistantPrefs.emoVisualMode(ctx)) }
+    var activeProp by remember { mutableStateOf(EmoBrainHub.brain.effectiveProp()) }
+    var autoPropsEnabled by remember { mutableStateOf(AssistantPrefs.emoAutoPropsEnabled(ctx)) }
+    var screenRoamEnabled by remember { mutableStateOf(AssistantPrefs.emoScreenRoamEnabled(ctx)) }
+    var roamingOutside by remember { mutableStateOf(EmoBrainHub.isRoamingOutside) }
+    var lifeActivity by remember { mutableStateOf(EmoBrainHub.brain.lifeActivity) }
 
     var autoMode by remember { mutableStateOf(ThemeAutoSwitcher.getMode(ctx)) }
     var cadence by remember { mutableStateOf(ThemeAutoSwitcher.getCadence(ctx)) }
@@ -109,16 +121,32 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
     var showPoolPicker by remember { mutableStateOf(false) }
 
     LaunchedEffect(refreshKey) {
+        EmoRoamingOverlayController.init(ctx)
         selected = ThemeStore.selectedId(ctx)
         hasImage = ThemeStore.hasCustomImage(ctx)
         emoAlpha = ThemeStore.emoKeyAlpha(ctx)
-        emoForm = AssistantPrefs.emoForm(ctx)
+        emoForm = ThemeStore.resolveActiveEmoForm(ctx)
         emoVisualMode = AssistantPrefs.emoVisualMode(ctx)
+        activeProp = EmoBrainHub.brain.effectiveProp()
+        autoPropsEnabled = AssistantPrefs.emoAutoPropsEnabled(ctx)
+        screenRoamEnabled = AssistantPrefs.emoScreenRoamEnabled(ctx)
+        roamingOutside = EmoBrainHub.isRoamingOutside
+        lifeActivity = EmoBrainHub.brain.lifeActivity
         autoMode = ThemeAutoSwitcher.getMode(ctx)
         cadence = ThemeAutoSwitcher.getCadence(ctx)
         poolIds = ThemeAutoSwitcher.getPoolIds(ctx)
         usageProgress = ThemeAutoSwitcher.usageProgress(ctx)
         statusText = ThemeAutoSwitcher.statusSummary(ctx)
+    }
+
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        val listener: () -> Unit = {
+            activeProp = EmoBrainHub.brain.effectiveProp()
+            roamingOutside = EmoBrainHub.isRoamingOutside
+            lifeActivity = EmoBrainHub.brain.lifeActivity
+        }
+        EmoBrainHub.addListener(listener)
+        onDispose { EmoBrainHub.removeListener(listener) }
     }
 
     val refreshAutoStatus = {
@@ -227,6 +255,7 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                                 }
                                 ThemeStore.setSelectedId(ctx, t.id)
                                 selected = t.id
+                                emoForm = ThemeStore.resolveActiveEmoForm(ctx)
                                 refreshAutoStatus()
                                 onChanged()
                             }
@@ -311,7 +340,7 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                 }
             }
 
-            if (resolvedNow.id == Themes.EMO_ID) {
+            if (Themes.isEmoThemeId(resolvedNow.id)) {
                 Surface(
                     color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
                     shape = RoundedCornerShape(14.dp),
@@ -321,12 +350,33 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(
-                            text = if (isBn) "🤖 ৩টি ইমো রূপ ও গ্লাস কী কন্ট্রোল (লাইভ কিবোর্ড সিঙ্ক)"
-                            else "🤖 3 EMO Forms & Glass Key Controls (Live Keyboard Sync)",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = if (isBn) "🤖 ৪টি ইমো থিম ও লাইভ ব্রেইন"
+                                else "🤖 4 EMO Themes & Autonomous Brain",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                            )
+                            Surface(
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                shape = RoundedCornerShape(99.dp),
+                                modifier = Modifier.testTag("emo_brain_activity_badge"),
+                            ) {
+                                val propTxt = if (activeProp != EmoProp.NONE) " · ${activeProp.badge}" else ""
+                                Text(
+                                    text = "${lifeActivity.badge} ${lifeActivity.label(isBn)}$propTxt",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -337,13 +387,16 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                                     EmoForm.PURPLE_BODY -> "emo_theme_skin_lavender"
                                     EmoForm.BLUE_BODY -> "emo_theme_skin_cyan"
                                     EmoForm.OLD_FACE -> "emo_theme_skin_old_face"
+                                    EmoForm.SLIME_V4 -> "emo_theme_skin_slime_v4"
                                 }
                                 FilterChip(
                                     selected = emoForm == form,
                                     onClick = {
                                         emoForm = form
                                         AssistantPrefs.setEmoForm(ctx, form)
+                                        selected = ThemeStore.selectedId(ctx)
                                         EmoBrainHub.triggerTapHop()
+                                        refreshAutoStatus()
                                         onChanged()
                                     },
                                     label = {
@@ -405,6 +458,11 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                             ) { Text(if (isBn) "🤖 অটো" else "🤖 Auto") }
                             listOf(
                                 RobotBodyMove.JUMP_WAVE,
+                                RobotBodyMove.DJ_HEADPHONES,
+                                RobotBodyMove.GUITAR_ROCK,
+                                RobotBodyMove.MIC_KARAOKE,
+                                RobotBodyMove.MOONWALK_ROAM,
+                                RobotBodyMove.PARTY_BOUNCE,
                                 RobotBodyMove.BOOGIE_DANCE,
                                 RobotBodyMove.SHY_PEEK,
                                 RobotBodyMove.HAPPY_SPIN,
@@ -415,7 +473,23 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                                 RobotBodyMove.DIZZY_WOBBLE,
                             ).forEach { move ->
                                 OutlinedButton(
-                                    onClick = { EmoBrainHub.playBodyMove(move) },
+                                    onClick = {
+                                        EmoBrainHub.playBodyMove(move)
+                                        if (move.defaultProp != EmoProp.NONE) {
+                                            activeProp = move.defaultProp
+                                        }
+                                        if (AssistantPrefs.emoVoiceSfxEnabled(ctx)) {
+                                            val tone = when (move) {
+                                                RobotBodyMove.DJ_HEADPHONES -> EmoTone.DJ_GROOVE
+                                                RobotBodyMove.GUITAR_ROCK -> EmoTone.GUITAR_CHORD
+                                                RobotBodyMove.MIC_KARAOKE -> EmoTone.MIC_MELODY
+                                                RobotBodyMove.PARTY_BOUNCE, RobotBodyMove.BOOGIE_DANCE, RobotBodyMove.MOONWALK_ROAM -> EmoTone.CUTE_GIGGLE
+                                                else -> EmoTone.HAPPY_CHIRP
+                                            }
+                                            EmoSoundSynth.play(tone)
+                                        }
+                                        onChanged()
+                                    },
                                     modifier = Modifier
                                         .minimumInteractiveComponentSize()
                                         .testTag("emo_theme_move_${move.name.lowercase()}"),
@@ -425,8 +499,187 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                             }
                         }
 
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = if (isBn) "🎸 প্রপস (অটো ব্রেইন + ম্যানুয়াল, ৪টি থিমেই চলে):"
+                                else "🎸 Stage Props (Auto Brain + Manual, all 4 themes):",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                            )
+                            val propSrcLabel = if (EmoBrainHub.brain.propSource == PropSource.AUTO_BRAIN && activeProp != EmoProp.NONE) {
+                                if (isBn) "ব্রেইন অটো" else "Brain Auto"
+                            } else if (activeProp != EmoProp.NONE) {
+                                if (isBn) "পিন করা" else "Pinned"
+                            } else ""
+                            if (propSrcLabel.isNotEmpty()) {
+                                Text(
+                                    text = propSrcLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            EmoProp.entries.forEach { prop ->
+                                FilterChip(
+                                    selected = activeProp == prop,
+                                    onClick = {
+                                        activeProp = prop
+                                        EmoBrainHub.setProp(prop)
+                                        if (AssistantPrefs.emoVoiceSfxEnabled(ctx)) {
+                                            val tone = when (prop) {
+                                                EmoProp.HEADPHONES -> EmoTone.DJ_GROOVE
+                                                EmoProp.MIC -> EmoTone.MIC_MELODY
+                                                EmoProp.GUITAR -> EmoTone.GUITAR_CHORD
+                                                EmoProp.NONE -> EmoTone.WAKE_CHIME
+                                            }
+                                            EmoSoundSynth.play(tone)
+                                        }
+                                        onChanged()
+                                    },
+                                    label = { Text("${prop.badge} ${prop.label(isBn)}") },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("emo_theme_prop_${prop.name.lowercase()}"),
+                                )
+                            }
+                            FilledTonalButton(
+                                onClick = {
+                                    EmoSoundSynth.play(EmoTone.CUTE_GIGGLE)
+                                    EmoBrainHub.express(
+                                        face = com.banglakeys.app.robot.FaceId.GIGGLE,
+                                        speech = if (isBn) "হিহি! চলো খেলি!" else "Hehe! Let's play!",
+                                        forceSpeech = true,
+                                    )
+                                    onChanged()
+                                },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("emo_theme_cute_voice"),
+                            ) {
+                                Text(if (isBn) "🎵 কিউট ভয়েস" else "🎵 Cute Voice")
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text(
+                                    text = if (isBn) "🧠 অটো প্রপস ও নিজের ইচ্ছায় কাজ"
+                                    else "🧠 Autonomous Brain Props",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                Text(
+                                    text = if (isBn) "ইমো মন চাইলে নিজেই হেডফোন, গিটার বা মাইক তুলে নেবে"
+                                    else "EMO picks up headphones, guitar, or mic on its own rhythm",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Switch(
+                                checked = autoPropsEnabled,
+                                onCheckedChange = { enabled ->
+                                    autoPropsEnabled = enabled
+                                    AssistantPrefs.setEmoAutoPropsEnabled(ctx, enabled)
+                                    EmoRoamingOverlayController.syncBrainFlags(ctx)
+                                },
+                                modifier = Modifier.minimumInteractiveComponentSize().testTag("emo_auto_props_switch"),
+                            )
+                        }
+
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth().testTag("emo_free_roam_panel"),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                        Text(
+                                            text = if (isBn) "🐾 ফুল-স্ক্রিন ফ্রি রোম (কিবোর্ডের বাইরে)"
+                                            else "🐾 Full-Screen Free Roam",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                        Text(
+                                            text = if (isBn) "ওভারলে অনুমতি থাকলে EMO চাইলে স্ক্রিনজুড়ে ঘুরতে পারবে"
+                                            else "With Overlay permission, EMO steps out and roams over any screen",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Switch(
+                                        checked = screenRoamEnabled,
+                                        onCheckedChange = { enabled ->
+                                            screenRoamEnabled = enabled
+                                            AssistantPrefs.setEmoScreenRoamEnabled(ctx, enabled)
+                                            EmoRoamingOverlayController.syncBrainFlags(ctx)
+                                        },
+                                        modifier = Modifier.minimumInteractiveComponentSize().testTag("emo_screen_roam_switch"),
+                                    )
+                                }
+                                val hasOverlayPerm = AssistantSetup.canOverlay(ctx)
+                                FilledTonalButton(
+                                    onClick = {
+                                        if (!AssistantSetup.canOverlay(ctx)) {
+                                            ctx.startActivity(
+                                                Intent(
+                                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                                    Uri.parse("package:${ctx.packageName}"),
+                                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            )
+                                            Toast.makeText(
+                                                ctx,
+                                                if (isBn) "ইমোর স্ক্রিনে ঘোরার জন্য Overlay অনুমতি দিন"
+                                                else "Grant Display Over Other Apps permission for EMO roaming",
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                        } else {
+                                            val steppedOut = EmoRoamingOverlayController.toggleStepOut(ctx)
+                                            roamingOutside = steppedOut
+                                            onChanged()
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("emo_step_out_button"),
+                                    shape = RoundedCornerShape(10.dp),
+                                ) {
+                                    Text(
+                                        when {
+                                            !hasOverlayPerm -> if (isBn) "🔓 স্ক্রিনে ঘোরার অনুমতি দিন (Overlay)" else "🔓 Allow Screen Roam (Overlay Permission)"
+                                            roamingOutside -> if (isBn) "⌨️ কিবোর্ডে ফিরিয়ে আনুন" else "⌨️ Call EMO Back to Keyboard"
+                                            else -> if (isBn) "🚀 এখনই স্ক্রিনে ঘুরে বেড়াক!" else "🚀 Let EMO Roam Full Screen"
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
                         Text(
-                            text = if (isBn) "👀 ৮টি HD চোখ কিবোর্ডে দেখুন:" else "👀 Preview 8 HD Eyes on Keyboard:",
+                            text = if (isBn) "👀 ১২টি HD ও কার্টুন চোখ কিবোর্ডে দেখুন:" else "👀 Preview 12 HD & Toon Eyes on Keyboard:",
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -437,7 +690,13 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                         ) {
                             HdEyeStyle.entries.forEach { style ->
                                 OutlinedButton(
-                                    onClick = { EmoBrainHub.playHdEye(style) },
+                                    onClick = {
+                                        EmoBrainHub.playHdEye(style)
+                                        if (AssistantPrefs.emoVoiceSfxEnabled(ctx)) {
+                                            EmoSoundSynth.play(EmoTone.SHY_CHIRP)
+                                        }
+                                        onChanged()
+                                    },
                                     modifier = Modifier
                                         .minimumInteractiveComponentSize()
                                         .testTag("emo_theme_eye_${style.name.lowercase()}"),
@@ -472,7 +731,7 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                             modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("emo_open_all_faces_button"),
                             shape = RoundedCornerShape(12.dp),
                         ) {
-                            Text(if (isBn) "সব ৩২টি ইমো ফেস দেখুন" else "View All 32 EMO Faces")
+                            Text(if (isBn) "সব ৪০টি ইমো ফেস দেখুন" else "View All 40 EMO Faces")
                         }
                     }
                 }
@@ -803,8 +1062,8 @@ private fun ThemePreview(t: KeyboardTheme) {
     val ctx = LocalContext.current
     val bgImg = remember(t.id) { t.bgAsset?.let { ThemeStore.assetBitmap(it)?.asImageBitmap() } }
     val tileImgs = remember(t.id) { t.keyTiles.mapNotNull { ThemeStore.assetBitmap(it)?.asImageBitmap() } }
-    val emoForm = if (t.id == Themes.EMO_ID) AssistantPrefs.emoForm(ctx) else EmoForm.BLUE_BODY
-    val emoSkin = emoForm.bodySkin
+    val previewEmoForm = Themes.emoFormForTheme(t.id)
+    val emoSkin = (previewEmoForm ?: EmoForm.BLUE_BODY).bodySkin
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
@@ -816,17 +1075,22 @@ private fun ThemePreview(t: KeyboardTheme) {
             drawImage(bgImg, dstSize = IntSize(size.width.toInt(), size.height.toInt()))
         } else if (t.usesImage) {
             drawRect(Brush.linearGradient(listOf(Color(0xFF5B86E5), Color(0xFF36D1DC), Color(0xFFF7797D))))
-        } else if (t.id == Themes.EMO_ID && emoForm == EmoForm.PURPLE_BODY) {
+        } else if (previewEmoForm == EmoForm.PURPLE_BODY) {
             drawRect(Brush.verticalGradient(listOf(Color(0xFF171029), Color(0xFF07050D))))
+        } else if (previewEmoForm == EmoForm.SLIME_V4) {
+            drawRect(Brush.verticalGradient(listOf(Color(0xFF1A293A), Color(0xFF0C151F))))
         } else if (t.bgTop != 0 && t.bgBottom != 0) {
             drawRect(Brush.verticalGradient(listOf(Color(t.bgTop), Color(t.bgBottom))))
         } else {
             drawRect(Color(t.bg))
         }
 
-        if (t.id == Themes.EMO_ID) {
-            val isLavender = emoForm == EmoForm.PURPLE_BODY
-            val glow = if (isLavender) Color(0xFFC4A1FF) else Color(t.accent)
+        if (previewEmoForm != null) {
+            val glow = when (previewEmoForm) {
+                EmoForm.PURPLE_BODY -> Color(0xFFC4A1FF)
+                EmoForm.SLIME_V4 -> Color(0xFF79C4FF)
+                else -> Color(t.accent)
+            }
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(glow.copy(alpha = 0.36f), Color.Transparent),
@@ -836,68 +1100,118 @@ private fun ThemePreview(t: KeyboardTheme) {
                 radius = size.width * 0.48f,
                 center = Offset(size.width / 2f, size.height / 2f),
             )
-            if (emoForm == EmoForm.OLD_FACE) {
-                // Classic wide rounded-rectangle glowing cyan Old EMO Visor
-                val pw = size.width * 0.72f
-                val ph = size.height * 0.68f
-                val px = (size.width - pw) / 2f
-                val py = (size.height - ph) / 2f
-                val cr = CornerRadius(10.dp.toPx(), 10.dp.toPx())
-                drawRoundRect(
-                    color = Color(0xDD0A1522),
-                    topLeft = Offset(px, py),
-                    size = Size(pw, ph),
-                    cornerRadius = cr,
-                )
-                drawRoundRect(
-                    color = Color(0x9936D1FF),
-                    topLeft = Offset(px, py),
-                    size = Size(pw, ph),
-                    cornerRadius = cr,
-                    style = Stroke(1.3.dp.toPx()),
-                )
-                drawRoundRect(
-                    color = Color(0xFF36D1FF),
-                    topLeft = Offset(px + pw * 0.25f, py + ph * 0.28f),
-                    size = Size(4.dp.toPx(), ph * 0.40f),
-                    cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
-                )
-                drawRoundRect(
-                    color = Color(0xFF36D1FF),
-                    topLeft = Offset(px + pw * 0.68f, py + ph * 0.28f),
-                    size = Size(4.dp.toPx(), ph * 0.40f),
-                    cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
-                )
-            } else {
-                // Mini chubby full-body silhouette behind mini keys
-                val bw = size.width * 0.44f
-                val bh = size.height * 0.64f
-                val bx = (size.width - bw) / 2f
-                val by = size.height * 0.24f
-                drawCircle(
-                    color = Color(emoSkin.bodyCore),
-                    radius = 4.dp.toPx(),
-                    center = Offset(bx + bw * 0.28f, by - 4.dp.toPx()),
-                )
-                drawRoundRect(
-                    color = Color(emoSkin.bodyCore),
-                    topLeft = Offset(bx, by),
-                    size = Size(bw, bh),
-                    cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx()),
-                )
-                val vw = bw * 0.72f
-                val vh = bh * 0.50f
-                val vx = (size.width - vw) / 2f
-                val vy = by + bh * 0.22f
-                drawRoundRect(
-                    color = Color(emoSkin.visorTop),
-                    topLeft = Offset(vx, vy),
-                    size = Size(vw, vh),
-                    cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx()),
-                )
-                val eyeColor = Color(emoSkin.eyeAccent)
-                drawCircle(eyeColor, radius = 2.6.dp.toPx(), center = Offset(vx + vw * 0.32f, vy + vh * 0.50f))
-                drawCircle(eyeColor, radius = 2.6.dp.toPx(), center = Offset(vx + vw * 0.68f, vy + vh * 0.50f))
+            when (previewEmoForm) {
+                EmoForm.OLD_FACE -> {
+                    // Classic wide rounded-rectangle glowing cyan Old EMO Visor
+                    val pw = size.width * 0.72f
+                    val ph = size.height * 0.68f
+                    val px = (size.width - pw) / 2f
+                    val py = (size.height - ph) / 2f
+                    val cr = CornerRadius(10.dp.toPx(), 10.dp.toPx())
+                    drawRoundRect(
+                        color = Color(0xDD0A1522),
+                        topLeft = Offset(px, py),
+                        size = Size(pw, ph),
+                        cornerRadius = cr,
+                    )
+                    drawRoundRect(
+                        color = Color(0x9936D1FF),
+                        topLeft = Offset(px, py),
+                        size = Size(pw, ph),
+                        cornerRadius = cr,
+                        style = Stroke(1.3.dp.toPx()),
+                    )
+                    drawRoundRect(
+                        color = Color(0xFF36D1FF),
+                        topLeft = Offset(px + pw * 0.25f, py + ph * 0.28f),
+                        size = Size(4.dp.toPx(), ph * 0.40f),
+                        cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+                    )
+                    drawRoundRect(
+                        color = Color(0xFF36D1FF),
+                        topLeft = Offset(px + pw * 0.68f, py + ph * 0.28f),
+                        size = Size(4.dp.toPx(), ph * 0.40f),
+                        cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+                    )
+                }
+                EmoForm.SLIME_V4 -> {
+                    // Classic Sky Blue Slime dome with dark oval shadow, glossy rim & dark oval eyes
+                    val sw = size.width * 0.50f
+                    val sh = size.height * 0.58f
+                    val sx = (size.width - sw) / 2f
+                    val sy = size.height * 0.24f
+                    drawOval(
+                        color = Color(0xCC06090F),
+                        topLeft = Offset(sx + sw * 0.08f, sy + sh - 2.dp.toPx()),
+                        size = Size(sw * 0.84f, 6.dp.toPx()),
+                    )
+                    drawOval(
+                        color = Color(0xFFFFFFFF),
+                        topLeft = Offset(sx + sw * 0.08f, sy + sh - 2.dp.toPx()),
+                        size = Size(sw * 0.84f, 6.dp.toPx()),
+                        style = Stroke(0.9.dp.toPx()),
+                    )
+                    drawRoundRect(
+                        brush = Brush.verticalGradient(listOf(Color(0xFFB5E4FF), Color(0xFF59ADEC))),
+                        topLeft = Offset(sx, sy),
+                        size = Size(sw, sh),
+                        cornerRadius = CornerRadius(sh * 0.52f, sh * 0.52f),
+                    )
+                    drawRoundRect(
+                        color = Color(0xFFFFFFFF),
+                        topLeft = Offset(sx, sy),
+                        size = Size(sw, sh),
+                        cornerRadius = CornerRadius(sh * 0.52f, sh * 0.52f),
+                        style = Stroke(1.3.dp.toPx()),
+                    )
+                    // Specular highlight
+                    drawOval(
+                        color = Color(0xCCFFFFFF),
+                        topLeft = Offset(sx + sw * 0.16f, sy + sh * 0.14f),
+                        size = Size(sw * 0.26f, sh * 0.22f),
+                    )
+                    // Classic dark oval eyes with white catchlight
+                    val ex1 = sx + sw * 0.36f
+                    val ex2 = sx + sw * 0.64f
+                    val ey = sy + sh * 0.36f
+                    val ew = 4.2.dp.toPx()
+                    val eh = 7.dp.toPx()
+                    drawOval(Color(0xFF0B1018), Offset(ex1 - ew / 2f, ey - eh / 2f), Size(ew, eh))
+                    drawOval(Color(0xFF0B1018), Offset(ex2 - ew / 2f, ey - eh / 2f), Size(ew, eh))
+                    drawCircle(Color.White, radius = 1.1.dp.toPx(), center = Offset(ex1 - 0.5.dp.toPx(), ey - 1.5.dp.toPx()))
+                    drawCircle(Color.White, radius = 1.1.dp.toPx(), center = Offset(ex2 - 0.5.dp.toPx(), ey - 1.5.dp.toPx()))
+                }
+                else -> {
+                    // Mini chubby full-body silhouette behind mini keys (Purple or Blue)
+                    val bw = size.width * 0.44f
+                    val bh = size.height * 0.64f
+                    val bx = (size.width - bw) / 2f
+                    val by = size.height * 0.24f
+                    drawCircle(
+                        color = Color(emoSkin.bodyCore),
+                        radius = 4.dp.toPx(),
+                        center = Offset(bx + bw * 0.28f, by - 4.dp.toPx()),
+                    )
+                    drawRoundRect(
+                        color = Color(emoSkin.bodyCore),
+                        topLeft = Offset(bx, by),
+                        size = Size(bw, bh),
+                        cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx()),
+                    )
+                    val vw = bw * 0.72f
+                    val vh = bh * 0.50f
+                    val vx = (size.width - vw) / 2f
+                    val vy = by + bh * 0.22f
+                    drawRoundRect(
+                        color = Color(emoSkin.visorTop),
+                        topLeft = Offset(vx, vy),
+                        size = Size(vw, vh),
+                        cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx()),
+                    )
+                    val eyeColor = Color(emoSkin.eyeAccent)
+                    drawCircle(eyeColor, radius = 2.6.dp.toPx(), center = Offset(vx + vw * 0.32f, vy + vh * 0.50f))
+                    drawCircle(eyeColor, radius = 2.6.dp.toPx(), center = Offset(vx + vw * 0.68f, vy + vh * 0.50f))
+                }
             }
         }
 

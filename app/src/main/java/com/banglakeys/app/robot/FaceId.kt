@@ -44,7 +44,17 @@ enum class FaceId(val en: String, val bn: String, val tag: Char) {
     SHOUT("Shout", "চিৎকার", 'n'),
     WINK_KISS("Wink Kiss", "ফ্লাইং কিস", 'p'),
     BORED("Bored", "বিরক্ত", 'n'),
-    BEAMING("Beaming", "প্রাণখোলা হাসি", 'p');
+    BEAMING("Beaming", "প্রাণখোলা হাসি", 'p'),
+
+    // Retro Toon & Music 8 (Reference 3 + Dances)
+    PIE_WINK("Pie Wink", "পাই উইঙ্ক", 'f'),
+    PIE_GLARE("Fierce Glare", "কড়া চাহনি", 'n'),
+    HALF_LID("Half Lid", "ঢুলুঢুলু", 'u'),
+    STUNNED_SLITS("Stunned Slits", "থতমত", 'r'),
+    TALL_TOON("Tall Toon", "কার্টুন চোখ", 'f'),
+    DJ_VIBE("DJ Vibe", "ডিজে ভাইব", 'p'),
+    ROCK_STAR("Rock Star", "রক স্টার", 'p'),
+    SING_LA("Singing", "গান গাইছে", 'p');
 
     fun label(isBn: Boolean = AppLocale.isCurrentBangla): String = if (isBn) bn else en
 
@@ -53,6 +63,7 @@ enum class FaceId(val en: String, val bn: String, val tag: Char) {
 
     companion object {
         val CLASSIC_12: List<FaceId> get() = entries.subList(0, 12)
-        val EXPRESSIVE_20: List<FaceId> get() = entries.subList(12, entries.size)
+        val EXPRESSIVE_20: List<FaceId> get() = entries.subList(12, 32)
+        val TOON_EXTRA: List<FaceId> get() = entries.subList(32, entries.size)
     }
 }

@@ -553,8 +553,68 @@ class EmoLiveReactor(context: Context) {
             RobotEvent.Charging, RobotEvent.Bright, RobotEvent.FaceUp -> {
                 voice.react(EmoEventReaction(EmoTone.WAKE_CHIME, null), soft)
             }
-            RobotEvent.KeywordLaugh, RobotEvent.KeywordKiss, RobotEvent.KeywordCute -> {
-                voice.react(EmoEventReaction(EmoTone.HAPPY_CHIRP, null), soft)
+            RobotEvent.KeywordLaugh, RobotEvent.KeywordCute -> {
+                voice.react(
+                    EmoEventReaction(
+                        EmoTone.CUTE_GIGGLE,
+                        AppLocale.pick(appCtx, "Hehe, so cute!", "হিহি, খুব কিউট!"),
+                    ),
+                    soft,
+                )
+            }
+            RobotEvent.KeywordKiss -> {
+                voice.react(EmoEventReaction(EmoTone.KISS_SQUEAK, AppLocale.pick(appCtx, "Mwah!", "উম্মাহ!")), soft)
+            }
+            RobotEvent.KeywordDance, RobotEvent.KeywordParty -> {
+                voice.react(
+                    EmoEventReaction(
+                        EmoTone.CUTE_GIGGLE,
+                        AppLocale.pick(appCtx, "Yay, party dance!", "ইয়ে, চলো নাচি!"),
+                    ),
+                    soft,
+                )
+                EmoHaptics.tapPulse(appCtx)
+            }
+            RobotEvent.KeywordMusic -> {
+                voice.react(
+                    EmoEventReaction(
+                        EmoTone.DJ_GROOVE,
+                        AppLocale.pick(appCtx, "DJ beat drop!", "ডিজে বিট চলছে!"),
+                    ),
+                    soft,
+                )
+                EmoHaptics.tapPulse(appCtx)
+            }
+            RobotEvent.KeywordGuitar -> {
+                voice.react(
+                    EmoEventReaction(
+                        EmoTone.GUITAR_CHORD,
+                        AppLocale.pick(appCtx, "Rock and roll!", "রক অ্যান্ড রোল!"),
+                    ),
+                    soft,
+                )
+                EmoHaptics.heartbeat(appCtx)
+            }
+            RobotEvent.KeywordSing -> {
+                voice.react(
+                    EmoEventReaction(
+                        EmoTone.MIC_MELODY,
+                        AppLocale.pick(appCtx, "La la la!", "লা লা লা!"),
+                    ),
+                    soft,
+                )
+            }
+            RobotEvent.KeywordCool -> {
+                voice.react(EmoEventReaction(EmoTone.SHY_CHIRP, null), soft)
+            }
+            RobotEvent.KeywordSleepy -> {
+                voice.react(
+                    EmoEventReaction(
+                        EmoTone.YAWN_SLEEP,
+                        AppLocale.pick(appCtx, "Sleepy time...", "ঘুম পাচ্ছে..."),
+                    ),
+                    softNearEar = true,
+                )
             }
             RobotEvent.KeywordShock -> {
                 voice.react(EmoEventReaction(EmoTone.CURIOUS_BLIP, null), soft)

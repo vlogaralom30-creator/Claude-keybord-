@@ -13,6 +13,22 @@ enum class BodyEffect {
 }
 
 /**
+ * ৩টি EMO রূপে ব্যবহারযোগ্য ড্যান্স ও মিউজিক প্রপস (Headphones, Mic, Guitar)।
+ */
+enum class EmoProp(
+    val titleBn: String,
+    val titleEn: String,
+    val badge: String,
+) {
+    NONE("স্বাভাবিক", "None", "✨"),
+    HEADPHONES("হেডফোন", "Headphones", "🎧"),
+    MIC("মাইক", "Mic", "🎤"),
+    GUITAR("গিটার", "Guitar", "🎸");
+
+    fun label(isBn: Boolean = com.banglakeys.app.AppLocale.isCurrentBangla): String = if (isBn) titleBn else titleEn
+}
+
+/**
  * ফোনের রিয়েল-টাইম বডি সেন্সর ও ইন্দ্রিয় অবস্থা।
  */
 data class EmoBodyState(
@@ -34,6 +50,7 @@ data class EmoBodyState(
     val lastImpactG: Float = 9.8f,
     val lastEffect: BodyEffect = BodyEffect.NONE,
     val lastEffectAtMs: Long = 0L,
+    val activeProp: EmoProp = EmoProp.NONE,
 ) {
     fun combinedGazeX(): Float =
         (if (cameraEyesActive && faceDetected) camGazeX * 0.85f + tiltGazeX * 0.15f else tiltGazeX)

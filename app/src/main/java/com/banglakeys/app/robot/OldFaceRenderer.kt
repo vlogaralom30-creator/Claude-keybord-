@@ -237,6 +237,20 @@ object OldFaceRenderer {
             }
         }
 
+        // 8. Interactive Stage Props (Headphones, Mic, Guitar) on Classic Old Visor
+        EmoPropRenderer.draw(
+            canvas = canvas,
+            cx = drawCx,
+            cy = drawCy,
+            bodyW = plateW,
+            bodyH = plateH,
+            prop = pose.prop,
+            accentColor = accentColor,
+            isLightVisor = false,
+            isOldFace = true,
+            nowMs = nowMs,
+        )
+
         canvas.restore()
 
         return RectF(

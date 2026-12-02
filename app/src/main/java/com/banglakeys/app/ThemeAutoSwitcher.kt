@@ -89,10 +89,10 @@ object ThemeAutoSwitcher {
         "glass_frost", "manga_ink", "warm_clay", "aurora_light", "violet_ink", "teal_noir",
     )
     private val EVENING_ORDER = listOf(
-        "sunset_glass", "ocean_glass", "violet_ink", "teal_noir", "forest_night", "grass_blocks", "sticker_night",
+        Themes.EMO_PURPLE_ID, Themes.EMO_SLIME_ID, "sunset_glass", "ocean_glass", "violet_ink", "teal_noir", "forest_night", "grass_blocks", "sticker_night",
     )
     private val NIGHT_ORDER = listOf(
-        Themes.EMO_ID, "amoled", "neon_cyber", "mint_dark", "graphite", "teal_noir", "pixel_arcade", "forest_night", "ocean_glass",
+        Themes.EMO_BLUE_ID, Themes.EMO_ROBO_ID, Themes.EMO_PURPLE_ID, Themes.EMO_SLIME_ID, "amoled", "neon_cyber", "mint_dark", "graphite", "teal_noir", "pixel_arcade", "forest_night", "ocean_glass",
     )
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

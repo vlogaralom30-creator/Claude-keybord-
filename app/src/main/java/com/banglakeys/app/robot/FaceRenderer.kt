@@ -730,6 +730,178 @@ object FaceRenderer {
                 }
                 drawOpenSmileMouth(mouthY, w = s * 0.40f, h = s * 0.36f)
             }
+
+            // =========================================================================
+            // Retro Cartoon & Stage 8 (Inspired by Classic Rubber-Hose Toon Eyes)
+            // =========================================================================
+
+            // 21. PIE_WINK: notched pie-cut cartoon eye + happy wink + cheeky smile
+            FaceId.PIE_WINK -> {
+                drawBlush(78)
+                strokeStyle(eyePaint, s * 0.15f)
+                drawUpperEye(mx1) {
+                    val r = RectF(mx1 - s * 0.28f, mEyeY - s * 0.28f, mx1 + s * 0.28f, mEyeY + s * 0.28f)
+                    it.addOval(r, Path.Direction.CW)
+                }
+                eyePaint.style = Paint.Style.FILL
+                drawUpperEye(mx1) {
+                    val pr = s * 0.17f
+                    val px = mx1 + s * 0.08f
+                    val r = RectF(px - pr, mEyeY - pr, px + pr, mEyeY + pr)
+                    it.moveTo(px, mEyeY)
+                    it.arcTo(r, 32f, 296f, false)
+                    it.close()
+                }
+                strokeStyle(eyePaint, s * 0.16f)
+                drawUpperEye(mx2) {
+                    val r = RectF(mx2 - s * 0.28f, mEyeY - s * 0.12f, mx2 + s * 0.28f, mEyeY + s * 0.36f)
+                    it.addArc(r, 195f, 150f)
+                }
+                drawSmileCurve(mouthY, w = s * 0.34f, h = s * 0.22f)
+            }
+
+            // 22. PIE_GLARE: furrowed slanted cartoon brow + pie-cut pupils + smirk frown
+            FaceId.PIE_GLARE -> {
+                for ((x, dir) in listOf(mx1 to -1f, mx2 to 1f)) {
+                    strokeStyle(eyePaint, s * 0.15f)
+                    drawUpperEye(x) {
+                        val r = RectF(x - s * 0.28f, mEyeY - s * 0.14f, x + s * 0.28f, mEyeY + s * 0.32f)
+                        it.addArc(r, 175f, -170f)
+                        it.close()
+                    }
+                    eyePaint.style = Paint.Style.FILL
+                    drawUpperEye(x) {
+                        val pr = s * 0.14f
+                        val px = x + dir * s * 0.06f
+                        val py = mEyeY + s * 0.08f
+                        val r = RectF(px - pr, py - pr, px + pr, py + pr)
+                        it.moveTo(px, py)
+                        it.arcTo(r, 25f, 305f, false)
+                        it.close()
+                    }
+                }
+                drawFrownCurve(mouthY, w = s * 0.30f, h = s * 0.18f)
+            }
+
+            // 23. HALF_LID: heavy sleepy cartoon upper lids + notched lower pupils + soft smile
+            FaceId.HALF_LID -> {
+                for (x in listOf(mx1, mx2)) {
+                    strokeStyle(eyePaint, s * 0.15f)
+                    drawUpperEye(x) {
+                        val r = RectF(x - s * 0.28f, mEyeY - s * 0.26f, x + s * 0.28f, mEyeY + s * 0.28f)
+                        it.addOval(r, Path.Direction.CW)
+                        it.moveTo(x - s * 0.28f, mEyeY - s * 0.02f)
+                        it.quadTo(x, mEyeY - s * 0.10f, x + s * 0.28f, mEyeY - s * 0.02f)
+                    }
+                    eyePaint.style = Paint.Style.FILL
+                    drawUpperEye(x) {
+                        val pr = s * 0.12f
+                        val py = mEyeY + s * 0.11f
+                        val r = RectF(x - pr, py - pr, x + pr, py + pr)
+                        it.moveTo(x, py)
+                        it.arcTo(r, 35f, 290f, false)
+                        it.close()
+                    }
+                }
+                drawSmileCurve(mouthY, w = s * 0.28f, h = s * 0.16f)
+            }
+
+            // 24. STUNNED_SLITS: narrow twin cartoon vertical slits `||` + tiny O-mouth
+            FaceId.STUNNED_SLITS -> {
+                eyePaint.style = Paint.Style.FILL
+                for (x in listOf(mx1, mx2)) {
+                    drawUpperEye(x) {
+                        val r = RectF(x - s * 0.09f, mEyeY - s * 0.36f, x + s * 0.09f, mEyeY + s * 0.36f)
+                        it.addRoundRect(r, s * 0.09f, s * 0.09f, Path.Direction.CW)
+                    }
+                }
+                strokeStyle(eyePaint, s * 0.13f)
+                drawMouth {
+                    it.addCircle(eyeCx, mouthY + s * 0.04f, s * 0.14f, Path.Direction.CW)
+                }
+            }
+
+            // 25. TALL_TOON: tall animated rubber-hose ovals + lower eyelashes + cheerful grin
+            FaceId.TALL_TOON -> {
+                drawBlush(65)
+                strokeStyle(eyePaint, s * 0.15f)
+                for (x in listOf(mx1, mx2)) {
+                    drawUpperEye(x) {
+                        val r = RectF(x - s * 0.20f, mEyeY - s * 0.38f, x + s * 0.20f, mEyeY + s * 0.30f)
+                        it.addOval(r, Path.Direction.CW)
+                    }
+                    eyePaint.style = Paint.Style.FILL
+                    drawUpperEye(x) {
+                        val pr = s * 0.13f
+                        val py = mEyeY + s * 0.06f
+                        val r = RectF(x - pr, py - pr, x + pr, py + pr)
+                        it.moveTo(x, py)
+                        it.arcTo(r, 30f, 300f, false)
+                        it.close()
+                    }
+                    strokeStyle(eyePaint, s * 0.15f)
+                }
+                drawSmileCurve(mouthY, w = s * 0.36f, h = s * 0.22f)
+            }
+
+            // 26. DJ_VIBE: cool visor sunglasses shades + smooth groove smile
+            FaceId.DJ_VIBE -> {
+                drawBlush(62)
+                eyePaint.style = Paint.Style.FILL
+                drawUpperEye(mx1) {
+                    val r = RectF(mx1 - s * 0.36f, mEyeY - s * 0.18f, mx1 + s * 0.34f, mEyeY + s * 0.24f)
+                    it.addRoundRect(r, s * 0.14f, s * 0.14f, Path.Direction.CW)
+                }
+                drawUpperEye(mx2) {
+                    val r = RectF(mx2 - s * 0.34f, mEyeY - s * 0.18f, mx2 + s * 0.36f, mEyeY + s * 0.24f)
+                    it.addRoundRect(r, s * 0.14f, s * 0.14f, Path.Direction.CW)
+                }
+                strokeStyle(eyePaint, s * 0.16f)
+                drawUpperEye(eyeCx) {
+                    it.moveTo(mx1 + s * 0.25f, mEyeY - s * 0.04f)
+                    it.lineTo(mx2 - s * 0.25f, mEyeY - s * 0.04f)
+                }
+                drawSmileCurve(mouthY, w = s * 0.34f, h = s * 0.20f)
+            }
+
+            // 27. ROCK_STAR: rockstar star eyes + open rock grin
+            FaceId.ROCK_STAR -> {
+                drawBlush(75)
+                eyePaint.style = Paint.Style.FILL
+                for (x in listOf(mx1, mx2)) {
+                    drawUpperEye(x) {
+                        val outerR = s * 0.30f
+                        val innerR = s * 0.13f
+                        for (i in 0 until 10) {
+                            val rPt = if (i % 2 == 0) outerR else innerR
+                            val ang = Math.toRadians((-90 + i * 36).toDouble())
+                            val px = x + kotlin.math.cos(ang).toFloat() * rPt
+                            val py = mEyeY + kotlin.math.sin(ang).toFloat() * rPt
+                            if (i == 0) it.moveTo(px, py) else it.lineTo(px, py)
+                        }
+                        it.close()
+                    }
+                }
+                drawOpenSmileMouth(mouthY, w = s * 0.38f, h = s * 0.34f)
+            }
+
+            // 28. SING_LA: happy arched eyes + singing open O-mouth + blush
+            FaceId.SING_LA -> {
+                drawBlush(82)
+                strokeStyle(eyePaint, s * 0.16f)
+                for (x in listOf(mx1, mx2)) {
+                    drawUpperEye(x) {
+                        val r = RectF(x - s * 0.26f, mEyeY - s * 0.16f, x + s * 0.26f, mEyeY + s * 0.34f)
+                        it.addArc(r, 200f, 140f)
+                    }
+                }
+                mouthFillPaint.alpha = (baseAlpha * 0.85f).toInt().coerceIn(0, 255)
+                canvas.drawOval(RectF(eyeCx - s * 0.20f, mouthY - s * 0.18f, eyeCx + s * 0.20f, mouthY + s * 0.26f), mouthFillPaint)
+                strokeStyle(eyePaint, s * 0.14f)
+                drawMouth {
+                    it.addOval(RectF(eyeCx - s * 0.20f, mouthY - s * 0.18f, eyeCx + s * 0.20f, mouthY + s * 0.26f), Path.Direction.CW)
+                }
+            }
         }
 
         eyePaint.color = baseColor

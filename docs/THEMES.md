@@ -1,35 +1,29 @@
-# Keyboard Themes
+# Keyboard Themes & 4 Live EMO Themes (`EMO Keys v3.4`)
 
-## নতুন theme যোগ করার নিয়ম
-`KeyboardTheme.kt`-এর `Themes.all` list-এ একটা `KeyboardTheme(...)` যোগ করুন — আর কিছু বদলাতে হবে না।
-Picker-এ card আসবে, keyboard-ও সেই theme আঁকবে।
+## Adding a Standard Theme
+Add a `KeyboardTheme(...)` entry in `KeyboardTheme.kt` inside `Themes.all`. The theme picker card, live keyboard preview, and `ThemeAutoSwitcher` pick it up automatically.
 
-## Style গুলো
-| KeyStyle | চেহারা |
+## Key Styles
+| `KeyStyle` | Appearance |
 |---|---|
-| FLAT | সাধারণ rounded key, optional border/shadow |
-| PIXEL | retro pixel — মোটা outline + bevel (monoFont = true দিলে pixel-ish লেখা) |
-| BLOCK | উপরে ঘাসের স্তর, নিচে মাটি (keyTop = ঘাসের রঙ) |
-| NEON | glow outline (border = neon রঙ) |
-| GLASS | স্বচ্ছ key (bgTop/bgBottom gradient background-এর সাথে ভালো লাগে) |
-| GRADIENT | key-র ভেতরে keyTop → keyBottom gradient |
-| TILE | প্রতিটা key-তে ছোট ছবির tile (`keyTiles` + optional `tileScrim`) |
+| `FLAT` | Clean rounded keycap with optional border and subtle shadow |
+| `PIXEL` | Retro pixel bevel outline with monospace key legends |
+| `BLOCK` | Layered top accent cap over textured body |
+| `NEON` | High-contrast luminous neon outline |
+| `GLASS` | Translucent glass keycaps paired with gradient or live EMO backdrop |
+| `GRADIENT` | Smooth vertical gradient per key |
+| `TILE` | Per-key textured image tile (`keyTiles` + `tileScrim`) |
 
-## My Photo theme
-Picker-এ "🖼️ My Photo" চাপলে photo picker খুলবে। ছবি app-এর ভেতরে ছোট করে রাখা হয়,
-Key স্বচ্ছতা আর ছবির উপর অন্ধকার slider দিয়ে ঠিক করা যায়।
+## 4 Dedicated Live EMO Themes (`Themes.isEmoThemeId`)
+When any EMO theme is active in `ThemePicker.kt` (`emo_purple`, `emo_blue`, `emo_robo`, or `emo_slime`):
+- **Purple EMO (`emo_purple`):** Lavender 3D robot + violet translucent glass keys.
+- **Blue EMO (`emo_blue`):** Cyan 3D robot + ice-blue translucent glass keys.
+- **Old Robo EMO (`emo_robo`):** Classic wide cyber visor + luminous neon cyan keys.
+- **EMO Slime V4 (`emo_slime`):** Glossy Sky Blue Slime (`SlimeRenderer.kt`) + sky-blue glass keys.
+- **Live Brain & Auto Props:** Toggle **Autonomous Brain Props** so EMO picks up `HEADPHONES`, `GUITAR`, or `MIC` on its own rhythm, or manually pin any prop, move, or 12 HD/Toon eye style.
+- **Full-Screen Free Roam:** Toggle **Full-Screen Free Roam** and tap **Let EMO Roam Full Screen** (with Overlay permission) to let EMO roam over any screen; tap blank space inside the keyboard or `⌨️` on the overlay to bring EMO back.
+- **Glass Key Opacity:** Adjust key transparency slider (`ThemeStore.emoKeyAlpha`) so the roaming companion stays clearly visible behind translucent keys.
 
-## কোথায় কী সংরক্ষিত
-- নির্বাচিত theme: SharedPreferences "bk" → `theme`
-- ছবি: app-এর `filesDir/kb_theme_bg.jpg`
-
-## Built-in ছবির theme (base64)
-`ThemeAssets.kt`-এ WebP ছবিগুলো base64 string হিসেবে আছে (মোট ~৩৬ KB), তাই আলাদা asset/drawable file লাগে না।
-- `bgAsset = "teal_bg"` → theme-এর background ছবি
-- `keyTiles = listOf("manga_t1", ...)` + `style = KeyStyle.TILE` → প্রতিটা key-তে ছোট ছবি
-- `tileScrim` → tile-এর উপর স্বচ্ছ সাদা আবরণ (লেখা পড়ার সুবিধার জন্য)
-
-নতুন ছবি যোগ করতে: ছোট WebP বানান (background ~360px, tile ~64x80px) → base64 করে `ThemeAssets.kt`-এ
-`private const val` আর `map`-এ যোগ করুন। প্রতিটা string ৬০,০০০ অক্ষরের কম রাখবেন (JVM limit)।
-
-নতুন ৩টা theme: Teal Noir, Manga Ink, Violet Eye।
+## Custom Photo Theme & Storage
+- Pick any gallery photo via Android Photo Picker (`PickVisualMedia`) — stored privately at `filesDir/kb_theme_bg.jpg` with Key Transparency & Background Dim sliders.
+- Selected theme ID & settings persist in SharedPreferences (`bk`).

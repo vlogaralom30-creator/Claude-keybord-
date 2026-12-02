@@ -1,24 +1,42 @@
 package com.banglakeys.app.robot
 
 import com.banglakeys.app.AppLocale
+import java.util.Calendar
+
+enum class PropSource {
+    NONE,
+    AUTO_BRAIN,
+    USER_PINNED,
+}
+
+enum class EmoLifeActivity(val titleEn: String, val titleBn: String, val badge: String) {
+    RELAXING("Chilling & watching", "আরাম করে দেখছে", "✨"),
+    CURIOUS_LOOKOUT("Looking around curiously", "কৌতূহলী হয়ে দেখছে", "👀"),
+    PLAYFUL_BOUNCE("Playful hopping mood", "খেলাধুলার মুডে লাফাচ্ছে", "🐾"),
+    HEADPHONE_VIBING("Jamming with Headphones", "নিজেই হেডফোন দিয়ে বিট শুনছে", "🎧"),
+    GUITAR_JAMMING("Playing Electric Guitar", "নিজেই গিটার বাজাচ্ছে", "🎸"),
+    KARAOKE_SINGING("Singing with Mic", "মাইক নিয়ে গুনগুন করছে", "🎤"),
+    DAYDREAMING("Daydreaming gently", "মৃদু ভাবনায় ডুবে আছে", "💭"),
+    NAP_RESTING("Taking a cozy nap", "আরামদায়ক ঘুম দিচ্ছে", "😴"),
+    SEEKING_ATTENTION("Seeking your attention", "তোমার মনোযোগ চাইছে", "🥺"),
+    ROAMING_OUTSIDE("Exploring the full screen", "পুরো স্ক্রিন জুড়ে ঘুরে বেড়াচ্ছে", "🚀");
+
+    fun label(isBn: Boolean = AppLocale.isCurrentBangla): String = if (isBn) titleBn else titleEn
+}
 
 /**
- * Plan-এর Section 7 (Brain design) অনুযায়ী state machine।
- * - needs (energy/bond/fun) সময়ের সাথে ধীরে ধীরে কমে (constants নিচে, Phase 2-এ
- *   আসল ফোনে পরীক্ষা করে tune করতে হবে — plan-এর jhakuni-threshold-এর মতোই)
- * - event এলে তাৎক্ষণিক mood+needs বদলায়, আর কিছুক্ষণ idle picker থামিয়ে রাখে
- *   ("Interrupt rule")
- * - idle picker নিজে থেকে কিছুক্ষণ পরপর একটা নতুন mood বাছে, tag-ভিত্তিক weight দিয়ে,
- *   আগেরটা সাথে সাথে repeat করে না
- * - energy < 18 হলে ঘুমিয়ে পড়ে (REST face), energy 75+ না হওয়া পর্যন্ত জাগে না;
- *   face-down (forced sleep) হলে energy বাড়লেও face-up না হওয়া পর্যন্ত জাগে না
- * - কথা বলা (speechText) সর্বোচ্চ প্রতি ৫ সেকেন্ডে একবার (rate limit)
- *
- * এখনো যা নেই (পরের ধাপ): আসল sensor/battery/typing থেকে event পাঠানো (Phase 2/3),
- * TTS/voice (Phase 4)। এখন শুধু fake event দিয়ে brain-টা ঠিকঠাক কাজ করছে কিনা
- * টেস্ট করা যাবে — `RobotFaceDemoActivity`-এর বাটনগুলো দেখুন।
+ * Real-Life Autonomous Brain state machine:
+ * - Reacts immediately to typing, sensors, touch, and speech events ("Interrupt rule")
+ * - Evolves needs (energy, bond, funLevel) + curiosity & restlessness over time
+ * - Circadian time-of-day rhythm (Morning energetic, Afternoon curious, Evening musical, Night cozy)
+ * - Autonomously picks up and puts away Headphones, Guitar, and Mic when user hasn't pinned a prop
+ * - Signals autonomous full-screen roam urges when restlessness builds and overlay roaming is enabled
  */
-class RobotBrain(private val nowMs: () -> Long = { System.currentTimeMillis() }) {
+class RobotBrain(
+    private val nowMs: () -> Long = { System.currentTimeMillis() },
+    private val hourProvider: () -> Int = { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) },
+    private val randUnit: () -> Float = { kotlin.random.Random.nextFloat() },
+) {
 
     val needs = RobotNeeds()
     var mood: FaceId = FaceId.NORMAL
@@ -31,6 +49,29 @@ class RobotBrain(private val nowMs: () -> Long = { System.currentTimeMillis() })
         private set
     var isFreeFalling: Boolean = false
         private set
+
+    var curiosity: Int = 55
+        private set
+    var restlessness: Int = 18
+        private set
+    var lifeActivity: EmoLifeActivity = EmoLifeActivity.RELAXING
+        private set
+
+    var autoPropsEnabled: Boolean = true
+    var autoRoamEnabled: Boolean = true
+
+    var propSource: PropSource = PropSource.NONE
+        private set
+    private var activePropInternal: EmoProp = EmoProp.NONE
+    private var propExpiresAtMs: Long = 0L
+    private var lastAutoPropEndedAtMs: Long = 0L
+
+    var wantsRoamOutside: Boolean = false
+        private set
+    var isCurrentlyRoamingOutside: Boolean = false
+        private set
+    private var lastRoamEndedAtMs: Long = 0L
+
     private var cryingSinceMs = 0L
     private var forcedSleep = false
 
@@ -40,6 +81,7 @@ class RobotBrain(private val nowMs: () -> Long = { System.currentTimeMillis() })
     private var lastEnergyDecayAt = 0L
     private var lastFunDecayAt = 0L
     private var lastBondDecayAt = 0L
+    private var lastLifePulseAt = 0L
 
     init {
         val now = nowMs()
@@ -47,28 +89,70 @@ class RobotBrain(private val nowMs: () -> Long = { System.currentTimeMillis() })
         lastEnergyDecayAt = now
         lastFunDecayAt = now
         lastBondDecayAt = now
-        nextIdlePickAt = now + IDLE_GAP_MS.random()
+        lastLifePulseAt = now
+        lastAutoPropEndedAtMs = now - AUTO_PROP_COOLDOWN_MS / 2
+        lastRoamEndedAtMs = now
+        nextIdlePickAt = now + nextIdleIntervalMs()
+    }
+
+    private fun nextIdleIntervalMs(): Long =
+        IDLE_MIN_MS + ((IDLE_MAX_MS - IDLE_MIN_MS) * randUnit().coerceIn(0f, 1f)).toLong()
+
+    fun effectiveProp(now: Long = nowMs()): EmoProp {
+        if (activePropInternal != EmoProp.NONE && propExpiresAtMs > 0L && now >= propExpiresAtMs) {
+            clearExpiredProp(now)
+        }
+        return activePropInternal
+    }
+
+    private fun clearExpiredProp(now: Long) {
+        val wasAuto = propSource == PropSource.AUTO_BRAIN
+        activePropInternal = EmoProp.NONE
+        propSource = PropSource.NONE
+        propExpiresAtMs = 0L
+        if (wasAuto) {
+            lastAutoPropEndedAtMs = now
+            if (lifeActivity == EmoLifeActivity.HEADPHONE_VIBING ||
+                lifeActivity == EmoLifeActivity.GUITAR_JAMMING ||
+                lifeActivity == EmoLifeActivity.KARAOKE_SINGING
+            ) {
+                lifeActivity = EmoLifeActivity.RELAXING
+                if (!sleeping && !isCrying) {
+                    mood = FaceId.SMILE
+                }
+            }
+        }
     }
 
     // ----------------------------------------------------------- tick
 
-    /** নিয়মিত call করুন (demo-তে View-এর draw loop থেকে, আসল keyboard-এও একই রকম)। */
     fun tick() {
         val now = nowMs()
         decayNeeds(now)
+        evolveRealLifeDrives(now)
+
+        // Expire temporary props cleanly
+        if (activePropInternal != EmoProp.NONE && propExpiresAtMs > 0L && now >= propExpiresAtMs) {
+            clearExpiredProp(now)
+        }
 
         if (needs.energy < SLEEP_BELOW && !sleeping) {
             sleeping = true
+            clearExpiredProp(now)
+            wantsRoamOutside = false
+            lifeActivity = EmoLifeActivity.NAP_RESTING
             setMood(FaceId.REST, AppLocale.pickCurrent("Getting sleepy… 😴", "ঘুম পাচ্ছে… 😴"), now)
         }
         if (sleeping && !forcedSleep && needs.energy >= WAKE_ABOVE) {
             sleeping = false
+            lifeActivity = EmoLifeActivity.PLAYFUL_BOUNCE
             setMood(FaceId.NORMAL, AppLocale.pickCurrent("Had a great nap!", "ভালো ঘুম হলো!"), now)
         }
-        if (sleeping) return // ঘুমিয়ে থাকলে idle picker চলবে না
+        if (sleeping) return
 
         if (isCrying && now - cryingSinceMs >= CRY_AUTO_SOOTHE_MS) {
             isCrying = false
+            lifeActivity = EmoLifeActivity.RELAXING
             setMood(FaceId.CALM, AppLocale.pickCurrent("Calming down slowly…", "ধীরে ধীরে শান্ত হচ্ছি…"), now)
             return
         }
@@ -76,14 +160,12 @@ class RobotBrain(private val nowMs: () -> Long = { System.currentTimeMillis() })
 
         val interrupted = now - lastEventAt < INTERRUPT_MS
         if (!interrupted && now >= nextIdlePickAt) {
-            idlePick(now)
-            nextIdlePickAt = now + IDLE_GAP_MS.random()
+            autonomousLifeStep(now)
+            nextIdlePickAt = now + nextIdleIntervalMs()
         }
     }
 
     private fun decayNeeds(now: Long) {
-        // ঘুমের মধ্যে energy কমে না, বরং আসল বিশ্রামের মতো আস্তে আস্তে বাড়ে —
-        // নাহলে Charging event না এলে কখনো জাগবে না।
         if (sleeping) {
             if (now - lastEnergyDecayAt >= SLEEP_REGEN_MS) {
                 needs.energy += 1; lastEnergyDecayAt = now
@@ -102,22 +184,221 @@ class RobotBrain(private val nowMs: () -> Long = { System.currentTimeMillis() })
         needs.clamp()
     }
 
-    // ----------------------------------------------------------- idle picker
-
-    private fun idlePick(now: Long) {
-        val candidates = FaceId.values().filter { it != mood && it.tag != 's' }
-        val weighted = candidates.flatMap { f -> List(tagWeight(f.tag)) { f } }
-        val pick = weighted.randomOrNull() ?: return
-        setMood(pick, null, now)
+    private fun evolveRealLifeDrives(now: Long) {
+        if (now - lastLifePulseAt < LIFE_DRIVE_STEP_MS) return
+        lastLifePulseAt = now
+        if (sleeping || isCrying) {
+            restlessness = (restlessness - 4).coerceIn(0, 100)
+            curiosity = (curiosity - 2).coerceIn(10, 100)
+            return
+        }
+        if (isCurrentlyRoamingOutside) {
+            // Wandering outside satisfies restlessness and keeps curiosity lively
+            restlessness = (restlessness - 6).coerceIn(0, 100)
+            curiosity = (curiosity - 2).coerceIn(20, 100)
+            needs.funLevel = (needs.funLevel + 1).coerceIn(0, 100)
+        } else {
+            // Being inside keyboard gradually builds curiosity and urge to roam out
+            val idleQuiet = now - lastEventAt >= INTERRUPT_MS * 2
+            curiosity = (curiosity + if (idleQuiet) 4 else 2).coerceIn(0, 100)
+            restlessness = (restlessness + if (idleQuiet) 5 else 2).coerceIn(0, 100)
+        }
     }
 
-    private fun tagWeight(tag: Char): Int = when (tag) {
-        'p' -> if (needs.bond > 60) 4 else 2
-        'n' -> if (needs.bond < 30 || needs.funLevel < 30) 4 else 1
-        'f' -> if (needs.funLevel > 60) 3 else 1
+    // ----------------------------------------------------------- autonomous real-life brain
+
+    private fun autonomousLifeStep(now: Long) {
+        val hour = hourProvider().mod(24)
+
+        // 1. Check spontaneous roam urge when allowed and calm inside keyboard
+        if (autoRoamEnabled &&
+            !isCurrentlyRoamingOutside &&
+            !wantsRoamOutside &&
+            needs.energy >= 28 &&
+            restlessness >= ROAM_URGE_THRESHOLD &&
+            now - lastRoamEndedAtMs >= ROAM_COOLDOWN_MS &&
+            propSource != PropSource.USER_PINNED
+        ) {
+            wantsRoamOutside = true
+            lifeActivity = EmoLifeActivity.ROAMING_OUTSIDE
+            setMood(FaceId.CURIOUS, AppLocale.pickCurrent("Going for a walk! 🐾", "বাইরে একটু ঘুরে আসি! 🐾"), now)
+            return
+        }
+
+        // 2. Spontaneous Headphones / Guitar / Mic self-play session when not user-pinned
+        if (autoPropsEnabled &&
+            propSource == PropSource.NONE &&
+            activePropInternal == EmoProp.NONE &&
+            needs.energy >= 26 &&
+            now - lastAutoPropEndedAtMs >= AUTO_PROP_COOLDOWN_MS
+        ) {
+            val propChance = when {
+                hour in 17..22 -> 0.44f // evening showtime
+                hour in 11..16 -> 0.34f
+                needs.funLevel >= 55 -> 0.36f
+                else -> 0.24f
+            }
+            if (randUnit() < propChance) {
+                startAutoPropSession(now, hour)
+                return
+            }
+        }
+
+        // 3. While jamming with an autonomous prop, keep expressive upbeat face
+        if (propSource == PropSource.AUTO_BRAIN && activePropInternal != EmoProp.NONE) {
+            val vibeFaces = when (activePropInternal) {
+                EmoProp.HEADPHONES -> listOf(FaceId.DJ_VIBE, FaceId.BEAMING, FaceId.WINK, FaceId.PIE_WINK)
+                EmoProp.GUITAR -> listOf(FaceId.ROCK_STAR, FaceId.HYPED, FaceId.BEAMING)
+                EmoProp.MIC -> listOf(FaceId.SING_LA, FaceId.GIGGLE, FaceId.UWU)
+                EmoProp.NONE -> listOf(FaceId.SMILE)
+            }
+            val next = vibeFaces.filter { it != mood }.ifEmpty { vibeFaces }
+            val pick = next[(randUnit() * next.size).toInt().coerceIn(0, next.lastIndex)]
+            setMood(pick, null, now)
+            return
+        }
+
+        // 4. Contextual circadian & need-driven face + life activity arc
+        val (nextActivity, pool) = chooseCircadianMoodPool(hour)
+        lifeActivity = nextActivity
+        val candidates = pool.filter { it != mood }.ifEmpty { pool }
+        val weighted = candidates.flatMap { f -> List(tagWeight(f.tag, hour)) { f } }
+        val pick = weighted[(randUnit() * weighted.size).toInt().coerceIn(0, weighted.lastIndex)]
+        val optionalThought = pickSpontaneousThought(nextActivity, hour)
+        setMood(pick, optionalThought, now)
+    }
+
+    private fun startAutoPropSession(now: Long, hour: Int) {
+        val roll = randUnit()
+        val chosenProp = when {
+            hour in 18..22 && roll < 0.40f -> EmoProp.GUITAR
+            roll < 0.38f -> EmoProp.HEADPHONES
+            roll < 0.72f -> EmoProp.MIC
+            else -> EmoProp.GUITAR
+        }
+        val duration = AUTO_PROP_MIN_MS + ((AUTO_PROP_MAX_MS - AUTO_PROP_MIN_MS) * randUnit()).toLong()
+        activePropInternal = chosenProp
+        propSource = PropSource.AUTO_BRAIN
+        propExpiresAtMs = now + duration
+        needs.funLevel = (needs.funLevel + 5).coerceIn(0, 100)
+        restlessness = (restlessness - 18).coerceIn(0, 100)
+
+        when (chosenProp) {
+            EmoProp.HEADPHONES -> {
+                lifeActivity = EmoLifeActivity.HEADPHONE_VIBING
+                setMood(FaceId.DJ_VIBE, AppLocale.pickCurrent("Put on my headphones 🎧", "হেডফোন লাগালাম 🎧"), now)
+            }
+            EmoProp.GUITAR -> {
+                lifeActivity = EmoLifeActivity.GUITAR_JAMMING
+                setMood(FaceId.ROCK_STAR, AppLocale.pickCurrent("Guitar solo time! 🎸", "গিটার বাজাই একটু! 🎸"), now)
+            }
+            EmoProp.MIC -> {
+                lifeActivity = EmoLifeActivity.KARAOKE_SINGING
+                setMood(FaceId.SING_LA, AppLocale.pickCurrent("Feeling like singing 🎤", "গান গাইতে ইচ্ছে করছে 🎤"), now)
+            }
+            EmoProp.NONE -> Unit
+        }
+    }
+
+    private fun chooseCircadianMoodPool(hour: Int): Pair<EmoLifeActivity, List<FaceId>> {
+        if (needs.energy < 32) {
+            return EmoLifeActivity.DAYDREAMING to listOf(FaceId.HALF_LID, FaceId.CALM, FaceId.BORED, FaceId.REST)
+        }
+        if (needs.bond < 34) {
+            return EmoLifeActivity.SEEKING_ATTENTION to listOf(FaceId.PLEAD, FaceId.UWU, FaceId.KISS_SHY, FaceId.CURIOUS)
+        }
+        if (curiosity >= 72) {
+            curiosity = (curiosity - 22).coerceIn(0, 100)
+            return EmoLifeActivity.CURIOUS_LOOKOUT to listOf(FaceId.CURIOUS, FaceId.STARE, FaceId.TALL_TOON, FaceId.SLY, FaceId.WINK)
+        }
+        if (needs.funLevel >= 65 && randUnit() < 0.55f) {
+            return EmoLifeActivity.PLAYFUL_BOUNCE to listOf(FaceId.GIGGLE, FaceId.BEAMING, FaceId.HYPED, FaceId.PIE_WINK, FaceId.MISCHIEF)
+        }
+        return when (hour) {
+            in 6..11 -> EmoLifeActivity.PLAYFUL_BOUNCE to listOf(FaceId.SMILE, FaceId.BEAMING, FaceId.CURIOUS, FaceId.WINK, FaceId.NORMAL)
+            in 12..16 -> EmoLifeActivity.CURIOUS_LOOKOUT to listOf(FaceId.CURIOUS, FaceId.SMILE, FaceId.TALL_TOON, FaceId.SLY, FaceId.CALM)
+            in 17..21 -> EmoLifeActivity.PLAYFUL_BOUNCE to listOf(FaceId.GIGGLE, FaceId.PIE_WINK, FaceId.HYPED, FaceId.WINK_KISS, FaceId.UWU)
+            else -> EmoLifeActivity.DAYDREAMING to listOf(FaceId.CALM, FaceId.HALF_LID, FaceId.SMILE, FaceId.UWU, FaceId.NORMAL)
+        }
+    }
+
+    private fun pickSpontaneousThought(activity: EmoLifeActivity, hour: Int): String? {
+        if (randUnit() > 0.28f) return null
+        return when (activity) {
+            EmoLifeActivity.SEEKING_ATTENTION -> AppLocale.pickCurrent("Hey, pet me? 🥺", "একটু আদর করবে? 🥺")
+            EmoLifeActivity.CURIOUS_LOOKOUT -> AppLocale.pickCurrent("Whatcha up to? 👀", "কী করছো শুনি? 👀")
+            EmoLifeActivity.DAYDREAMING -> if (hour >= 22 || hour < 6) {
+                AppLocale.pickCurrent("Getting cozy… 🌙", "বেশ আরাম লাগছে… 🌙")
+            } else {
+                AppLocale.pickCurrent("Daydreaming~ 💭", "এমনি একটু ভাবছি~ 💭")
+            }
+            EmoLifeActivity.PLAYFUL_BOUNCE -> AppLocale.pickCurrent("Ready to play! ✨", "খেলার জন্য রেডি! ✨")
+            else -> null
+        }
+    }
+
+    private fun tagWeight(tag: Char, hour: Int): Int = when (tag) {
+        'p' -> if (needs.bond > 55) 4 else 2
+        'n' -> if (needs.bond < 30 || needs.funLevel < 28) 4 else 1
+        'f' -> if (needs.funLevel > 58 || hour in 17..21) 4 else 2
         'u' -> 3
         'r' -> 1
         else -> 1
+    }
+
+    // ----------------------------------------------------------- roam & prop controls
+
+    fun consumeRoamUrge(): Boolean {
+        if (!wantsRoamOutside) return false
+        wantsRoamOutside = false
+        isCurrentlyRoamingOutside = true
+        restlessness = 0
+        lifeActivity = EmoLifeActivity.ROAMING_OUTSIDE
+        return true
+    }
+
+    fun setRoamingOutside(active: Boolean) {
+        val now = nowMs()
+        wantsRoamOutside = false
+        val wasOutside = isCurrentlyRoamingOutside
+        isCurrentlyRoamingOutside = active
+        if (active) {
+            restlessness = 0
+            lifeActivity = EmoLifeActivity.ROAMING_OUTSIDE
+            setMood(FaceId.HYPED, AppLocale.pickCurrent("I'm free! Exploring screen 🚀", "বাইরে এসে গেলাম! 🚀"), now)
+        } else if (wasOutside) {
+            lastRoamEndedAtMs = now
+            lifeActivity = EmoLifeActivity.RELAXING
+            setMood(FaceId.SMILE, AppLocale.pickCurrent("Back home in keyboard ⌨️", "কিবোর্ডে ফিরে এলাম ⌨️"), now)
+        }
+    }
+
+    fun pinPropByUser(prop: EmoProp, durationMs: Long = 20_000L) {
+        val now = nowMs()
+        if (prop == EmoProp.NONE) {
+            activePropInternal = EmoProp.NONE
+            propSource = PropSource.NONE
+            propExpiresAtMs = 0L
+            lifeActivity = EmoLifeActivity.RELAXING
+        } else {
+            activePropInternal = prop
+            propSource = PropSource.USER_PINNED
+            propExpiresAtMs = now + durationMs
+            lifeActivity = when (prop) {
+                EmoProp.HEADPHONES -> EmoLifeActivity.HEADPHONE_VIBING
+                EmoProp.GUITAR -> EmoLifeActivity.GUITAR_JAMMING
+                EmoProp.MIC -> EmoLifeActivity.KARAOKE_SINGING
+                EmoProp.NONE -> EmoLifeActivity.RELAXING
+            }
+        }
+    }
+
+    fun clearUserPinnedProp() {
+        if (propSource == PropSource.USER_PINNED) {
+            activePropInternal = EmoProp.NONE
+            propSource = PropSource.NONE
+            propExpiresAtMs = 0L
+        }
     }
 
     // ----------------------------------------------------------- events
@@ -125,7 +406,6 @@ class RobotBrain(private val nowMs: () -> Long = { System.currentTimeMillis() })
     fun handle(event: RobotEvent) {
         val now = nowMs()
         lastEventAt = now
-        // ঘুমের মধ্যে বেশিরভাগ event ignore হবে, শুধু জোরে শব্দ/ঝাঁকি/FaceUp জাগাবে, আর Charging এনার্জি বাড়াবে
         val canHandleWhileSleeping = event is RobotEvent.Clap ||
             event is RobotEvent.LoudSound ||
             event is RobotEvent.Shake ||
@@ -142,14 +422,16 @@ class RobotBrain(private val nowMs: () -> Long = { System.currentTimeMillis() })
                 if (isCrying) {
                     soothe(now, AppLocale.pickCurrent("Feeling a bit better… pet me more", "একটু ভালো লাগছে… আরেকটু আদর করো"))
                 } else {
-                    needs.bond += 2; setMood(FaceId.SMILE, AppLocale.pickCurrent("Hi! 👋", "হাই! 👋"), now)
+                    needs.bond += 2; restlessness = (restlessness - 5).coerceIn(0, 100)
+                    setMood(FaceId.SMILE, AppLocale.pickCurrent("Hi! 👋", "হাই! 👋"), now)
                 }
             }
             RobotEvent.LongPress -> {
                 if (isCrying) {
                     soothe(now, AppLocale.pickCurrent("Doesn't hurt anymore 🥰", "এখন ব্যথা কমেছে 🥰"))
                 } else {
-                    needs.bond += 4; setMood(FaceId.JOY, AppLocale.pickCurrent("Love those pets 🥰", "আদর লাগে ভালো 🥰"), now)
+                    needs.bond += 4; restlessness = (restlessness - 8).coerceIn(0, 100)
+                    setMood(FaceId.JOY, AppLocale.pickCurrent("Love those pets 🥰", "আদর লাগে ভালো 🥰"), now)
                 }
             }
             RobotEvent.Shake -> {
@@ -166,21 +448,26 @@ class RobotBrain(private val nowMs: () -> Long = { System.currentTimeMillis() })
             }
             RobotEvent.FreeFall -> {
                 sleeping = false; forcedSleep = false; isFreeFalling = true
+                clearExpiredProp(now)
                 setMoodForceSpeech(FaceId.SHOCKED, AppLocale.pickCurrent("Whoa! Falling! 😱", "আরে! পড়ে যাচ্ছি! 😱"), now)
             }
             RobotEvent.Dropped -> {
                 sleeping = false; forcedSleep = false; isFreeFalling = false
                 isCrying = true; cryingSinceMs = now
+                clearExpiredProp(now)
                 needs.funLevel -= 10; needs.energy -= 6; needs.bond -= 2
                 setMoodForceSpeech(FaceId.CRY_RIVER, AppLocale.pickCurrent("Ouch! That hurt, please comfort me… 😭", "উফ! ব্যথা পেলাম তো, আদর করো… 😭"), now)
             }
             RobotEvent.Comforted -> soothe(now, AppLocale.pickCurrent("Feeling calm now ❤️", "এখন শান্ত লাগছে ❤️"))
             RobotEvent.FaceDown -> {
                 forcedSleep = true; sleeping = true; isFreeFalling = false; isCrying = false
+                clearExpiredProp(now)
+                lifeActivity = EmoLifeActivity.NAP_RESTING
                 setMood(FaceId.REST, AppLocale.pickCurrent("Nap time… 😴", "জোর করে ঘুম... 😴"), now)
             }
             RobotEvent.FaceUp -> {
                 forcedSleep = false; sleeping = false; isFreeFalling = false
+                lifeActivity = EmoLifeActivity.RELAXING
                 if (!isCrying) setMood(FaceId.NORMAL, AppLocale.pickCurrent("Wide awake!", "উঠে গেলাম"), now)
             }
             RobotEvent.Clap -> {
@@ -220,7 +507,10 @@ class RobotBrain(private val nowMs: () -> Long = { System.currentTimeMillis() })
             RobotEvent.EarAway -> {
                 if (!isCrying && !sleeping) setMood(FaceId.WINK, AppLocale.pickCurrent("Peek-a-boo! 😉", "পিক-আ-বু! 😉"), now)
             }
-            RobotEvent.TypingFast -> setMood(FaceId.HYPED, AppLocale.pickCurrent("Typing so fast!", "তাড়াতাড়ি লিখছো!"), now)
+            RobotEvent.TypingFast -> {
+                curiosity = (curiosity + 3).coerceIn(0, 100)
+                setMood(FaceId.HYPED, AppLocale.pickCurrent("Typing so fast!", "তাড়াতাড়ি লিখছো!"), now)
+            }
             RobotEvent.TypingSlow -> setMood(FaceId.BORED, AppLocale.pickCurrent("Thinking of something?", "কিছু ভাবছো?"), now)
             RobotEvent.BackspaceBurst -> {
                 val face = if (mood == FaceId.NERVOUS) FaceId.SWEAT else FaceId.NERVOUS
@@ -252,13 +542,37 @@ class RobotBrain(private val nowMs: () -> Long = { System.currentTimeMillis() })
                 setMood(face, AppLocale.pickCurrent("So cute! >ω<", "কিউট! >ω<"), now)
             }
             RobotEvent.KeywordDance -> {
-                needs.funLevel += 7
-                needs.bond += 2
+                needs.funLevel += 7; needs.bond += 2
                 val face = if (mood == FaceId.GIGGLE) FaceId.BEAMING else FaceId.GIGGLE
                 setMood(face, AppLocale.pickCurrent("Let's dance! 💃✨", "নাচো তো! 💃✨"), now)
             }
+            RobotEvent.KeywordMusic -> {
+                needs.funLevel += 6; needs.bond += 2
+                pinPropByUser(EmoProp.HEADPHONES, 10_000L)
+                setMood(FaceId.DJ_VIBE, AppLocale.pickCurrent("DJ vibe on! 🎧🎵", "ডিজে বিট চলছে! 🎧🎵"), now)
+            }
+            RobotEvent.KeywordGuitar -> {
+                needs.funLevel += 8; needs.bond += 2
+                pinPropByUser(EmoProp.GUITAR, 10_000L)
+                setMood(FaceId.ROCK_STAR, AppLocale.pickCurrent("Rock & roll! 🎸⚡", "রকস্টার মুড! 🎸⚡"), now)
+            }
+            RobotEvent.KeywordSing -> {
+                needs.funLevel += 6; needs.bond += 3
+                pinPropByUser(EmoProp.MIC, 10_000L)
+                setMood(FaceId.SING_LA, AppLocale.pickCurrent("La la la~ 🎤🎶", "লা লা লা~ 🎤🎶"), now)
+            }
+            RobotEvent.KeywordCool -> {
+                needs.funLevel += 4; needs.bond += 2
+                setMood(FaceId.PIE_WINK, AppLocale.pickCurrent("Too cool! 😎✨", "দারুণ স্টাইল! 😎✨"), now)
+            }
+            RobotEvent.KeywordParty -> {
+                needs.funLevel += 9; needs.bond += 4
+                pinPropByUser(EmoProp.HEADPHONES, 10_000L)
+                setMood(FaceId.BEAMING, AppLocale.pickCurrent("Party time! 🎉🥳", "পার্টি টাইম! 🎉🥳"), now)
+            }
             RobotEvent.KeywordSleepy -> {
                 needs.energy = (needs.energy - 3).coerceAtLeast(0)
+                clearExpiredProp(now)
                 setMood(FaceId.REST, AppLocale.pickCurrent("Getting sleepy… 😴", "ঘুম ঘুম পাচ্ছে… 😴"), now)
             }
             RobotEvent.MessageSent -> setMood(FaceId.WINK, null, now)
@@ -271,10 +585,10 @@ class RobotBrain(private val nowMs: () -> Long = { System.currentTimeMillis() })
         isFreeFalling = false
         needs.bond += 5
         needs.funLevel += 6
+        lifeActivity = EmoLifeActivity.RELAXING
         setMoodForceSpeech(FaceId.CALM, msg, now)
     }
 
-    /** সরাসরি যেকোনো ১২টি এক্সপ্রেশন ও স্পিচ সেট করে (ভয়েস/কন্ট্রোল সেন্টার ইভেন্টের জন্য)। */
     fun express(
         face: FaceId,
         text: String? = null,
@@ -319,10 +633,16 @@ class RobotBrain(private val nowMs: () -> Long = { System.currentTimeMillis() })
         lastSpeechAt = now
     }
 
-    /** Settings-এর "সব memory মুছে ফেলো" বাটনের জন্য (plan Section 9)। */
     fun resetMemory() {
         val now = nowMs()
         needs.energy = 80; needs.bond = 50; needs.funLevel = 60
+        curiosity = 55; restlessness = 18
+        lifeActivity = EmoLifeActivity.RELAXING
+        activePropInternal = EmoProp.NONE
+        propSource = PropSource.NONE
+        propExpiresAtMs = 0L
+        wantsRoamOutside = false
+        isCurrentlyRoamingOutside = false
         sleeping = false; forcedSleep = false
         isCrying = false; isFreeFalling = false; cryingSinceMs = 0L
         mood = FaceId.NORMAL
@@ -332,7 +652,10 @@ class RobotBrain(private val nowMs: () -> Long = { System.currentTimeMillis() })
         lastEnergyDecayAt = now
         lastFunDecayAt = now
         lastBondDecayAt = now
-        nextIdlePickAt = now + IDLE_GAP_MS.random()
+        lastLifePulseAt = now
+        lastAutoPropEndedAtMs = now
+        lastRoamEndedAtMs = now
+        nextIdlePickAt = now + nextIdleIntervalMs()
     }
 
     companion object {
@@ -341,14 +664,19 @@ class RobotBrain(private val nowMs: () -> Long = { System.currentTimeMillis() })
         private const val INTERRUPT_MS = 4000L
         private const val SPEECH_RATE_LIMIT_MS = 5000L
         private const val CRY_AUTO_SOOTHE_MS = 25_000L
-        private val IDLE_GAP_MS = 4000..8000
+        private const val IDLE_MIN_MS = 3_600L
+        private const val IDLE_MAX_MS = 7_600L
+        private const val LIFE_DRIVE_STEP_MS = 3_000L
+        private const val AUTO_PROP_COOLDOWN_MS = 14_000L
+        private const val AUTO_PROP_MIN_MS = 8_500L
+        private const val AUTO_PROP_MAX_MS = 15_000L
+        private const val ROAM_URGE_THRESHOLD = 78
+        private const val ROAM_COOLDOWN_MS = 24_000L
 
-        // ডেমো/টেস্টে কয়েক মিনিটেই sleep/wake cycle চোখে দেখা যাওয়ার জন্য এই মান —
-        // আসল ফোনে ধীরে (ঘণ্টার হিসেবে) করতে এখানে বাড়িয়ে দিন (Phase 2-এ সত্যিকারের
-        // ব্যবহার দেখে tune করা হবে, plan-এর jhakuni-threshold-এর মতোই)।
         private const val ENERGY_DECAY_MS = 3_000L
         private const val SLEEP_REGEN_MS = 2_000L
         private const val FUN_DECAY_MS = 5_000L
         private const val BOND_DECAY_MS = 60_000L
     }
 }
+

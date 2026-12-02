@@ -58,6 +58,11 @@ class TypingMoodTracker {
         return when {
             w in LAUGH_KEYWORDS -> RobotEvent.KeywordLaugh
             w in KISS_KEYWORDS -> RobotEvent.KeywordKiss
+            w in GUITAR_KEYWORDS -> RobotEvent.KeywordGuitar
+            w in SING_KEYWORDS -> RobotEvent.KeywordSing
+            w in MUSIC_KEYWORDS -> RobotEvent.KeywordMusic
+            w in PARTY_KEYWORDS -> RobotEvent.KeywordParty
+            w in COOL_KEYWORDS -> RobotEvent.KeywordCool
             w in DANCE_KEYWORDS -> RobotEvent.KeywordDance
             w in SLEEPY_KEYWORDS -> RobotEvent.KeywordSleepy
             w in SHOCK_KEYWORDS -> RobotEvent.KeywordShock
@@ -100,9 +105,39 @@ class TypingMoodTracker {
         )
 
         private val DANCE_KEYWORDS = setOf(
-            "dance", "party", "music", "song", "vibe", "dj", "boogie",
-            "নাচ", "নাচো", "গান", "পার্টি", "nach", "nacho", "gaan", "gan",
-            "💃", "🕺", "🎵", "🎶", "🎉", "🥳",
+            "dance", "boogie", "moonwalk", "groove", "vibe",
+            "নাচ", "নাচো", "nach", "nacho",
+            "💃", "🕺",
+        )
+
+        private val MUSIC_KEYWORDS = setOf(
+            "music", "dj", "headphones", "headphone", "beat", "bass", "remix", "track",
+            "মিউজিক", "ডিজে", "হেডফোন", "বাজনা", "tala", "beatbox",
+            "🎧", "🎵", "🎶", "💿",
+        )
+
+        private val GUITAR_KEYWORDS = setOf(
+            "guitar", "rock", "rockstar", "band", "chord", "strum", "metal", "solo",
+            "গিটার", "রক", "ব্যান্ড", "সুর", "gitar",
+            "🎸", "🤘", "⚡",
+        )
+
+        private val SING_KEYWORDS = setOf(
+            "sing", "song", "mic", "karaoke", "melody", "lala", "lalala", "concert",
+            "গান", "গাইছি", "মাইক", "কারাওকে", "gaan", "gan",
+            "🎤", "🎙️", "🎼",
+        )
+
+        private val PARTY_KEYWORDS = setOf(
+            "party", "celebrate", "congrats", "birthday", "hbd", "woohoo", "cheers",
+            "পার্টি", "উৎসব", "জন্মদিন", "অভিনন্দন",
+            "🎉", "🥳", "🎊", "🍾",
+        )
+
+        private val COOL_KEYWORDS = setOf(
+            "cool", "swag", "boss", "hero", "king", "queen", "pro", "legend", "wink",
+            "কুল", "দারুণ", "সেরা", "অস্থির", "osthir", "sera",
+            "😎", "😉", "🌟", "🔥",
         )
 
         private val SLEEPY_KEYWORDS = setOf(
@@ -131,7 +166,7 @@ class TypingMoodTracker {
 
         private val POSITIVE_KEYWORDS = setOf(
             "love", "lovely", "happy", "yay", "thanks", "thank",
-            "awesome", "great", "miss", "heart", "bestie", "cool", "fire",
+            "awesome", "great", "miss", "heart", "bestie", "fire",
             "ভালোবাসি", "ভালবাসি", "ভালো", "খুশি", "আনন্দ", "ধন্যবাদ", "সুন্দর", "মিস", "বন্ধু", "প্রিয়", "জান",
             "bhalobashi", "valobashi", "bhalo", "valo", "khushi", "dhonnobad", "sundor", "jaan", "priyo",
             "❤️", "😍", "😊", "💖", "💕", "🫂", "✨",

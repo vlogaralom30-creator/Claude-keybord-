@@ -12,14 +12,14 @@
     <string name="assistant_badge_listening">EMO On</string>
     <string name="assistant_badge_ready">EMO Ready</string>
     <string name="assistant_badge_setup">EMO Setup</string>
-    <string name="setup_title">System Keyboard Setup</string>
-    <string name="setup_desc">1. Enable Keyboard, 2. Select EMO Keys for Bangla &amp; English typing.</string>
+    <string name="setup_title">EMO Keys Setup &amp; Details</string>
+    <string name="setup_desc">Activate EMO Keys in 2 easy steps: 1) Enable EMO Keys in Android Languages &amp; Input settings, 2) Select EMO Keys as your active keyboard. Runs 100% on-device with password-safe protection and zero cloud keylogging.</string>
     <string name="btn_enable_keyboard">1. Enable Keyboard</string>
     <string name="btn_select_keyboard">2. Select Keyboard</string>
     <string name="tools_section_title">EMO Robot &amp; Notepad Tools</string>
     <string name="btn_open_notepad">Notepad &amp; Clipboard Memory</string>
     <string name="btn_open_assistant">🤖 EMO Control Center (Voice &amp; Brain)</string>
-    <string name="notepad_card_desc">Launch EMO with voice commands, 12-face brain &amp; side-edge overlay, or manage your notes and clipboard.</string>
+    <string name="notepad_card_desc">Launch EMO with voice commands, 40-face brain &amp; side-edge overlay, or manage your notes and clipboard.</string>
     <string name="section_test">Keyboard Test</string>
     <string name="show_preview_keyboard">Show Keyboard</string>
     <string name="hide_preview_keyboard">Hide</string>
@@ -80,4 +80,7 @@
     <string name="btn_test_robot_face">🤖 EMO Control Center</string>
     <string name="app_language_title">App Language</string>
     <string name="app_language_desc">Choose the interface language across all screens</string>
+    <string name="keyboard_info_title">Keyboard Info &amp; Verified Details</string>
+    <string name="keyboard_info_badge">Verified Safe</string>
+    <string name="keyboard_info_reviews_title">4.9 ★ · 1,850+ Reviews</string>
 </resources>

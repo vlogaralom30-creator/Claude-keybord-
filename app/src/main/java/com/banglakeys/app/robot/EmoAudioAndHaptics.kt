@@ -26,6 +26,13 @@ enum class EmoTone {
     PURR_WARM,
     GASP_FALL,
     WAKE_CHIME,
+    CUTE_GIGGLE,
+    GUITAR_CHORD,
+    MIC_MELODY,
+    DJ_GROOVE,
+    KISS_SQUEAK,
+    YAWN_SLEEP,
+    SHY_CHIRP,
 }
 
 /**
@@ -67,7 +74,7 @@ object EmoSoundSynth {
         }
     }
 
-    internal fun synthesize(tone: EmoTone, gain: Float): ShortArray {
+    fun synthesize(tone: EmoTone, gain: Float): ShortArray {
         return when (tone) {
             EmoTone.HAPPY_CHIRP -> concatNotes(
                 listOf(660f to 75, 880f to 85, 1175f to 130),
@@ -85,7 +92,48 @@ object EmoSoundSynth {
                 listOf(523f to 80, 659f to 80, 784f to 120),
                 gain
             )
+            EmoTone.CUTE_GIGGLE -> concatNotes(
+                listOf(880f to 55, 1046f to 55, 987f to 55, 1318f to 95),
+                gain
+            )
+            EmoTone.GUITAR_CHORD -> strumChord(listOf(330f, 415f, 494f, 659f), 320, gain)
+            EmoTone.MIC_MELODY -> concatNotes(
+                listOf(587f to 90, 659f to 90, 784f to 110, 987f to 140),
+                gain
+            )
+            EmoTone.DJ_GROOVE -> concatNotes(
+                listOf(220f to 75, 440f to 65, 330f to 75, 660f to 90),
+                gain
+            )
+            EmoTone.KISS_SQUEAK -> glideTone(920f, 1480f, 120, gain * 0.95f)
+            EmoTone.YAWN_SLEEP -> glideTone(540f, 260f, 360, gain * 0.8f)
+            EmoTone.SHY_CHIRP -> concatNotes(
+                listOf(740f to 65, 932f to 95),
+                gain * 0.9f
+            )
         }
+    }
+
+    private fun strumChord(freqs: List<Float>, ms: Int, gain: Float): ShortArray {
+        val count = (SAMPLE_RATE * ms) / 1000
+        val out = ShortArray(count)
+        for (i in 0 until count) {
+            val t = i.toDouble() / SAMPLE_RATE
+            val p = i.toDouble() / count
+            var sum = 0.0
+            for ((idx, f) in freqs.withIndex()) {
+                val delay = idx * 0.018
+                if (t >= delay) {
+                    val dt = t - delay
+                    val env = exp(-dt * 7.5)
+                    sum += (sin(2.0 * PI * f * dt) * 0.72 + sin(4.0 * PI * f * dt) * 0.28) * env
+                }
+            }
+            val masterEnv = (1.0 - p * 0.3)
+            val v = ((sum / freqs.size.coerceAtLeast(1)) * masterEnv * gain * 22000).toInt().coerceIn(-32767, 32767)
+            out[i] = v.toShort()
+        }
+        return out
     }
 
     private fun glideTone(f0: Float, f1: Float, ms: Int, gain: Float): ShortArray {
@@ -160,8 +208,8 @@ class EmoVoiceEngine(context: Context) {
                 if (status == TextToSpeech.SUCCESS) {
                     val engine = tts ?: return@TextToSpeech
                     applyTtsLanguage(engine)
-                    engine.setPitch(1.18f)
-                    engine.setSpeechRate(1.04f)
+                    engine.setPitch(1.30f)
+                    engine.setSpeechRate(1.06f)
                     ready = true
                 }
             }
@@ -197,6 +245,16 @@ class EmoVoiceEngine(context: Context) {
         speak(line, soft = softNearEar)
     }
 
+    fun speakCuteSample(soft: Boolean = false) {
+        val line = AppLocale.pick(
+            appCtx,
+            "Hehe! I'm EMO, let's dance and play!",
+            "হিহি! আমি ইমো, চলো নাচি আর খেলি!"
+        )
+        EmoSoundSynth.play(EmoTone.CUTE_GIGGLE, soft = soft)
+        speak(line, soft = soft)
+    }
+
     fun speak(text: String, soft: Boolean = false) {
         if (!AssistantPrefs.emoVoiceSfxEnabled(appCtx) || !ready) return
         val clean = text.replace(Regex("[^\\p{L}\\p{N}\\s,.!?।']"), "").trim()
@@ -204,8 +262,8 @@ class EmoVoiceEngine(context: Context) {
         runCatching {
             val engine = tts ?: return
             applyTtsLanguage(engine)
-            engine.setPitch(if (soft) 1.05f else 1.2f)
-            engine.setSpeechRate(if (soft) 0.94f else 1.05f)
+            engine.setPitch(if (soft) 1.12f else 1.32f)
+            engine.setSpeechRate(if (soft) 0.96f else 1.07f)
             val bundle = android.os.Bundle().apply {
                 putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, if (soft) 0.35f else 0.95f)
                 putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC)

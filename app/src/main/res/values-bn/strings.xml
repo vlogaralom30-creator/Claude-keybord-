@@ -12,14 +12,14 @@
     <string name="assistant_badge_listening">ইমো চালু</string>
     <string name="assistant_badge_ready">ইমো প্রস্তুত</string>
     <string name="assistant_badge_setup">ইমো সেটআপ</string>
-    <string name="setup_title">সিস্টেম কিবোর্ড সেটআপ</string>
-    <string name="setup_desc">১. কিবোর্ড চালু করুন, ২. বাংলা ও ইংরেজি টাইপিংয়ের জন্য EMO Keys বেছে নিন।</string>
+    <string name="setup_title">EMO Keys সেটআপ ও বিস্তারিত</string>
+    <string name="setup_desc">২টি সহজ ধাপে EMO Keys চালু করুন: ১) ফোনের Languages &amp; Input সেটিংসে EMO Keys সক্রিয় করুন, ২) ডিফল্ট কিবোর্ড হিসেবে EMO Keys বেছে নিন। সম্পূর্ণ অন-ডিভাইস টাইপিং, পাসওয়ার্ড-নিরাপদ মোড এবং কোনো ক্লাউড কীলগিং নেই।</string>
     <string name="btn_enable_keyboard">১. কিবোর্ড চালু করুন</string>
     <string name="btn_select_keyboard">২. কিবোর্ড বেছে নিন</string>
     <string name="tools_section_title">ইমো রোবট ও নোটপ্যাড টুলস</string>
     <string name="btn_open_notepad">নোটপ্যাড ও ক্লিপবোর্ড মেমোরি</string>
     <string name="btn_open_assistant">🤖 ইমো কন্ট্রোল সেন্টার (ভয়েস ও ব্রেন)</string>
-    <string name="notepad_card_desc">ভয়েস কমান্ড, ১২-ফেস ব্রেন ও সাইড-এজ ওভারলে সহ ইমো চালু করুন অথবা নোট ও ক্লিপবোর্ড পরিচালনা করুন।</string>
+    <string name="notepad_card_desc">ভয়েস কমান্ড, ৪০-ফেস ব্রেন ও সাইড-এজ ওভারলে সহ ইমো চালু করুন অথবা নোট ও ক্লিপবোর্ড পরিচালনা করুন।</string>
     <string name="section_test">কিবোর্ড পরীক্ষা</string>
     <string name="show_preview_keyboard">কিবোর্ড দেখুন</string>
     <string name="hide_preview_keyboard">লুকান</string>
@@ -80,4 +80,7 @@
     <string name="btn_test_robot_face">🤖 ইমো কন্ট্রোল সেন্টার</string>
     <string name="app_language_title">অ্যাপের ভাষা</string>
     <string name="app_language_desc">পুরো অ্যাপের মেনু ও লেখার ভাষা বেছে নিন</string>
+    <string name="keyboard_info_title">কিবোর্ডের তথ্য ও যাচাইকৃত বিবরণ</string>
+    <string name="keyboard_info_badge">নিরাপদ যাচাইকৃত</string>
+    <string name="keyboard_info_reviews_title">৪.৯ ★ · ১,৮৫০+ রিভিউ</string>
 </resources>

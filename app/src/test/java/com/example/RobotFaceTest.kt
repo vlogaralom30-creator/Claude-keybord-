@@ -48,10 +48,11 @@ class RobotFaceTest {
   }
 
   @Test
-  fun `all 32 faces issue properly styled drawPath commands onto canvas with and without glow`() {
-    assertEquals(32, FaceId.entries.size)
+  fun `all 40 faces issue properly styled drawPath commands onto canvas with and without glow`() {
+    assertEquals(40, FaceId.entries.size)
     assertEquals(12, FaceId.CLASSIC_12.size)
     assertEquals(20, FaceId.EXPRESSIVE_20.size)
+    assertEquals(8, FaceId.TOON_EXTRA.size)
     val platePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
       color = Color.parseColor("#1A1D24")
       style = Paint.Style.FILL
@@ -355,6 +356,12 @@ class RobotFaceTest {
     assertEquals(RobotEvent.KeywordCute, tracker.onWordCommitted("uwu"))
     assertEquals(RobotEvent.KeywordDance, tracker.onWordCommitted("নাচো"))
     assertEquals(RobotEvent.KeywordDance, tracker.onWordCommitted("💃"))
+    assertEquals(RobotEvent.KeywordMusic, tracker.onWordCommitted("music"))
+    assertEquals(RobotEvent.KeywordMusic, tracker.onWordCommitted("🎧"))
+    assertEquals(RobotEvent.KeywordGuitar, tracker.onWordCommitted("guitar"))
+    assertEquals(RobotEvent.KeywordSing, tracker.onWordCommitted("🎤"))
+    assertEquals(RobotEvent.KeywordParty, tracker.onWordCommitted("🎉"))
+    assertEquals(RobotEvent.KeywordCool, tracker.onWordCommitted("😎"))
     assertEquals(RobotEvent.KeywordSleepy, tracker.onWordCommitted("ঘুম"))
     assertEquals(RobotEvent.KeywordSleepy, tracker.onWordCommitted("😴"))
     assertEquals(RobotEvent.KeywordAnger, tracker.onWordCommitted("angry"))
@@ -438,7 +445,7 @@ class RobotFaceTest {
   }
 
   @Test
-  fun `unified EMO Control Center merges 32-face lab, events, and voice controls`() {
+  fun `unified EMO Control Center merges 40-face lab, events, and voice controls`() {
     val controller = Robolectric.buildActivity(AssistantActivity::class.java).setup()
     val activity = controller.get()
     val root = activity.window.decorView
@@ -450,7 +457,7 @@ class RobotFaceTest {
     assertNotNull(root.findViewWithTag<View>("btn_emo_hero_ptt"))
     assertNotNull(root.findViewWithTag<View>("btn_emo_lang"))
 
-    // All 32 expression tiles
+    // All 40 expression tiles
     for (face in FaceId.entries) {
       val tile = root.findViewWithTag<View>("face_tile_${face.name.lowercase()}")
       assertNotNull("Missing tile for $face", tile)
@@ -458,11 +465,17 @@ class RobotFaceTest {
     root.findViewWithTag<View>("face_tile_joy").performClick()
     assertEquals(FaceId.JOY, faceView.brain.mood)
 
+    root.findViewWithTag<View>("face_tile_rock_star").performClick()
+    assertEquals(FaceId.ROCK_STAR, faceView.brain.mood)
+
     root.findViewWithTag<View>("face_tile_wink_kiss").performClick()
     assertEquals(FaceId.WINK_KISS, faceView.brain.mood)
 
     root.findViewWithTag<View>("event_keyword_laugh").performClick()
     assertEquals(FaceId.GIGGLE, faceView.brain.mood)
+
+    root.findViewWithTag<View>("event_keyword_guitar").performClick()
+    assertEquals(FaceId.ROCK_STAR, faceView.brain.mood)
 
     // Brain event lab + memory reset
     root.findViewWithTag<View>("event_shake").performClick()

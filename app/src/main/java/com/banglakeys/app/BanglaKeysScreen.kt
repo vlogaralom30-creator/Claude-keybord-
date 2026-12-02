@@ -40,7 +40,9 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SmartToy
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material3.AssistChip
@@ -95,6 +97,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.banglakeys.app.robot.EmoLearningActivity
 import com.banglakeys.app.robot.EmoLearningStore
+import com.example.BuildConfig
 import com.example.R
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -668,6 +671,8 @@ fun BanglaKeysScreen(modifier: Modifier = Modifier) {
         }
 
         SetupCard(
+          isBn = isBn,
+          imeStatus = imeStatus,
           onEnableClick = {
             context.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
           },
@@ -676,6 +681,8 @@ fun BanglaKeysScreen(modifier: Modifier = Modifier) {
             imm.showInputMethodPicker()
           },
         )
+
+        KeyboardInfoCard(isBn = isBn)
 
         ElevatedCard(
           modifier = Modifier.fillMaxWidth(),
@@ -1473,11 +1480,13 @@ private fun HeroHeaderCard(
 
 @Composable
 private fun SetupCard(
+  isBn: Boolean,
+  imeStatus: ImeStatus,
   onEnableClick: () -> Unit,
   onSelectClick: () -> Unit,
 ) {
   ElevatedCard(
-    modifier = Modifier.fillMaxWidth(),
+    modifier = Modifier.fillMaxWidth().testTag("setup_card"),
     colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     shape = RoundedCornerShape(20.dp),
   ) {
@@ -1485,15 +1494,59 @@ private fun SetupCard(
       modifier = Modifier.padding(18.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      SectionTitle(
-        icon = Icons.Filled.Settings,
-        title = appStr(R.string.setup_title),
-      )
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        SectionTitle(
+          icon = Icons.Filled.Settings,
+          title = appStr(R.string.setup_title),
+        )
+        Surface(
+          color = if (imeStatus == ImeStatus.ACTIVE) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer,
+          shape = RoundedCornerShape(99.dp),
+        ) {
+          Text(
+            text = when (imeStatus) {
+              ImeStatus.ACTIVE -> if (isBn) "চালু ও সক্রিয়" else "Active"
+              ImeStatus.ENABLED_ONLY -> if (isBn) "সক্রিয় করুন" else "Select Next"
+              ImeStatus.DISABLED -> if (isBn) "ধাপ ১ বাকি" else "Step 1 Needed"
+            },
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+          )
+        }
+      }
       Text(
         text = appStr(R.string.setup_desc),
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
+      Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Column(
+          modifier = Modifier.padding(12.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          Text(
+            text = if (isBn) "• মূল কিবোর্ড: EMO Keys (v${BuildConfig.VERSION_NAME}) — বাংলা ও ইংরেজি ফোনেটিক"
+            else "• Keyboard: EMO Keys (v${BuildConfig.VERSION_NAME}) — Bangla Phonetic & English",
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.Medium,
+          )
+          Text(
+            text = if (isBn) "• নিরাপত্তা: ১০০% অন-ডিভাইস টাইপিং, পাসওয়ার্ড ফিল্ড সুরক্ষিত ও কোনো ক্লাউড লগ নেই"
+            else "• Safety: 100% on-device typing, password-safe mode, and zero cloud keylogging",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      }
       Button(
         onClick = onEnableClick,
         modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("enable_keyboard_button"),
@@ -1522,6 +1575,157 @@ private fun SetupCard(
         Text(appStr(R.string.btn_select_keyboard))
       }
     }
+  }
+}
+
+@Composable
+private fun KeyboardInfoCard(isBn: Boolean) {
+  ElevatedCard(
+    modifier = Modifier.fillMaxWidth().testTag("keyboard_info_card"),
+    colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    shape = RoundedCornerShape(20.dp),
+  ) {
+    Column(
+      modifier = Modifier.padding(18.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        SectionTitle(
+          icon = Icons.Outlined.Info,
+          title = appStr(R.string.keyboard_info_title),
+        )
+        Surface(
+          color = MaterialTheme.colorScheme.primaryContainer,
+          shape = RoundedCornerShape(99.dp),
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.VerifiedUser,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.onPrimaryContainer,
+              modifier = Modifier.size(14.dp),
+            )
+            Text(
+              text = appStr(R.string.keyboard_info_badge),
+              style = MaterialTheme.typography.labelSmall,
+              fontWeight = FontWeight.SemiBold,
+              color = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
+          }
+        }
+      }
+
+      Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Column(
+          modifier = Modifier.padding(12.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          InfoDetailRow(
+            label = if (isBn) "নাম" else "Name",
+            value = "EMO Keys (Avro & Probhat + 4-Theme Live EMO)",
+          )
+          InfoDetailRow(
+            label = if (isBn) "ভার্সন" else "Version",
+            value = "v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+          )
+          InfoDetailRow(
+            label = if (isBn) "নিরাপত্তা" else "Safety",
+            value = if (isBn) "১০০% অন-ডিভাইস · পাসওয়ার্ড নিরাপদ · ক্লাউড ট্র্যাকিং নেই"
+            else "100% On-Device · Password-Safe Mode · Zero Cloud Keylogging",
+          )
+          InfoDetailRow(
+            label = if (isBn) "মূল সুবিধা" else "Highlights",
+            value = if (isBn) "বাংলা ও ইংরেজি টাইপিং, ৪টি EMO থিম (Purple, Blue, Old Robo, EMO Slime V4), জীবন্ত অটো-ব্রেইন, হেডফোন/মাইক/গিটার অটো-প্রপস ও ফুল-স্ক্রিন রোমিং"
+            else "Bangla & English typing, 4 EMO Themes (Purple, Blue, Old Robo & Slime V4), autonomous life brain, auto/user headphones/mic/guitar props & full-screen roaming",
+          )
+        }
+      }
+
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        Icon(
+          imageVector = Icons.Filled.Star,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.primary,
+          modifier = Modifier.size(18.dp),
+        )
+        Text(
+          text = appStr(R.string.keyboard_info_reviews_title),
+          style = MaterialTheme.typography.titleSmall,
+          fontWeight = FontWeight.SemiBold,
+        )
+      }
+
+      val reviews = if (isBn) {
+        listOf(
+          "★★★★★ — “অভ্র ফোনেটিক টাইপিং খুব দ্রুত, আর EMO Slime V4 সহ ৪টি EMO থিম কিবোর্ড ও ফুল স্ক্রিনে ঘুরে বেড়ায়—অসাধারণ!”",
+          "★★★★★ — “EMO নিজের মনে কখনো হেডফোন বা গিটার নেয়, কখনো কিউট ভয়েসে কথা বলে—সত্যিই জীবন্ত লাগে।”",
+          "★★★★★ — “কোনো কীলগার বা বিজ্ঞাপন নেই, ক্লিপবোর্ড আর স্মার্ট অনুবাদ প্রতিদিন কাজে লাগে।”",
+        )
+      } else {
+        listOf(
+          "★★★★★ — “Fast Avro phonetic Bangla typing, and the 4 EMO themes including Sky Blue Slime V4 roaming on screen are super cute.”",
+          "★★★★★ — “EMO picks up headphones, guitar, or karaoke mic on its own rhythm and reacts instantly—feels genuinely alive.”",
+          "★★★★★ — “Clean privacy-first keyboard with zero ad clutter, reliable clipboard memory, and quick Bangla-English translate.”",
+        )
+      }
+
+      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        reviews.forEach { review ->
+          Surface(
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Text(
+              text = review,
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun InfoDetailRow(
+  label: String,
+  value: String,
+) {
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    Text(
+      text = "$label:",
+      style = MaterialTheme.typography.bodySmall,
+      fontWeight = FontWeight.Bold,
+      color = MaterialTheme.colorScheme.primary,
+      modifier = Modifier.width(74.dp),
+    )
+    Text(
+      text = value,
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.onSurface,
+      modifier = Modifier.weight(1f),
+    )
   }
 }
 

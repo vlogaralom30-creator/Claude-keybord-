@@ -41,6 +41,8 @@ object AssistantPrefs {
     private const val KEY_EMO_BODY_SKIN = "emo_body_skin"
     private const val KEY_EMO_VISUAL_MODE = "emo_visual_mode"
     private const val KEY_EMO_FORM = "emo_form"
+    private const val KEY_EMO_SCREEN_ROAM_ENABLED = "emo_screen_roam_enabled"
+    private const val KEY_EMO_AUTO_PROPS_ENABLED = "emo_auto_props_enabled"
     private const val KEY_APP_LANGUAGE = "app_language"
 
     const val MIN_FLOW_TIMEOUT_SEC = 2
@@ -246,12 +248,22 @@ object AssistantPrefs {
         }
     }
 
-    fun setEmoForm(ctx: Context, form: com.banglakeys.app.robot.EmoForm) {
+    /** ThemeStore থিম সিলেক্ট করলে শুধু internal form সংরক্ষণ করে (recursion এড়াতে)। */
+    fun syncEmoFormFromTheme(ctx: Context, form: com.banglakeys.app.robot.EmoForm) {
         val editor = prefs(ctx).edit().putString(KEY_EMO_FORM, form.name)
         if (form != com.banglakeys.app.robot.EmoForm.OLD_FACE) {
             editor.putString(KEY_EMO_BODY_SKIN, form.bodySkin.name)
         }
         editor.apply()
+    }
+
+    fun setEmoForm(ctx: Context, form: com.banglakeys.app.robot.EmoForm) {
+        syncEmoFormFromTheme(ctx, form)
+        // Active EMO theme থাকলে সেটিও সাথে সাথে নতুন রূপের থিমে সিঙ্ক করি
+        val currentThemeId = ThemeStore.selectedId(ctx)
+        if (Themes.isEmoThemeId(currentThemeId)) {
+            ThemeStore.setSelectedId(ctx, Themes.themeIdForEmoForm(form))
+        }
     }
 
     fun emoVisualMode(ctx: Context): com.banglakeys.app.robot.EmoVisualMode {
@@ -262,6 +274,22 @@ object AssistantPrefs {
 
     fun setEmoVisualMode(ctx: Context, mode: com.banglakeys.app.robot.EmoVisualMode) {
         prefs(ctx).edit().putString(KEY_EMO_VISUAL_MODE, mode.name).apply()
+    }
+
+    /** Overlay permission পেলে EMO নিজে থেকেই স্ক্রিনে ঘুরে বেড়াতে পারবে কিনা (Auto + Toggle)। */
+    fun emoScreenRoamEnabled(ctx: Context): Boolean =
+        prefs(ctx).getBoolean(KEY_EMO_SCREEN_ROAM_ENABLED, true)
+
+    fun setEmoScreenRoamEnabled(ctx: Context, enabled: Boolean) {
+        prefs(ctx).edit().putBoolean(KEY_EMO_SCREEN_ROAM_ENABLED, enabled).apply()
+    }
+
+    /** Real-Life Brain নিজে থেকে Headphones, Mic বা Guitar ব্যবহার করতে পারবে কিনা। */
+    fun emoAutoPropsEnabled(ctx: Context): Boolean =
+        prefs(ctx).getBoolean(KEY_EMO_AUTO_PROPS_ENABLED, true)
+
+    fun setEmoAutoPropsEnabled(ctx: Context, enabled: Boolean) {
+        prefs(ctx).edit().putBoolean(KEY_EMO_AUTO_PROPS_ENABLED, enabled).apply()
     }
 
     fun appLanguageCode(ctx: Context): String =

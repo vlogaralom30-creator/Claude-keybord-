@@ -16,9 +16,14 @@ object EmoBrainHub {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val listeners = CopyOnWriteArraySet<() -> Unit>()
     private val eventSinks = CopyOnWriteArraySet<(RobotEvent) -> Unit>()
+    private val roamUrgeListeners = CopyOnWriteArraySet<() -> Unit>()
 
     @Volatile
     var isVoiceListening: Boolean = false
+        private set
+
+    @Volatile
+    var isRoamingOutside: Boolean = false
         private set
 
     @Volatile
@@ -36,6 +41,12 @@ object EmoBrainHub {
 
     @Volatile
     private var forcedHdEyeExpiresAtMs: Long = 0L
+
+    @Volatile
+    private var forcedProp: EmoProp? = null
+
+    @Volatile
+    private var forcedPropExpiresAtMs: Long = 0L
 
     @Volatile
     var lastKeyboardHopAtMs: Long = -10_000L
@@ -68,6 +79,22 @@ object EmoBrainHub {
         notifyListeners()
     }
 
+    fun addRoamUrgeListener(listener: () -> Unit) {
+        roamUrgeListeners.add(listener)
+    }
+
+    fun removeRoamUrgeListener(listener: () -> Unit) {
+        roamUrgeListeners.remove(listener)
+    }
+
+    fun setRoamingOutside(outside: Boolean) {
+        synchronized(lock) {
+            isRoamingOutside = outside
+            brain.setRoamingOutside(outside)
+        }
+        notifyListeners()
+    }
+
     fun triggerEffect(effect: BodyEffect) {
         val now = System.currentTimeMillis()
         synchronized(lock) {
@@ -77,15 +104,34 @@ object EmoBrainHub {
     }
 
     fun tick() {
+        val now = System.currentTimeMillis()
         val changed: Boolean
+        val triggerRoamUrge: Boolean
         synchronized(lock) {
             val beforeMood = brain.mood
             val beforeSleep = brain.sleeping
             val beforeCry = brain.isCrying
+            val beforeActivity = brain.lifeActivity
+            val beforeProp = bodyState.activeProp
             brain.tick()
-            changed = (beforeMood != brain.mood || beforeSleep != brain.sleeping || beforeCry != brain.isCrying)
+            val brainProp = brain.effectiveProp(now)
+            val resolvedProp = forcedProp?.takeIf { now <= forcedPropExpiresAtMs } ?: brainProp
+            if (resolvedProp != beforeProp) {
+                bodyState = bodyState.copy(
+                    activeProp = resolvedProp,
+                    lastEffect = if (resolvedProp != EmoProp.NONE) BodyEffect.MUSIC else bodyState.lastEffect,
+                    lastEffectAtMs = if (resolvedProp != EmoProp.NONE) now else bodyState.lastEffectAtMs,
+                )
+            }
+            triggerRoamUrge = brain.wantsRoamOutside && !isRoamingOutside
+            changed = (beforeMood != brain.mood ||
+                beforeSleep != brain.sleeping ||
+                beforeCry != brain.isCrying ||
+                beforeActivity != brain.lifeActivity ||
+                resolvedProp != beforeProp)
         }
         if (changed) notifyListeners()
+        if (triggerRoamUrge) notifyRoamUrgeListeners()
     }
 
     fun handleEvent(event: RobotEvent) {
@@ -97,12 +143,30 @@ object EmoBrainHub {
                 RobotEvent.Shake, RobotEvent.CompassSpin -> BodyEffect.STARS
                 RobotEvent.FingerprintMatched, RobotEvent.LongPress, RobotEvent.Comforted -> BodyEffect.HEARTS
                 RobotEvent.EarNear -> BodyEffect.WHISPER
-                RobotEvent.KeywordDance -> BodyEffect.MUSIC
+                RobotEvent.KeywordDance,
+                RobotEvent.KeywordMusic,
+                RobotEvent.KeywordGuitar,
+                RobotEvent.KeywordSing -> BodyEffect.MUSIC
                 RobotEvent.KeywordSleepy -> BodyEffect.ZZZ
                 RobotEvent.KeywordAnger -> BodyEffect.ANGER_SPARK
                 RobotEvent.KeywordLove, RobotEvent.KeywordKiss -> BodyEffect.HEARTS
-                RobotEvent.KeywordLaugh, RobotEvent.KeywordCute -> BodyEffect.SPARKLES
+                RobotEvent.KeywordLaugh,
+                RobotEvent.KeywordCute,
+                RobotEvent.KeywordParty,
+                RobotEvent.KeywordCool -> BodyEffect.SPARKLES
                 else -> null
+            }
+            val autoProp = when (event) {
+                RobotEvent.KeywordMusic -> EmoProp.HEADPHONES
+                RobotEvent.KeywordGuitar -> EmoProp.GUITAR
+                RobotEvent.KeywordSing -> EmoProp.MIC
+                RobotEvent.KeywordParty -> EmoProp.HEADPHONES
+                else -> null
+            }
+            if (autoProp != null) {
+                forcedProp = autoProp
+                forcedPropExpiresAtMs = now + 7_000L
+                bodyState = bodyState.copy(activeProp = autoProp)
             }
             if (effect != null) {
                 bodyState = bodyState.copy(lastEffect = effect, lastEffectAtMs = now)
@@ -136,10 +200,13 @@ object EmoBrainHub {
     fun resetMemory() {
         synchronized(lock) {
             isVoiceListening = false
+            isRoamingOutside = false
             forcedMove = null
             forcedMoveExpiresAtMs = 0L
             forcedHdEye = null
             forcedHdEyeExpiresAtMs = 0L
+            forcedProp = null
+            forcedPropExpiresAtMs = 0L
             lastKeyboardHopAtMs = -10_000L
             lastKeyboardPetAtMs = -10_000L
             brain.resetMemory()
@@ -148,13 +215,18 @@ object EmoBrainHub {
         notifyListeners()
     }
 
-    fun playBodyMove(move: RobotBodyMove, durationMs: Long = 5_000L) {
+    fun playBodyMove(move: RobotBodyMove, durationMs: Long = 5_500L) {
         val now = System.currentTimeMillis()
         synchronized(lock) {
             forcedMove = move
             forcedMoveExpiresAtMs = now + durationMs
             forcedHdEye = null
             forcedHdEyeExpiresAtMs = 0L
+            if (move.defaultProp != EmoProp.NONE) {
+                forcedProp = move.defaultProp
+                forcedPropExpiresAtMs = now + durationMs
+                bodyState = bodyState.copy(activeProp = move.defaultProp)
+            }
             lastKeyboardHopAtMs = now
             when (move) {
                 RobotBodyMove.CRY_SIT -> brain.handle(RobotEvent.Dropped)
@@ -173,8 +245,13 @@ object EmoBrainHub {
                 RobotBodyMove.JUMP_WAVE,
                 RobotBodyMove.SHY_PEEK,
                 RobotBodyMove.SNUGGLE_PURR -> BodyEffect.HEARTS
-                RobotBodyMove.BOOGIE_DANCE -> BodyEffect.MUSIC
-                RobotBodyMove.HAPPY_SPIN -> BodyEffect.SPARKLES
+                RobotBodyMove.BOOGIE_DANCE,
+                RobotBodyMove.DJ_HEADPHONES,
+                RobotBodyMove.GUITAR_ROCK,
+                RobotBodyMove.MIC_KARAOKE -> BodyEffect.MUSIC
+                RobotBodyMove.HAPPY_SPIN,
+                RobotBodyMove.MOONWALK_ROAM,
+                RobotBodyMove.PARTY_BOUNCE -> BodyEffect.SPARKLES
                 RobotBodyMove.BELLY_FLOP -> BodyEffect.ZZZ
                 else -> null
             }
@@ -196,6 +273,10 @@ object EmoBrainHub {
             HdEyeStyle.FOCUSED -> FaceId.HYPED
             HdEyeStyle.PEEK -> FaceId.SMILE
             HdEyeStyle.FIERCE -> FaceId.ANGRY
+            HdEyeStyle.TOON_PIE -> FaceId.PIE_WINK
+            HdEyeStyle.DROOPY_PIE -> FaceId.HALF_LID
+            HdEyeStyle.TALL_TOON -> FaceId.TALL_TOON
+            HdEyeStyle.STAR_POP -> FaceId.ROCK_STAR
         }
         synchronized(lock) {
             forcedHdEye = style
@@ -214,12 +295,50 @@ object EmoBrainHub {
         notifyListeners()
     }
 
+    fun setProp(prop: EmoProp, durationMs: Long = 18_000L) {
+        val now = System.currentTimeMillis()
+        synchronized(lock) {
+            bodyState = bodyState.copy(activeProp = prop)
+            brain.pinPropByUser(prop, durationMs)
+            if (prop == EmoProp.NONE) {
+                forcedProp = null
+                forcedPropExpiresAtMs = 0L
+                forcedMove = null
+                forcedMoveExpiresAtMs = 0L
+            } else {
+                forcedProp = prop
+                forcedPropExpiresAtMs = now + durationMs
+                val move = when (prop) {
+                    EmoProp.HEADPHONES -> RobotBodyMove.DJ_HEADPHONES
+                    EmoProp.MIC -> RobotBodyMove.MIC_KARAOKE
+                    EmoProp.GUITAR -> RobotBodyMove.GUITAR_ROCK
+                    EmoProp.NONE -> RobotBodyMove.IDLE
+                }
+                forcedMove = move
+                forcedMoveExpiresAtMs = now + durationMs
+                brain.express(
+                    face = move.previewFace,
+                    text = "${prop.badge} ${prop.label()}",
+                    funDelta = 2,
+                    wakeUp = true,
+                    forceSpeech = true,
+                )
+                bodyState = bodyState.copy(lastEffect = BodyEffect.MUSIC, lastEffectAtMs = now)
+            }
+            lastKeyboardHopAtMs = now
+        }
+        notifyListeners()
+    }
+
     fun clearPlayOverrides() {
-        val hadOverride = forcedMove != null || forcedHdEye != null
+        val hadOverride = forcedMove != null || forcedHdEye != null || forcedProp != null
         forcedMove = null
         forcedMoveExpiresAtMs = 0L
         forcedHdEye = null
         forcedHdEyeExpiresAtMs = 0L
+        forcedProp = null
+        forcedPropExpiresAtMs = 0L
+        brain.clearUserPinnedProp()
         if (hadOverride) notifyListeners()
     }
 
@@ -249,6 +368,18 @@ object EmoBrainHub {
             return null
         }
         return s
+    }
+
+    fun activeForcedProp(nowMs: Long = System.currentTimeMillis()): EmoProp? {
+        val p = forcedProp
+        if (p != null) {
+            if (nowMs > forcedPropExpiresAtMs) {
+                forcedProp = null
+            } else {
+                return p
+            }
+        }
+        return brain.effectiveProp(nowMs).takeIf { it != EmoProp.NONE }
     }
 
     // ---- ভয়েস ও কমান্ড লাইফসাইকেল ইভেন্ট ----
@@ -358,6 +489,14 @@ object EmoBrainHub {
             eventSinks.forEach { it(event) }
         } else {
             mainHandler.post { eventSinks.forEach { it(event) } }
+        }
+    }
+
+    private fun notifyRoamUrgeListeners() {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            roamUrgeListeners.forEach { it() }
+        } else {
+            mainHandler.post { roamUrgeListeners.forEach { it() } }
         }
     }
 }

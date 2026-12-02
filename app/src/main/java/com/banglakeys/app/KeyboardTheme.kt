@@ -93,8 +93,33 @@ class KeyboardTheme(
 
 object Themes {
     const val AUTO_ID = "auto"
-    const val EMO_ID = "emo_robot"
+    const val EMO_PURPLE_ID = "emo_purple"
+    const val EMO_BLUE_ID = "emo_blue"
+    const val EMO_ROBO_ID = "emo_robo"
+    const val EMO_SLIME_ID = "emo_slime"
+    const val LEGACY_EMO_ID = "emo_robot"
+    const val EMO_ID = EMO_BLUE_ID
     const val CUSTOM_ID = "custom_image"
+
+    val EMO_IDS: Set<String> = setOf(
+        EMO_PURPLE_ID,
+        EMO_BLUE_ID,
+        EMO_ROBO_ID,
+        EMO_SLIME_ID,
+        LEGACY_EMO_ID,
+    )
+
+    fun isEmoThemeId(id: String?): Boolean = id in EMO_IDS
+
+    fun emoFormForTheme(id: String?): com.banglakeys.app.robot.EmoForm? = when (id) {
+        EMO_PURPLE_ID -> com.banglakeys.app.robot.EmoForm.PURPLE_BODY
+        EMO_BLUE_ID, LEGACY_EMO_ID -> com.banglakeys.app.robot.EmoForm.BLUE_BODY
+        EMO_ROBO_ID -> com.banglakeys.app.robot.EmoForm.OLD_FACE
+        EMO_SLIME_ID -> com.banglakeys.app.robot.EmoForm.SLIME_V4
+        else -> null
+    }
+
+    fun themeIdForEmoForm(form: com.banglakeys.app.robot.EmoForm): String = form.themeId
 
     val lightDefault = KeyboardTheme(
         id = "auto_light", name = "System", emoji = "🌗", style = KeyStyle.FLAT, dark = false,
@@ -124,9 +149,21 @@ object Themes {
             press = lightDefault.press, accent = lightDefault.accent,
         ),
 
-        // ---------- EMO Robot (Live animated cyan EMO face behind smoked glass keys) ----------
+        // ---------- Purple EMO Theme (3D Lavender Full-Body EMO behind smoked violet glass keys) ----------
         KeyboardTheme(
-            id = EMO_ID, name = "EMO Robot", emoji = "🤖", style = KeyStyle.GLASS, dark = true,
+            id = EMO_PURPLE_ID, name = "Purple EMO", emoji = "💜", style = KeyStyle.GLASS, dark = true,
+            bg = c(0xFF07050D), bgTop = c(0xFF171029), bgBottom = c(0xFF07050D),
+            key = c(0x76161224), fn = c(0x940E0B1A), shadow = c(0x66000000),
+            text = c(0xFFF6F1FF), hint = c(0xFFD2C0F7), press = c(0x8AC4A1FF), accent = c(0xFFC4A1FF),
+            popup = c(0xFF211836), border = c(0x5AC4A1FF), borderDp = 0.9f, radiusDp = 10f, shadowDp = 0f,
+            onAccent = c(0xFF190C33),
+            pill = c(0x76161224), pillStroke = c(0x5AC4A1FF), badgeBg = c(0xB82D1E4A),
+            badgeStroke = c(0xFFC4A1FF), badgeText = c(0xFFF1E8FF), actionBg = c(0x940E0B1A),
+        ),
+
+        // ---------- Blue EMO Theme (3D Cyber Cyan Full-Body EMO behind smoked cyan glass keys) ----------
+        KeyboardTheme(
+            id = EMO_BLUE_ID, name = "Blue EMO", emoji = "🩵", style = KeyStyle.GLASS, dark = true,
             bg = c(0xFF06080D), bgTop = c(0xFF0A0F18), bgBottom = c(0xFF04060A),
             key = c(0x8A101824), fn = c(0xA40A1018), shadow = c(0x66000000),
             text = c(0xFFF4FAFF), hint = c(0xFF8CCAE6), press = c(0xAA1F4B66), accent = c(0xFF36D1FF),
@@ -134,6 +171,30 @@ object Themes {
             onAccent = c(0xFF021622),
             pill = c(0x8A101824), pillStroke = c(0x4836D1FF), badgeBg = c(0xAA0C2B3D),
             badgeStroke = c(0xFF36D1FF), badgeText = c(0xFFB8F2FF), actionBg = c(0xA40A1018),
+        ),
+
+        // ---------- Old Face to Robo EMO Theme (Classic Wide Cyber Visor EMO) ----------
+        KeyboardTheme(
+            id = EMO_ROBO_ID, name = "Old Robo EMO", emoji = "🤖", style = KeyStyle.GLASS, dark = true,
+            bg = c(0xFF03080F), bgTop = c(0xFF061522), bgBottom = c(0xFF02060B),
+            key = c(0x880B1824), fn = c(0xA207101A), shadow = c(0x66000000),
+            text = c(0xFFEAF9FF), hint = c(0xFF7AD6F5), press = c(0xAA164E6B), accent = c(0xFF28E0FF),
+            popup = c(0xFF0B2233), border = c(0x5528E0FF), borderDp = 0.9f, radiusDp = 10f, shadowDp = 0f,
+            onAccent = c(0xFF021926),
+            pill = c(0x880B1824), pillStroke = c(0x5528E0FF), badgeBg = c(0xAA082C3F),
+            badgeStroke = c(0xFF28E0FF), badgeText = c(0xFFC2F5FF), actionBg = c(0xA207101A),
+        ),
+
+        // ---------- EMO V4: EMO Slime Theme (Classic Glossy Sky Blue Slime) ----------
+        KeyboardTheme(
+            id = EMO_SLIME_ID, name = "EMO Slime V4", emoji = "💧", style = KeyStyle.GLASS, dark = true,
+            bg = c(0xFF141820), bgTop = c(0xFF242B35), bgBottom = c(0xFF10141B),
+            key = c(0x7C15202E), fn = c(0x980F1722), shadow = c(0x66000000),
+            text = c(0xFFF2FAFF), hint = c(0xFFA8E0FF), press = c(0x9A48A5EC), accent = c(0xFF79C4FF),
+            popup = c(0xFF182A3E), border = c(0x669CE0FF), borderDp = 0.95f, radiusDp = 12f, shadowDp = 0f,
+            onAccent = c(0xFF041D32),
+            pill = c(0x7C15202E), pillStroke = c(0x669CE0FF), badgeBg = c(0xB2143754),
+            badgeStroke = c(0xFF79C4FF), badgeText = c(0xFFD9F3FF), actionBg = c(0x980F1722),
         ),
 
         // ---------- Pixel Arcade (retro gaming keyboard) ----------
@@ -329,7 +390,10 @@ object Themes {
         ),
     )
 
-    fun byId(id: String?): KeyboardTheme? = all.firstOrNull { it.id == id }
+    fun byId(id: String?): KeyboardTheme? {
+        if (id == LEGACY_EMO_ID) return all.firstOrNull { it.id == EMO_BLUE_ID }
+        return all.firstOrNull { it.id == id }
+    }
 }
 
 /** Theme-এর সব preference ও custom ছবির সংরক্ষণ। "bk" prefs-এ থাকে (keyboard আর app একই prefs পড়ে)। */
@@ -349,10 +413,24 @@ object ThemeStore {
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun selectedId(ctx: Context): String = prefs(ctx).getString(KEY_THEME, Themes.AUTO_ID) ?: Themes.AUTO_ID
+    fun selectedId(ctx: Context): String {
+        val raw = prefs(ctx).getString(KEY_THEME, Themes.AUTO_ID) ?: Themes.AUTO_ID
+        if (raw == Themes.LEGACY_EMO_ID) {
+            return Themes.themeIdForEmoForm(AssistantPrefs.emoForm(ctx))
+        }
+        return raw
+    }
 
     fun setSelectedId(ctx: Context, id: String) {
-        prefs(ctx).edit().putString(KEY_THEME, id).apply()
+        val normalized = if (id == Themes.LEGACY_EMO_ID) {
+            Themes.themeIdForEmoForm(AssistantPrefs.emoForm(ctx))
+        } else {
+            id
+        }
+        prefs(ctx).edit().putString(KEY_THEME, normalized).apply()
+        Themes.emoFormForTheme(normalized)?.let { form ->
+            AssistantPrefs.syncEmoFormFromTheme(ctx, form)
+        }
     }
 
     /** Key-র opacity (%) — শুধু My Photo theme-এ কাজ করে */
@@ -363,7 +441,7 @@ object ThemeStore {
         prefs(ctx).edit().putInt(KEY_IMG_ALPHA, v.coerceIn(MIN_ALPHA, MAX_ALPHA)).apply()
     }
 
-    /** EMO Robot theme-এ smoked glass key-র opacity (%) */
+    /** EMO থিমগুলোতে smoked glass key-র opacity (%) */
     fun emoKeyAlpha(ctx: Context): Int =
         prefs(ctx).getInt(KEY_EMO_ALPHA, DEFAULT_EMO_ALPHA).coerceIn(MIN_EMO_ALPHA, MAX_EMO_ALPHA)
 
@@ -396,6 +474,12 @@ object ThemeStore {
         // ছবি না থাকলে My Photo theme-এর বদলে default
         if (t.usesImage && !hasCustomImage(ctx)) return Themes.darkDefault
         return t
+    }
+
+    /** Active theme EMO হলে তার চরিত্র, নইলে সর্বশেষ সংরক্ষিত EMO চরিত্র। */
+    fun resolveActiveEmoForm(ctx: Context): com.banglakeys.app.robot.EmoForm {
+        val t = resolve(ctx)
+        return Themes.emoFormForTheme(t.id) ?: AssistantPrefs.emoForm(ctx)
     }
 
     private val assetCache = HashMap<String, Bitmap>()

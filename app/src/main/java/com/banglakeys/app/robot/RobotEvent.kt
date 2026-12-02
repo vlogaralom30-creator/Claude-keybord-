@@ -38,6 +38,11 @@ sealed class RobotEvent {
     object KeywordCry : RobotEvent()
     object KeywordCute : RobotEvent()
     object KeywordDance : RobotEvent()
+    object KeywordMusic : RobotEvent()
+    object KeywordGuitar : RobotEvent()
+    object KeywordSing : RobotEvent()
+    object KeywordCool : RobotEvent()
+    object KeywordParty : RobotEvent()
     object KeywordSleepy : RobotEvent()
     object MessageSent : RobotEvent()
 }

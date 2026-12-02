@@ -357,8 +357,8 @@ class AssistantActivity : Activity() {
             })
             addView(TextView(this@AssistantActivity).apply {
                 text = tr(
-                    "Voice commands, 32-expression brain, overlay & ad skipper",
-                    "ভয়েস কমান্ড, ৩২-ফেস ব্রেন, ওভারলে ও অ্যাড স্কিপার"
+                    "Voice commands, 40-expression brain, overlay & ad skipper",
+                    "ভয়েস কমান্ড, ৪০-ফেস ব্রেন, ওভারলে ও অ্যাড স্কিপার"
                 )
                 textSize = 12f
                 setTextColor(pal.subText)
@@ -698,7 +698,7 @@ class AssistantActivity : Activity() {
         addCardHeader(
             card,
             AssistantIcons.Kind.SPARKLE,
-            tr("32 EMO Expressions & Brain Lab", "৩২টি EMO এক্সপ্রেশন ও ব্রেন টেস্ট"),
+            tr("40 EMO Expressions & Brain Lab", "৪০টি EMO এক্সপ্রেশন ও ব্রেন টেস্ট"),
             tr(
                 "Tap any expression to preview — powers keyboard, Body Mode, and floating visor",
                 "যেকোনো ফেসে ট্যাপ করে দেখুন — কিবোর্ড, Body Mode ও ভাসমান ওভারলেতে এগুলোই চলে"
@@ -753,9 +753,10 @@ class AssistantActivity : Activity() {
 
         addFaceGridSection(tr("Classic 12 (EMO Core)", "ক্লাসিক ১২টি (Classic EMO)"), FaceId.CLASSIC_12)
         addFaceGridSection(tr("Expressive 20 (Multi-Reaction)", "মাল্টি-রিঅ্যাকশন ২০টি (Expressive EMO)"), FaceId.EXPRESSIVE_20)
+        addFaceGridSection(tr("Retro Cartoon & Stage 8 (Toon EMO)", "রেট্রো কার্টুন ও স্টেজ ৮টি"), FaceId.TOON_EXTRA)
         updateFaceTileHighlights()
 
-        // Expand/collapse toggle for 30 Brain & Body Event test buttons
+        // Expand/collapse toggle for 35 Brain & Body Event test buttons
         val toggleRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -768,7 +769,7 @@ class AssistantActivity : Activity() {
             ).apply { topMargin = dp(4) }
         }
         toggleRow.addView(TextView(this).apply {
-            text = tr("🧪 Brain & Body Event Tester (30)", "🧪 ব্রেন ও বডি ইভেন্ট টেস্টার (৩০টি)")
+            text = tr("🧪 Brain & Body Event Tester (35)", "🧪 ব্রেন ও বডি ইভেন্ট টেস্টার (৩৫টি)")
             textSize = 13.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(pal.text)
@@ -822,6 +823,11 @@ class AssistantActivity : Activity() {
             Triple("event_keyword_cry", tr("🥺 Keyword: cry", "🥺 শব্দ: কান্না"), RobotEvent.KeywordCry),
             Triple("event_keyword_cute", tr("🤭 Keyword: uwu", "🤭 শব্দ: কিউট"), RobotEvent.KeywordCute),
             Triple("event_keyword_anger", tr("💢 Keyword: anger", "💢 শব্দ: রাগ"), RobotEvent.KeywordAnger),
+            Triple("event_keyword_dance", tr("💃 Keyword: dance", "💃 শব্দ: নাচ"), RobotEvent.KeywordDance),
+            Triple("event_keyword_music", tr("🎧 Keyword: music/dj", "🎧 শব্দ: মিউজিক/ডিজে"), RobotEvent.KeywordMusic),
+            Triple("event_keyword_guitar", tr("🎸 Keyword: guitar/rock", "🎸 শব্দ: গিটার/রক"), RobotEvent.KeywordGuitar),
+            Triple("event_keyword_sing", tr("🎤 Keyword: sing/song", "🎤 শব্দ: গান"), RobotEvent.KeywordSing),
+            Triple("event_keyword_party", tr("🎉 Keyword: party", "🎉 শব্দ: পার্টি"), RobotEvent.KeywordParty),
             Triple("event_message_sent", tr("📤 Message sent", "📤 মেসেজ পাঠানো"), RobotEvent.MessageSent),
         )
 
