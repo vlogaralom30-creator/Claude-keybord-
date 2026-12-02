@@ -340,6 +340,11 @@ object RobotBodyMotionEngine {
         tiltPitchDeg: Float = 0f,
         tapHopElapsedMs: Long = -1L,
         petWiggleElapsedMs: Long = -1L,
+        dashElapsedMs: Long = -1L,
+        wallBounceElapsedMs: Long = -1L,
+        wallBounceDirX: Float = 0f,
+        wallBounceDirY: Float = 0f,
+        isEdgeParked: Boolean = false,
     ): RobotBodyPose {
         val t = (nowMs % 120_000L) / 1000f
         val rollBias = (tiltRollDeg * 0.42f).coerceIn(-12f, 12f)
@@ -778,6 +783,45 @@ object RobotBodyMotionEngine {
                 bodyTiltDeg = out.bodyTiltDeg + wiggle * 9f,
                 antennaAngleDeg = out.antennaAngleDeg - wiggle * 16f,
                 showCheekBlush = true,
+            )
+        }
+        if (dashElapsedMs in 0L..440L) {
+            val p = dashElapsedMs / 440f
+            val burst = sin(p * PI.toFloat())
+            val sprintSwing = sin(p * PI.toFloat() * 5f)
+            out = out.copy(
+                jumpLiftNorm = out.jumpLiftNorm + burst * 0.22f,
+                squashX = (out.squashX - burst * 0.11f).coerceIn(0.75f, 1.35f),
+                squashY = (out.squashY + burst * 0.13f).coerceIn(0.60f, 1.25f),
+                bodyTiltDeg = out.bodyTiltDeg + sprintSwing * 10f,
+                leftArmRaise = 0.52f + sprintSwing * 0.35f,
+                rightArmRaise = 0.52f - sprintSwing * 0.35f,
+                leftLegStep = max(0f, sprintSwing) * 0.8f,
+                rightLegStep = max(0f, -sprintSwing) * 0.8f,
+                waveLinesAlpha = max(out.waveLinesAlpha, burst * 0.92f),
+                showCheekBlush = true,
+            )
+        }
+        if (wallBounceElapsedMs in 0L..340L) {
+            val p = wallBounceElapsedMs / 340f
+            val spring = sin(p * PI.toFloat()) * (1f - p * 0.35f)
+            val horizHit = abs(wallBounceDirX) >= abs(wallBounceDirY) && wallBounceDirX != 0f
+            val sqX = if (horizHit) -spring * 0.18f else spring * 0.16f
+            val sqY = if (horizHit) spring * 0.15f else -spring * 0.17f
+            out = out.copy(
+                squashX = (out.squashX + sqX).coerceIn(0.74f, 1.38f),
+                squashY = (out.squashY + sqY).coerceIn(0.58f, 1.26f),
+                bodyTiltDeg = out.bodyTiltDeg - wallBounceDirX * 13f * spring,
+                antennaAngleDeg = out.antennaAngleDeg - wallBounceDirX * 22f * spring,
+            )
+        }
+        if (isEdgeParked) {
+            out = out.copy(
+                jumpLiftNorm = out.jumpLiftNorm * 0.22f,
+                bodyTiltDeg = out.bodyTiltDeg.coerceIn(-6f, 6f),
+                leftArmRaise = out.leftArmRaise.coerceIn(-0.25f, 0.22f),
+                rightArmRaise = out.rightArmRaise.coerceIn(-0.25f, 0.22f),
+                waveLinesAlpha = 0f,
             )
         }
         return out

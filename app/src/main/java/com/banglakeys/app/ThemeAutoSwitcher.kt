@@ -83,16 +83,16 @@ object ThemeAutoSwitcher {
     private const val K_COUNT_PREFIX = "theme_auto_cnt_"
 
     private val MORNING_ORDER = listOf(
-        "warm_clay", "sakura", "aurora_light", "glass_frost", "manga_ink", "violet_ink",
+        Themes.EMO_CLOUDIE_ID, Themes.EMO_GHOSTIE_ID, "warm_clay", "sakura", "aurora_light", "glass_frost", "manga_ink", "violet_ink",
     )
     private val AFTERNOON_ORDER = listOf(
-        "glass_frost", "manga_ink", "warm_clay", "aurora_light", "violet_ink", "teal_noir",
+        Themes.EMO_GHOSTIE_ID, Themes.EMO_CLOUDIE_ID, Themes.EMO_NUMI_ID, "glass_frost", "manga_ink", "warm_clay", "aurora_light", "violet_ink", "teal_noir",
     )
     private val EVENING_ORDER = listOf(
-        Themes.EMO_PURPLE_ID, Themes.EMO_SLIME_ID, "sunset_glass", "ocean_glass", "violet_ink", "teal_noir", "forest_night", "grass_blocks", "sticker_night",
+        Themes.EMO_ZUKI_ID, Themes.EMO_NUMI_ID, Themes.EMO_PURPLE_ID, Themes.EMO_SLIME_ID, Themes.EMO_EVE_ID, "sunset_glass", "ocean_glass", "violet_ink", "teal_noir", "forest_night", "grass_blocks", "sticker_night",
     )
     private val NIGHT_ORDER = listOf(
-        Themes.EMO_BLUE_ID, Themes.EMO_ROBO_ID, Themes.EMO_PURPLE_ID, Themes.EMO_SLIME_ID, "amoled", "neon_cyber", "mint_dark", "graphite", "teal_noir", "pixel_arcade", "forest_night", "ocean_glass",
+        Themes.EMO_EVE_ID, Themes.EMO_ZUKI_ID, Themes.EMO_BLUE_ID, Themes.EMO_ROBO_ID, Themes.EMO_PURPLE_ID, Themes.EMO_SLIME_ID, Themes.EMO_NUMI_ID, "amoled", "neon_cyber", "mint_dark", "graphite", "teal_noir", "pixel_arcade", "forest_night", "ocean_glass",
     )
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

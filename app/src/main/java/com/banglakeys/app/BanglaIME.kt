@@ -417,6 +417,7 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
         noteEditRoman.setLength(0)
         kv?.setNoteEditMode(false)
         host?.setMode(KeyboardHostLayout.HostMode.KEYBOARD)
+        com.banglakeys.app.robot.OverlayEnvironmentMonitor.updateImeBounds(false, 0, 0)
         commitComposing()
         super.onFinishInputView(finishingInput)
     }

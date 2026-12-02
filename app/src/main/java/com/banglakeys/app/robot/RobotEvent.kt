@@ -45,4 +45,12 @@ sealed class RobotEvent {
     object KeywordParty : RobotEvent()
     object KeywordSleepy : RobotEvent()
     object MessageSent : RobotEvent()
+    object ChasePoke : RobotEvent()
+    object GrabHold : RobotEvent()
+    object WallBounce : RobotEvent()
+    data class ForegroundAppChanged(
+        val category: ForegroundAppCategory,
+        val packageName: String = "",
+    ) : RobotEvent()
+    object MediaParking : RobotEvent()
 }

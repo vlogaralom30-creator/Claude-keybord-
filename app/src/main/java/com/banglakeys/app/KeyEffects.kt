@@ -19,7 +19,7 @@ import kotlin.math.min
  */
 class KeyEffects(private val d: Float) {
 
-    enum class Kind { NONE, RIPPLE, GLOW, FLASH }
+    enum class Kind { NONE, RIPPLE, GLOW, FLASH, STAR_SPARK, NEON_PULSE, CLOUD_POP }
 
     var kind: Kind = Kind.RIPPLE
     var level: Int = 1
@@ -37,6 +37,7 @@ class KeyEffects(private val d: Float) {
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rect = RectF()
+    private val starPath = android.graphics.Path()
 
     private var hasDirty = false
     private var dl = 0f
@@ -100,6 +101,56 @@ class KeyEffects(private val d: Float) {
                     paint.style = Paint.Style.FILL
                     rect.set(left[i], top[i], right[i], bottom[i])
                     c.drawRoundRect(rect, radius, radius, paint)
+                }
+                Kind.STAR_SPARK -> {
+                    // Expanding soft ripple + 4-point mini star gleam inside key
+                    paint.style = Paint.Style.FILL
+                    rect.set(left[i], top[i], right[i], bottom[i])
+                    val maxR = min(hypot(rect.width(), rect.height()) * 0.65f, 76f * d)
+                    c.save()
+                    c.clipRect(rect)
+                    c.drawCircle(cx[i], cy[i], maxR * e, paint)
+                    val sr = (4.5f + 7.5f * e) * d
+                    val sa = ((alphaMax * 1.45f) * (1f - p)).toInt().coerceIn(0, 255)
+                    paint.color = (0x00FFFFFF and color) or (sa shl 24)
+                    val sx = cx[i]
+                    val sy = cy[i] - 5f * d * e
+                    starPath.rewind()
+                    starPath.moveTo(sx, sy - sr)
+                    starPath.lineTo(sx + sr * 0.28f, sy - sr * 0.28f)
+                    starPath.lineTo(sx + sr, sy)
+                    starPath.lineTo(sx + sr * 0.28f, sy + sr * 0.28f)
+                    starPath.lineTo(sx, sy + sr)
+                    starPath.lineTo(sx - sr * 0.28f, sy + sr * 0.28f)
+                    starPath.lineTo(sx - sr, sy)
+                    starPath.lineTo(sx - sr * 0.28f, sy - sr * 0.28f)
+                    starPath.close()
+                    c.drawPath(starPath, paint)
+                    c.restore()
+                }
+                Kind.NEON_PULSE -> {
+                    // Futuristic double holographic key ring + top scan glint
+                    val g = 2.6f * d * e
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = (1.5f + 1.9f * (1f - p)) * d
+                    rect.set(left[i] - g, top[i] - g, right[i] + g, bottom[i] + g)
+                    c.drawRoundRect(rect, radius + g, radius + g, paint)
+                    paint.style = Paint.Style.FILL
+                    paint.color = (color and 0x00FFFFFF) or ((a * 0.45f).toInt().coerceIn(0, 120) shl 24)
+                    rect.set(left[i], top[i], right[i], top[i] + (bottom[i] - top[i]) * (0.28f + 0.45f * e))
+                    c.drawRoundRect(rect, radius, radius, paint)
+                }
+                Kind.CLOUD_POP -> {
+                    // Airy soft double puff bubble bloom
+                    paint.style = Paint.Style.FILL
+                    rect.set(left[i], top[i], right[i], bottom[i])
+                    val puffR = min(hypot(rect.width(), rect.height()) * 0.56f, 64f * d) * (0.35f + 0.65f * e)
+                    paint.color = (color and 0x00FFFFFF) or ((a * 0.85f).toInt().coerceIn(0, 180) shl 24)
+                    c.drawCircle(cx[i], cy[i], puffR, paint)
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = 1.4f * d
+                    paint.color = 0x00FFFFFF or ((a * 0.9f).toInt().coerceIn(0, 210) shl 24)
+                    c.drawCircle(cx[i], cy[i], puffR * 1.05f, paint)
                 }
                 Kind.NONE -> {}
             }

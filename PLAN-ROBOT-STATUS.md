@@ -1,10 +1,10 @@
-# EMO Keys Robot Companion — Implementation Status (`v3.4`)
+# EMO Keys Robot Companion — Implementation Status (`v3.5`)
 
 ## Completed Milestones
-- [x] **4 Dedicated EMO Themes + EMO Slime V4:** Split EMO into independent themes (`Purple EMO`, `Blue EMO`, `Old Robo EMO`, and `EMO Slime V4` glossy Sky Blue Slime) auto-synced across Keyboard, Open Screen, and EMO Body Mode.
-- [x] **Real-Life Autonomous Brain:** Added circadian rhythm, curiosity/restlessness drives, `EmoLifeActivity` tracking, and self-play prop sessions (`HEADPHONES`, `GUITAR`, `MIC`) alongside explicit user controls (`PropSource.USER_PINNED` vs `AUTO_BRAIN`).
-- [x] **Full-Screen Free-Roaming Overlay:** Added `EmoRoamingOverlayController` so EMO can escape the keyboard (auto-roam urge + manual toggle) with touch-passthrough bounds, drag/flick physics, mini tap actions (`🎭`, `🎧`, `⌨️`), and clean return to keyboard.
-- [x] **40 Expressions & 12 Eye Styles:** Classic 12 + Expressive 20 + Retro Toon/Stage 8 faces, plus 12 animated HD & Toon eye styles adapted for every EMO form including Slime V4.
-- [x] **16 Animated Moves & Interactive Stage Props:** `DJ_HEADPHONES`, `GUITAR_ROCK`, `MIC_KARAOKE`, `MOONWALK_ROAM`, `PARTY_BOUNCE`, squash-stretch slime hops, and all props across all 4 themes.
-- [x] **Cute Voice & Musical Chimes:** 14 synthesized PCM tones paired with upbeat bilingual TTS speech.
+- [x] **9 Dedicated HD EMO Themes:** Split and expanded into `Purple EMO`, `Blue EMO`, `Old Robo EMO`, `EMO Slime V4`, `Numi Star`, `Eve Pearl`, `Zuki Fox`, `Ghostie Puff`, and `Cloudie Sky`—auto-synced across Keyboard, Open Screen, Full-Screen Overlay, and EMO Body Mode.
+- [x] **5 New HD Vector Companions & Custom Effects:** Built zero-allocation HD renderers (`NumiOrbRenderer`, `EvePearlRenderer`, `ZukiFoxRenderer`, `GhostiePuffRenderer`, `CloudieSkyRenderer`), custom signature `BodyEffect` particles (`STAR_BURST`, `HOLO_SCAN`, `FOX_EMBERS`, `MIST_HEARTS`, `CLOUD_PUFFS`), and vibrant character-matched typing `KeyEffects` (`STAR_SPARK`, `NEON_PULSE`, `CLOUD_POP`).
+- [x] **Per-Character Autonomous Life Brain:** Added `EmoPersonality` per companion driving restlessness pace, auto-prop boost & favorite prop affinity (`Headphones`, `Guitar`, `Mic`), mood pools, ambient effects, and bilingual idle thoughts alongside explicit user controls (`PropSource.USER_PINNED` vs `AUTO_BRAIN`).
+- [x] **Smart Screen-Trapped Overlay & Clean Keyboard Handoff:** Upgraded `EmoRoamingOverlayController`, `EmoOverlayPhysics`, `OverlayEnvironmentMonitor`, and `KeyboardView` so EMO vacates the keyboard completely (leaving a clean theme backdrop + compact top-strip recall icon), bounces off screen/IME walls, dashes away when poked or chased, drags calmly on steady hold, reacts to foreground app categories, and parks politely in a corner during video playback or calls.
+- [x] **40 Expressions & 12 Eye Styles:** Classic 12 + Expressive 20 + Retro Toon/Stage 8 faces, plus 12 animated HD & Toon eye styles adapted across EMO forms.
+- [x] **16 Animated Moves & Interactive Stage Props:** `DJ_HEADPHONES`, `GUITAR_ROCK`, `MIC_KARAOKE`, `MOONWALK_ROAM`, `PARTY_BOUNCE`, squash-stretch hops, and shared props across all 9 themes.
 - [x] **Setup & Keyboard Info Details:** Clean English default + Bangla option, rewritten Setup & Privacy card, and verified **Keyboard Info & Reviews** (`4.9 ★`).

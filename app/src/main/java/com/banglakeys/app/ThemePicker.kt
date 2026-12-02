@@ -356,8 +356,8 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = if (isBn) "🤖 ৪টি ইমো থিম ও লাইভ ব্রেইন"
-                                else "🤖 4 EMO Themes & Autonomous Brain",
+                                text = if (isBn) "🤖 ৯টি ইমো থিম ও লাইভ ব্রেইন"
+                                else "🤖 9 EMO Themes & Autonomous Brain",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.weight(1f).padding(end = 8.dp),
@@ -377,6 +377,23 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                                 )
                             }
                         }
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.8f),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth().testTag("emo_personality_badge"),
+                        ) {
+                            val p = emoForm.personality
+                            Text(
+                                text = if (isBn) {
+                                    "✨ স্বভাব: ${p.label(true)} · প্রিয় প্রপ: ${p.preferredProp.badge} ${p.preferredProp.label(true)}"
+                                } else {
+                                    "✨ Personality: ${p.label(false)} · Favorite Prop: ${p.preferredProp.badge} ${p.preferredProp.label(false)}"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            )
+                        }
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -388,6 +405,11 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                                     EmoForm.BLUE_BODY -> "emo_theme_skin_cyan"
                                     EmoForm.OLD_FACE -> "emo_theme_skin_old_face"
                                     EmoForm.SLIME_V4 -> "emo_theme_skin_slime_v4"
+                                    EmoForm.NUMI_ORB -> "emo_theme_skin_numi"
+                                    EmoForm.EVE_PEARL -> "emo_theme_skin_eve"
+                                    EmoForm.ZUKI_FOX -> "emo_theme_skin_zuki"
+                                    EmoForm.GHOSTIE_PUFF -> "emo_theme_skin_ghostie"
+                                    EmoForm.CLOUDIE_SKY -> "emo_theme_skin_cloudie"
                                 }
                                 FilterChip(
                                     selected = emoForm == form,
@@ -505,8 +527,8 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = if (isBn) "🎸 প্রপস (অটো ব্রেইন + ম্যানুয়াল, ৪টি থিমেই চলে):"
-                                else "🎸 Stage Props (Auto Brain + Manual, all 4 themes):",
+                                text = if (isBn) "🎸 প্রপস (অটো ব্রেইন + ম্যানুয়াল, ৯টি থিমেই চলে):"
+                                else "🎸 Stage Props (Auto Brain + Manual, all 9 themes):",
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -617,14 +639,14 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                                 ) {
                                     Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                                         Text(
-                                            text = if (isBn) "🐾 ফুল-স্ক্রিন ফ্রি রোম (কিবোর্ডের বাইরে)"
-                                            else "🐾 Full-Screen Free Roam",
+                                            text = if (isBn) "🐾 ফুল-স্ক্রিন স্মার্ট রোম (ওভারলে EMO)"
+                                            else "🐾 Smart Full-Screen Free Roam",
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.SemiBold,
                                         )
                                         Text(
-                                            text = if (isBn) "ওভারলে অনুমতি থাকলে EMO চাইলে স্ক্রিনজুড়ে ঘুরতে পারবে"
-                                            else "With Overlay permission, EMO steps out and roams over any screen",
+                                            text = if (isBn) "স্ক্রিনের দেয়ালে বাউন্স করে, খোঁচা দিলে পালায়, ধরে রাখলে সরানো যায়, ভিডিও দেখলে কোণায় সরে থাকে আর কিবোর্ডের স্ট্রিপ আইকনে ফিরে আসে"
+                                            else "Bounces inside screen walls, dashes on quick pokes, drags on steady hold, parks in corner during videos, and returns via strip icon",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
@@ -1086,11 +1108,7 @@ private fun ThemePreview(t: KeyboardTheme) {
         }
 
         if (previewEmoForm != null) {
-            val glow = when (previewEmoForm) {
-                EmoForm.PURPLE_BODY -> Color(0xFFC4A1FF)
-                EmoForm.SLIME_V4 -> Color(0xFF79C4FF)
-                else -> Color(t.accent)
-            }
+            val glow = Color(previewEmoForm.accentHex)
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(glow.copy(alpha = 0.36f), Color.Transparent),
@@ -1102,7 +1120,6 @@ private fun ThemePreview(t: KeyboardTheme) {
             )
             when (previewEmoForm) {
                 EmoForm.OLD_FACE -> {
-                    // Classic wide rounded-rectangle glowing cyan Old EMO Visor
                     val pw = size.width * 0.72f
                     val ph = size.height * 0.68f
                     val px = (size.width - pw) / 2f
@@ -1135,7 +1152,6 @@ private fun ThemePreview(t: KeyboardTheme) {
                     )
                 }
                 EmoForm.SLIME_V4 -> {
-                    // Classic Sky Blue Slime dome with dark oval shadow, glossy rim & dark oval eyes
                     val sw = size.width * 0.50f
                     val sh = size.height * 0.58f
                     val sx = (size.width - sw) / 2f
@@ -1144,12 +1160,6 @@ private fun ThemePreview(t: KeyboardTheme) {
                         color = Color(0xCC06090F),
                         topLeft = Offset(sx + sw * 0.08f, sy + sh - 2.dp.toPx()),
                         size = Size(sw * 0.84f, 6.dp.toPx()),
-                    )
-                    drawOval(
-                        color = Color(0xFFFFFFFF),
-                        topLeft = Offset(sx + sw * 0.08f, sy + sh - 2.dp.toPx()),
-                        size = Size(sw * 0.84f, 6.dp.toPx()),
-                        style = Stroke(0.9.dp.toPx()),
                     )
                     drawRoundRect(
                         brush = Brush.verticalGradient(listOf(Color(0xFFB5E4FF), Color(0xFF59ADEC))),
@@ -1164,13 +1174,11 @@ private fun ThemePreview(t: KeyboardTheme) {
                         cornerRadius = CornerRadius(sh * 0.52f, sh * 0.52f),
                         style = Stroke(1.3.dp.toPx()),
                     )
-                    // Specular highlight
                     drawOval(
                         color = Color(0xCCFFFFFF),
                         topLeft = Offset(sx + sw * 0.16f, sy + sh * 0.14f),
                         size = Size(sw * 0.26f, sh * 0.22f),
                     )
-                    // Classic dark oval eyes with white catchlight
                     val ex1 = sx + sw * 0.36f
                     val ex2 = sx + sw * 0.64f
                     val ey = sy + sh * 0.36f
@@ -1181,8 +1189,146 @@ private fun ThemePreview(t: KeyboardTheme) {
                     drawCircle(Color.White, radius = 1.1.dp.toPx(), center = Offset(ex1 - 0.5.dp.toPx(), ey - 1.5.dp.toPx()))
                     drawCircle(Color.White, radius = 1.1.dp.toPx(), center = Offset(ex2 - 0.5.dp.toPx(), ey - 1.5.dp.toPx()))
                 }
+                EmoForm.NUMI_ORB -> {
+                    val cx = size.width * 0.5f
+                    val cy = size.height * 0.54f
+                    val r = size.height * 0.35f
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color(0xFFB388FF), Color(0xFF6D3CE8)),
+                            center = Offset(cx - r * 0.25f, cy - r * 0.28f),
+                            radius = r * 1.4f,
+                        ),
+                        radius = r,
+                        center = Offset(cx, cy),
+                    )
+                    // Floating 4-point mini star top-right
+                    val stX = cx + r * 0.85f
+                    val stY = cy - r * 0.78f
+                    drawCircle(Color(0xFFE0C8FF), radius = 3.2.dp.toPx(), center = Offset(stX, stY))
+                    // Tall black eyes + white shine pills
+                    val ew = 4.2.dp.toPx()
+                    val eh = 10.dp.toPx()
+                    for (dx in listOf(-r * 0.30f, r * 0.30f)) {
+                        drawRoundRect(
+                            color = Color(0xFF0F0D18),
+                            topLeft = Offset(cx + dx - ew / 2f, cy - eh * 0.55f),
+                            size = Size(ew, eh),
+                            cornerRadius = CornerRadius(ew / 2f, ew / 2f),
+                        )
+                        drawRoundRect(
+                            color = Color.White,
+                            topLeft = Offset(cx + dx - ew * 0.38f, cy),
+                            size = Size(ew * 0.76f, eh * 0.42f),
+                            cornerRadius = CornerRadius(ew / 2f, ew / 2f),
+                        )
+                    }
+                }
+                EmoForm.EVE_PEARL -> {
+                    val cx = size.width * 0.5f
+                    val headW = size.width * 0.44f
+                    val headH = size.height * 0.34f
+                    val hx = cx - headW / 2f
+                    val hy = size.height * 0.14f
+                    // Tapered pearl body
+                    drawRoundRect(
+                        brush = Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFD5E1ED))),
+                        topLeft = Offset(cx - headW * 0.42f, hy + headH * 0.92f),
+                        size = Size(headW * 0.84f, size.height * 0.36f),
+                        cornerRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx()),
+                    )
+                    // Smooth glossy oval head
+                    drawOval(
+                        brush = Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFD8E4F0))),
+                        topLeft = Offset(hx, hy),
+                        size = Size(headW, headH),
+                    )
+                    // Dark visor + cyan LED eyes
+                    drawOval(
+                        color = Color(0xFF060A10),
+                        topLeft = Offset(hx + headW * 0.14f, hy + headH * 0.24f),
+                        size = Size(headW * 0.72f, headH * 0.56f),
+                    )
+                    drawOval(Color(0xFF38E8FF), Offset(cx - headW * 0.22f, hy + headH * 0.44f), Size(6.dp.toPx(), 3.2.dp.toPx()))
+                    drawOval(Color(0xFF38E8FF), Offset(cx + headW * 0.06f, hy + headH * 0.44f), Size(6.dp.toPx(), 3.2.dp.toPx()))
+                }
+                EmoForm.ZUKI_FOX -> {
+                    val cx = size.width * 0.5f
+                    val cy = size.height * 0.48f
+                    val r = size.height * 0.30f
+                    // Fox ears
+                    for (side in listOf(-1f, 1f)) {
+                        val ear = Path().apply {
+                            moveTo(cx + side * r * 0.25f, cy - r * 0.65f)
+                            lineTo(cx + side * r * 0.92f, cy - r * 1.38f)
+                            lineTo(cx + side * r * 0.90f, cy - r * 0.25f)
+                            close()
+                        }
+                        drawPath(ear, color = Color(0xFFFF7A26))
+                    }
+                    // Tangerine hood + black body tunic
+                    drawRoundRect(
+                        color = Color(0xFF231F20),
+                        topLeft = Offset(cx - r * 0.72f, cy + r * 0.55f),
+                        size = Size(r * 1.44f, r * 0.85f),
+                        cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
+                    )
+                    drawOval(
+                        brush = Brush.verticalGradient(listOf(Color(0xFFFF9542), Color(0xFFE8590C))),
+                        topLeft = Offset(cx - r, cy - r * 0.85f),
+                        size = Size(r * 2f, r * 1.65f),
+                    )
+                    drawOval(
+                        color = Color(0xFF100E10),
+                        topLeft = Offset(cx - r * 0.72f, cy - r * 0.52f),
+                        size = Size(r * 1.44f, r * 1.05f),
+                    )
+                    // Glowing amber ^_^ eyes
+                    drawArc(Color(0xFFFFAF4D), 195f, 150f, false, Offset(cx - r * 0.52f, cy - r * 0.10f), Size(8.dp.toPx(), 6.dp.toPx()), style = Stroke(2.dp.toPx()))
+                    drawArc(Color(0xFFFFAF4D), 195f, 150f, false, Offset(cx + r * 0.12f, cy - r * 0.10f), Size(8.dp.toPx(), 6.dp.toPx()), style = Stroke(2.dp.toPx()))
+                }
+                EmoForm.GHOSTIE_PUFF -> {
+                    val cx = size.width * 0.5f
+                    val cy = size.height * 0.52f
+                    val gw = size.width * 0.44f
+                    val gh = size.height * 0.62f
+                    drawRoundRect(
+                        brush = Brush.verticalGradient(listOf(Color(0xFFDDD2FF), Color(0xFFB39DFF))),
+                        topLeft = Offset(cx - gw / 2f, cy - gh / 2f),
+                        size = Size(gw, gh * 0.88f),
+                        cornerRadius = CornerRadius(gw * 0.48f, gw * 0.48f),
+                    )
+                    // Scalloped bottom puffs
+                    for (dx in listOf(-gw * 0.28f, 0f, gw * 0.28f)) {
+                        drawCircle(Color(0xFFB39DFF), radius = gw * 0.18f, center = Offset(cx + dx, cy + gh * 0.34f))
+                    }
+                    // Big dark eyes + white highlight
+                    drawCircle(Color(0xFF281920), radius = 3.6.dp.toPx(), center = Offset(cx - gw * 0.20f, cy - gh * 0.04f))
+                    drawCircle(Color(0xFF281920), radius = 3.6.dp.toPx(), center = Offset(cx + gw * 0.20f, cy - gh * 0.04f))
+                    drawCircle(Color.White, radius = 1.2.dp.toPx(), center = Offset(cx - gw * 0.22f, cy - gh * 0.08f))
+                    drawCircle(Color.White, radius = 1.2.dp.toPx(), center = Offset(cx + gw * 0.18f, cy - gh * 0.08f))
+                }
+                EmoForm.CLOUDIE_SKY -> {
+                    val cx = size.width * 0.5f
+                    val cy = size.height * 0.54f
+                    val r = size.height * 0.26f
+                    val cloudCol = Color(0xFF7EC8FF)
+                    drawCircle(cloudCol, radius = r * 1.1f, center = Offset(cx, cy - r * 0.35f))
+                    drawCircle(cloudCol, radius = r * 0.88f, center = Offset(cx - r * 0.92f, cy + r * 0.10f))
+                    drawCircle(cloudCol, radius = r * 0.88f, center = Offset(cx + r * 0.92f, cy + r * 0.10f))
+                    drawRoundRect(
+                        color = cloudCol,
+                        topLeft = Offset(cx - r * 1.25f, cy - r * 0.10f),
+                        size = Size(r * 2.5f, r * 0.95f),
+                        cornerRadius = CornerRadius(r * 0.5f, r * 0.5f),
+                    )
+                    // Cream white sclera + dark pupils
+                    for (dx in listOf(-r * 0.45f, r * 0.45f)) {
+                        drawCircle(Color(0xFFFFFBF4), radius = 4.4.dp.toPx(), center = Offset(cx + dx, cy))
+                        drawCircle(Color(0xFF1B1618), radius = 2.4.dp.toPx(), center = Offset(cx + dx, cy))
+                    }
+                }
                 else -> {
-                    // Mini chubby full-body silhouette behind mini keys (Purple or Blue)
                     val bw = size.width * 0.44f
                     val bh = size.height * 0.64f
                     val bx = (size.width - bw) / 2f

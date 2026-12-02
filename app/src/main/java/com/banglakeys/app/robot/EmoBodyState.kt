@@ -10,6 +10,11 @@ enum class BodyEffect {
     ZZZ,
     MUSIC,
     ANGER_SPARK,
+    STAR_BURST,
+    HOLO_SCAN,
+    FOX_EMBERS,
+    MIST_HEARTS,
+    CLOUD_PUFFS,
 }
 
 /**

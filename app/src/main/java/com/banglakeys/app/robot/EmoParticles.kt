@@ -76,6 +76,13 @@ object EmoParticles {
             mood == FaceId.FURIOUS || mood == FaceId.ANGRY -> BodyEffect.ANGER_SPARK
             mood == FaceId.GIGGLE || mood == FaceId.BEAMING || mood == FaceId.HYPED ->
                 if (effect != BodyEffect.NONE && effectAgeMs in 0L..2600L) effect else BodyEffect.SPARKLES
+            effect in setOf(
+                BodyEffect.STAR_BURST,
+                BodyEffect.HOLO_SCAN,
+                BodyEffect.FOX_EMBERS,
+                BodyEffect.MIST_HEARTS,
+                BodyEffect.CLOUD_PUFFS,
+            ) -> effect
             effect != BodyEffect.NONE && effectAgeMs in 0L..2600L -> effect
             else -> BodyEffect.NONE
         }
@@ -88,7 +95,86 @@ object EmoParticles {
             BodyEffect.ZZZ -> drawSleepyZzz(canvas, cx, cy, plateW, plateH, nowMs)
             BodyEffect.MUSIC -> drawMusicNotes(canvas, cx, cy, plateW, plateH, nowMs)
             BodyEffect.ANGER_SPARK -> drawAngerSparks(canvas, cx, cy, plateW, plateH, nowMs)
+            BodyEffect.STAR_BURST -> drawCosmicStarBurst(canvas, cx, cy, plateW, plateH, nowMs)
+            BodyEffect.HOLO_SCAN -> drawHoloScanArcs(canvas, cx, cy, plateW, plateH, nowMs)
+            BodyEffect.FOX_EMBERS -> drawFoxEmbers(canvas, cx, cy, plateW, plateH, nowMs)
+            BodyEffect.MIST_HEARTS -> drawMistHearts(canvas, cx, cy, plateW, plateH, nowMs)
+            BodyEffect.CLOUD_PUFFS -> drawCloudPuffs(canvas, cx, cy, plateW, plateH, nowMs)
             BodyEffect.NONE -> {}
+        }
+    }
+
+    private fun drawCosmicStarBurst(canvas: Canvas, cx: Float, cy: Float, w: Float, h: Float, nowMs: Long) {
+        val phase = (nowMs % 3200L) / 3200f
+        val baseR = (h * 0.055f).coerceAtLeast(4.5f)
+        val spots = listOf(-0.56f to -0.34f, 0.56f to -0.26f, -0.50f to 0.28f, 0.52f to 0.30f)
+        spots.forEachIndexed { idx, (rx, ry) ->
+            val p = (phase + idx * 0.25f) % 1f
+            val pulse = sin(p * PI.toFloat()).coerceAtLeast(0f)
+            sparklePaint.color = if (idx % 2 == 0) 0xFFE5D4FF.toInt() else 0xFFFFD86F.toInt()
+            sparklePaint.alpha = (pulse * 215).toInt().coerceIn(0, 255)
+            drawFourPointStar(canvas, cx + w * rx, cy + h * ry - p * h * 0.08f, baseR * (0.6f + 0.6f * pulse), sparklePaint)
+        }
+    }
+
+    private fun drawHoloScanArcs(canvas: Canvas, cx: Float, cy: Float, w: Float, h: Float, nowMs: Long) {
+        val phase = (nowMs % 2200L) / 2200f
+        whisperPaint.color = 0xFF38E8FF.toInt()
+        whisperPaint.strokeWidth = (h * 0.014f).coerceAtLeast(1.6f)
+        for (ring in 0..1) {
+            val p = (phase + ring * 0.5f) % 1f
+            val rX = w * (0.48f + p * 0.20f)
+            val rY = h * (0.42f + p * 0.16f)
+            whisperPaint.alpha = ((1f - p) * 145).toInt().coerceIn(0, 255)
+            val rect = RectF(cx - rX, cy - rY, cx + rX, cy + rY)
+            canvas.drawArc(rect, -32f, 64f, false, whisperPaint)
+            canvas.drawArc(rect, 148f, 64f, false, whisperPaint)
+        }
+    }
+
+    private fun drawFoxEmbers(canvas: Canvas, cx: Float, cy: Float, w: Float, h: Float, nowMs: Long) {
+        val phase = (nowMs % 2000L) / 2000f
+        val r = (h * 0.038f).coerceAtLeast(3.2f)
+        for (i in 0..3) {
+            val p = (phase + i * 0.24f) % 1f
+            val side = if (i % 2 == 0) -1f else 1f
+            val ex = cx + side * w * (0.44f + i * 0.05f) + sin(p * PI.toFloat() * 3f) * r * 1.4f
+            val ey = cy + h * 0.24f - p * h * 0.72f
+            starPaint.color = if (i % 2 == 0) 0xFFFF9142.toInt() else 0xFFFFD166.toInt()
+            starPaint.alpha = (sin(p * PI.toFloat()) * 220).toInt().coerceIn(0, 255)
+            canvas.drawCircle(ex, ey, r * (1f - p * 0.45f), starPaint)
+        }
+    }
+
+    private fun drawMistHearts(canvas: Canvas, cx: Float, cy: Float, w: Float, h: Float, nowMs: Long) {
+        val phase = (nowMs % 3400L) / 3400f
+        val sz = (h * 0.052f).coerceAtLeast(5f)
+        for (i in 0..2) {
+            val p = (phase + i * 0.33f) % 1f
+            val hx = cx + (i - 1) * w * 0.42f + sin(p * PI.toFloat() * 2f) * 6f
+            val hy = cy - h * 0.08f - p * h * 0.44f
+            heartPaint.color = if (i == 1) 0xFFFF88B5.toInt() else 0xFFA27BFF.toInt()
+            heartPaint.alpha = (sin(p * PI.toFloat()) * 175).toInt().coerceIn(0, 255)
+            val hp = Path().apply {
+                moveTo(hx, hy + sz * 0.55f)
+                cubicTo(hx - sz * 1.1f, hy - sz * 0.1f, hx - sz * 0.55f, hy - sz * 0.9f, hx, hy - sz * 0.3f)
+                cubicTo(hx + sz * 0.55f, hy - sz * 0.9f, hx + sz * 1.1f, hy - sz * 0.1f, hx, hy + sz * 0.55f)
+                close()
+            }
+            canvas.drawPath(hp, heartPaint)
+        }
+    }
+
+    private fun drawCloudPuffs(canvas: Canvas, cx: Float, cy: Float, w: Float, h: Float, nowMs: Long) {
+        val phase = (nowMs % 3000L) / 3000f
+        val br = (h * 0.048f).coerceAtLeast(4.2f)
+        for (i in 0..3) {
+            val p = (phase + i * 0.25f) % 1f
+            val bx = cx + (if (i % 2 == 0) -1f else 1f) * w * (0.45f + (i / 2) * 0.12f)
+            val by = cy + h * 0.18f - p * h * 0.62f
+            sparklePaint.color = if (i % 2 == 0) 0xFFFFFFFF.toInt() else 0xFFA8E2FF.toInt()
+            sparklePaint.alpha = (sin(p * PI.toFloat()) * 195).toInt().coerceIn(0, 255)
+            canvas.drawCircle(bx, by, br * (0.7f + 0.4f * sin(p * PI.toFloat())), sparklePaint)
         }
     }
 

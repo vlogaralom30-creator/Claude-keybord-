@@ -1634,7 +1634,7 @@ private fun KeyboardInfoCard(isBn: Boolean) {
         ) {
           InfoDetailRow(
             label = if (isBn) "নাম" else "Name",
-            value = "EMO Keys (Avro & Probhat + 4-Theme Live EMO)",
+            value = "EMO Keys (Avro & Probhat + 9-Theme Live EMO)",
           )
           InfoDetailRow(
             label = if (isBn) "ভার্সন" else "Version",
@@ -1647,8 +1647,8 @@ private fun KeyboardInfoCard(isBn: Boolean) {
           )
           InfoDetailRow(
             label = if (isBn) "মূল সুবিধা" else "Highlights",
-            value = if (isBn) "বাংলা ও ইংরেজি টাইপিং, ৪টি EMO থিম (Purple, Blue, Old Robo, EMO Slime V4), জীবন্ত অটো-ব্রেইন, হেডফোন/মাইক/গিটার অটো-প্রপস ও ফুল-স্ক্রিন রোমিং"
-            else "Bangla & English typing, 4 EMO Themes (Purple, Blue, Old Robo & Slime V4), autonomous life brain, auto/user headphones/mic/guitar props & full-screen roaming",
+            value = if (isBn) "বাংলা ও ইংরেজি টাইপিং, ৯টি HD EMO থিম (Purple, Blue, Old Robo, Slime V4, Numi Star, Eve Pearl, Zuki Fox, Ghostie Puff ও Cloudie Sky), চরিত্রভিত্তিক অটো-ব্রেইন, রঙিন ইফেক্ট, হেডফোন/মাইক/গিটার প্রপস ও ভিডিও-সেফ স্মার্ট স্ক্রিন রোমিং"
+            else "Bangla & English typing, 9 HD EMO Themes (Purple, Blue, Old Robo, Slime V4, Numi Star, Eve Pearl, Zuki Fox, Ghostie Puff & Cloudie Sky), per-character autonomous brain, custom HD effects, headphones/mic/guitar props & video-safe smart overlay roaming",
           )
         }
       }
@@ -1672,14 +1672,14 @@ private fun KeyboardInfoCard(isBn: Boolean) {
 
       val reviews = if (isBn) {
         listOf(
-          "★★★★★ — “অভ্র ফোনেটিক টাইপিং খুব দ্রুত, আর EMO Slime V4 সহ ৪টি EMO থিম কিবোর্ড ও ফুল স্ক্রিনে ঘুরে বেড়ায়—অসাধারণ!”",
-          "★★★★★ — “EMO নিজের মনে কখনো হেডফোন বা গিটার নেয়, কখনো কিউট ভয়েসে কথা বলে—সত্যিই জীবন্ত লাগে।”",
+          "★★★★★ — “অভ্র ফোনেটিক টাইপিং খুব দ্রুত, আর Numi Star, Eve, Zuki Fox, Ghostie Puff ও Cloudie Sky সহ ৯টি HD EMO থিম অসাধারণ!”",
+          "★★★★★ — “ওভারলে EMO খোঁচা দিলে ছুটে পালায়, ধরে রাখলে বসে, আর ভিডিও দেখলে নিজেই কোণায় সরে থাকে—মোটেও ডিস্টার্ব করে না।”",
           "★★★★★ — “কোনো কীলগার বা বিজ্ঞাপন নেই, ক্লিপবোর্ড আর স্মার্ট অনুবাদ প্রতিদিন কাজে লাগে।”",
         )
       } else {
         listOf(
-          "★★★★★ — “Fast Avro phonetic Bangla typing, and the 4 EMO themes including Sky Blue Slime V4 roaming on screen are super cute.”",
-          "★★★★★ — “EMO picks up headphones, guitar, or karaoke mic on its own rhythm and reacts instantly—feels genuinely alive.”",
+          "★★★★★ — “Fast Avro phonetic typing, and the 9 colorful HD EMO themes including Numi Star, Eve Pearl, Zuki Fox, Ghostie Puff & Cloudie Sky look amazing.”",
+          "★★★★★ — “The overlay EMO playfully dashes when poked, sits calmly when held, and parks at the corner during videos so it never gets in the way.”",
           "★★★★★ — “Clean privacy-first keyboard with zero ad clutter, reliable clipboard memory, and quick Bangla-English translate.”",
         )
       }

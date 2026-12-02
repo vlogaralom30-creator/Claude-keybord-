@@ -4,38 +4,37 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
 import android.graphics.PixelFormat
-import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
-import com.banglakeys.app.AppLocale
 import com.banglakeys.app.AssistantPrefs
 import com.banglakeys.app.AssistantSetup
 import com.banglakeys.app.ThemeStore
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.hypot
-import kotlin.math.min
+import kotlin.math.max
 import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Full-Screen Free-Roaming Master Controller (`SYSTEM_ALERT_WINDOW`).
+ * Full-Screen Screen-Trapped Living EMO Overlay (`SYSTEM_ALERT_WINDOW`).
  *
- * - Overlay permission থাকলে EMO কিবোর্ড থেকে বের হয়ে পুরো ফোনের স্ক্রিনে ঘুরে বেড়াতে পারে
- * - ড্র্যাগ, ট্যাপ (মুড + মিনি মেনু), ডাবল-ট্যাপ (হেডফোন/মাইক/গিটার) ও লং-প্রেস সাপোর্ট করে
- * - সক্রিয় EMO থিম (`Purple EMO`, `Blue EMO`, `Old Robo EMO`, `EMO Slime V4`) অনুযায়ী চেহারা নেয়
- * - Real-Life Brain থেকে নিজেই বের হতে পারে অথবা ইউজারের টগল বাটনে বের/ফিরে আসে
+ * - ফোনের আসল স্ক্রিন, স্ট্যাটাস/নেভ ইনসেট এবং খোলা কিবোর্ডের উপরের সীমানাকে "দেয়াল" হিসেবে ধরে বাউন্স করে
+ * - দ্রুত খোঁচা (Quick Poke) বা ধরার চেষ্টা করলে আঙুলের উল্টো দিকে দৌড়ে পালায়; শান্তভাবে চেপে ধরলে (Steady Hold) আরামে ড্র্যাগ করা যায়
+ * - ভিডিও/মিডিয়া প্লেয়ার বা কল শনাক্ত হলে মাঝখান ছেড়ে স্ক্রিনের কোণায় ভদ্রভাবে পার্ক হয়ে থাকে (ডিস্টার্ব করে না)
+ * - ফোরগ্রাউন্ড অ্যাপের ক্যাটাগরি বুঝে লাইভ রিঅ্যাকশন দেয় ও সক্রিয় ৯টি EMO থিমের সাথে সিঙ্ক থাকে
  */
 object EmoRoamingOverlayController {
 
@@ -58,12 +57,17 @@ object EmoRoamingOverlayController {
     private var velY = 0f
 
     private var isDragging = false
-    private var lastTouchDownAtMs = 0L
-    private var lastAutoReturnAtMs = 0L
+    private var isEdgeParked = false
+    private var dashUntilMs = 0L
+    private var dashFlipSign = 1f
+    private var lastTouchUpAtMs = 0L
     private var autoReturnDeadlineMs = 0L
     private var hideMenuRunnable: Runnable? = null
     private var nextWaypointAtMs = 0L
     private var lastFrameAtMs = 0L
+    private var lastEnvPollAtMs = 0L
+    private var lastReportedCategory: ForegroundAppCategory = ForegroundAppCategory.UNKNOWN
+    private var lastReportedPackage: String = ""
 
     private val urgeListener: () -> Unit = {
         val ctx = appCtx
@@ -71,6 +75,7 @@ object EmoRoamingOverlayController {
             !attached &&
             AssistantPrefs.emoScreenRoamEnabled(ctx) &&
             AssistantSetup.canOverlay(ctx) &&
+            !OverlayEnvironmentMonitor.state.shouldParkInCorner &&
             EmoBrainHub.brain.consumeRoamUrge()
         ) {
             launchRoamInternal(ctx, autoTriggered = true)
@@ -137,17 +142,72 @@ object EmoRoamingOverlayController {
         }
     }
 
+    private fun resolveMetricsAndInsets(ctx: Context, density: Float): IntArray {
+        val windowManager = wm
+        if (Build.VERSION.SDK_INT >= 30 && windowManager != null) {
+            try {
+                val metrics = windowManager.currentWindowMetrics
+                val b = metrics.bounds
+                val ins = metrics.windowInsets.getInsetsIgnoringVisibility(
+                    WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+                )
+                return intArrayOf(b.width(), b.height(), ins.top, ins.bottom)
+            } catch (_: Exception) {
+            }
+        }
+        val dm = ctx.resources.displayMetrics
+        val fallbackTop = (28f * density).toInt()
+        val fallbackBottom = (42f * density).toInt()
+        return intArrayOf(dm.widthPixels, dm.heightPixels, fallbackTop, fallbackBottom)
+    }
+
+    private fun currentBounds(ctx: Context, avatarPx: Int): EmoOverlayPhysics.PlayfieldBounds {
+        val d = ctx.resources.displayMetrics.density
+        val (sw, sh, topInset, bottomInset) = resolveMetricsAndInsets(ctx, d)
+        val env = OverlayEnvironmentMonitor.state
+        return EmoOverlayPhysics.computeBounds(
+            screenW = sw,
+            screenH = sh,
+            avatarPx = avatarPx,
+            statusInsetPx = topInset,
+            navInsetPx = bottomInset,
+            imeVisible = env.imeVisible,
+            imeTopY = env.imeTopY,
+            marginPx = 8f * d,
+        )
+    }
+
     private fun launchRoamInternal(ctx: Context, autoTriggered: Boolean) {
         if (attached) return
         val windowManager = wm ?: return
         val dm = ctx.resources.displayMetrics
-        val avatarPx = (116f * dm.density).toInt().coerceAtLeast(180)
-        val sw = dm.widthPixels.coerceAtLeast(avatarPx + 40)
-        val sh = dm.heightPixels.coerceAtLeast(avatarPx + 120)
+        val avatarPx = (114f * dm.density).toInt().coerceAtLeast(180)
+        val (sw, sh, topInset, bottomInset) = resolveMetricsAndInsets(ctx, dm.density)
+        OverlayEnvironmentMonitor.refreshSystemMediaAndInsets(
+            ctx = ctx,
+            screenWidthPx = sw,
+            screenHeightPx = sh,
+            statusInsetPx = topInset,
+            navInsetPx = bottomInset,
+        )
+        val bounds = currentBounds(ctx, avatarPx)
+        val env = OverlayEnvironmentMonitor.state
+        isEdgeParked = env.shouldParkInCorner
 
-        posX = (sw - avatarPx) * 0.5f
-        posY = (sh - avatarPx) * 0.58f
-        pickNewTarget(sw, sh, avatarPx)
+        if (isEdgeParked) {
+            val (px, py) = EmoOverlayPhysics.computeParkCorner(bounds)
+            posX = px
+            posY = py
+            targetX = px
+            targetY = py
+        } else {
+            posX = bounds.centerX
+            posY = (bounds.minY + bounds.height * 0.56f).coerceIn(bounds.minY, bounds.maxY)
+            pickNewTarget(bounds)
+        }
+        velX = 0f
+        velY = 0f
+        dashUntilMs = 0L
 
         val container = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -161,7 +221,13 @@ object EmoRoamingOverlayController {
         }
         actionBar = menu
 
-        val view = RoamAvatarView(ctx, avatarPx)
+        val view = RoamAvatarView(ctx, avatarPx).apply {
+            if (isEdgeParked) {
+                scaleX = 0.74f
+                scaleY = 0.74f
+                alpha = 0.90f
+            }
+        }
         avatarView = view
         attachTouchControls(view, dm.density)
 
@@ -202,10 +268,14 @@ object EmoRoamingOverlayController {
             lp = params
             attached = true
             lastFrameAtMs = System.currentTimeMillis()
-            nextWaypointAtMs = lastFrameAtMs + 2_400L
-            autoReturnDeadlineMs = if (autoTriggered) lastFrameAtMs + 24_000L else 0L
+            lastEnvPollAtMs = 0L
+            lastReportedCategory = env.appCategory
+            lastReportedPackage = env.foregroundPackage
+            nextWaypointAtMs = lastFrameAtMs + 2_200L
+            autoReturnDeadlineMs = if (autoTriggered) lastFrameAtMs + 45_000L else 0L
             EmoBrainHub.setRoamingOutside(true)
-            if (AssistantPrefs.emoVoiceSfxEnabled(ctx)) {
+            EmoBrainHub.setEdgeParked(isEdgeParked)
+            if (AssistantPrefs.emoVoiceSfxEnabled(ctx) && !isEdgeParked) {
                 EmoSoundSynth.play(EmoTone.HAPPY_CHIRP)
             }
             handler.removeCallbacks(frameRunnable)
@@ -234,11 +304,15 @@ object EmoRoamingOverlayController {
             }
         }
         attached = false
+        isDragging = false
+        isEdgeParked = false
+        dashUntilMs = 0L
+        velX = 0f
+        velY = 0f
         rootLayout = null
         actionBar = null
         avatarView = null
         lp = null
-        lastAutoReturnAtMs = System.currentTimeMillis()
         EmoBrainHub.setRoamingOutside(false)
     }
 
@@ -255,54 +329,100 @@ object EmoRoamingOverlayController {
 
         EmoBrainHub.tick()
 
-        if (autoReturnDeadlineMs in 1L..now && !isDragging) {
+        if (autoReturnDeadlineMs in 1L..now && !isDragging && now > dashUntilMs) {
             returnToKeyboard()
             return
         }
 
         val dm = ctx.resources.displayMetrics
-        val avatarPx = avatar.width.coerceAtLeast((116f * dm.density).toInt())
-        val minX = (8f * dm.density)
-        val maxX = (dm.widthPixels - avatarPx - 8f * dm.density).coerceAtLeast(minX + 10f)
-        val minY = (44f * dm.density)
-        val maxY = (dm.heightPixels - avatarPx - 64f * dm.density).coerceAtLeast(minY + 10f)
+        val avatarPx = avatar.width.coerceAtLeast((114f * dm.density).toInt())
+
+        if (now - lastEnvPollAtMs >= 420L) {
+            lastEnvPollAtMs = now
+            val (sw, sh, topInset, bottomInset) = resolveMetricsAndInsets(ctx, dm.density)
+            OverlayEnvironmentMonitor.refreshSystemMediaAndInsets(
+                ctx = ctx,
+                screenWidthPx = sw,
+                screenHeightPx = sh,
+                statusInsetPx = topInset,
+                navInsetPx = bottomInset,
+                nowMs = now,
+            )
+            val env = OverlayEnvironmentMonitor.state
+            if (env.appCategory != lastReportedCategory || env.foregroundPackage != lastReportedPackage) {
+                lastReportedCategory = env.appCategory
+                lastReportedPackage = env.foregroundPackage
+                EmoBrainHub.handleEvent(RobotEvent.ForegroundAppChanged(env.appCategory, env.foregroundPackage))
+            }
+
+            val wantsPark = env.shouldParkInCorner
+            if (wantsPark != isEdgeParked) {
+                isEdgeParked = wantsPark
+                EmoBrainHub.setEdgeParked(wantsPark)
+                if (wantsPark) {
+                    EmoBrainHub.handleEvent(RobotEvent.MediaParking)
+                    dashUntilMs = 0L
+                }
+            }
+        }
+
+        val bounds = currentBounds(ctx, avatarPx)
+        val targetScale = if (isEdgeParked) 0.74f else 1.0f
+        val targetAlpha = if (isEdgeParked) 0.90f else 1.0f
+        avatar.scaleX += (targetScale - avatar.scaleX) * 0.16f
+        avatar.scaleY += (targetScale - avatar.scaleY) * 0.16f
+        avatar.alpha += (targetAlpha - avatar.alpha) * 0.16f
 
         if (!isDragging) {
-            if (now >= nextWaypointAtMs) {
-                pickNewTarget(dm.widthPixels, dm.heightPixels, avatarPx)
-                nextWaypointAtMs = now + (2_800L..5_600L).random()
-            }
+            if (isEdgeParked && now > dashUntilMs) {
+                val (parkX, parkY) = EmoOverlayPhysics.computeParkCorner(bounds)
+                targetX = parkX
+                targetY = parkY
+                val dist = hypot(parkX - posX, parkY - posY)
+                if (dist > 3f) {
+                    val glideSpeed = 240f * dm.density
+                    val step = minOf(dist, glideSpeed * dt)
+                    posX += ((parkX - posX) / dist) * step
+                    posY += ((parkY - posY) / dist) * step
+                } else {
+                    posX = parkX
+                    posY = parkY
+                }
+                velX *= 0.80f
+                velY *= 0.80f
+            } else {
+                val isDashing = now <= dashUntilMs
+                if (!isDashing && now >= nextWaypointAtMs) {
+                    pickNewTarget(bounds)
+                    nextWaypointAtMs = now + (2_500L..4_900L).random()
+                }
+                val activeForm = ThemeStore.resolveActiveEmoForm(ctx)
+                val lively = activeForm.isSlime || activeForm == EmoForm.ZUKI_FOX || activeForm == EmoForm.CLOUDIE_SKY
+                val baseSpeedPx = (if (lively) 136f else 112f) * dm.density
+                val stepRes = EmoOverlayPhysics.stepBouncePhysics(
+                    posX = posX,
+                    posY = posY,
+                    velX = velX,
+                    velY = velY,
+                    targetX = targetX,
+                    targetY = targetY,
+                    cruiseSpeedPx = if (isDashing) baseSpeedPx * 2.1f else baseSpeedPx,
+                    dtSec = dt,
+                    bounds = bounds,
+                    dampingPerFrame = if (isDashing) 0.965f else 0.91f,
+                    restitution = if (isDashing) 0.88f else 0.78f,
+                    minBouncePushPx = (if (isDashing) 260f else 135f) * dm.density,
+                )
+                posX = stepRes.posX
+                posY = stepRes.posY
+                velX = stepRes.velX
+                velY = stepRes.velY
+                targetX = stepRes.targetX
+                targetY = stepRes.targetY
 
-            val dx = targetX - posX
-            val dy = targetY - posY
-            val dist = hypot(dx, dy)
-            if (dist > 6f) {
-                val speedPx = if (ThemeStore.resolveActiveEmoForm(ctx).isSlime) 135f * dm.density else 110f * dm.density
-                val step = min(dist, speedPx * dt)
-                posX += (dx / dist) * step
-                posY += (dy / dist) * step
-            }
-            if (abs(velX) > 2f || abs(velY) > 2f) {
-                posX += velX * dt
-                posY += velY * dt
-                velX *= 0.88f
-                velY *= 0.88f
-            }
-
-            // Gentle bounce off screen walls
-            if (posX < minX) {
-                posX = minX
-                targetX = minX + (maxX - minX) * 0.45f
-            } else if (posX > maxX) {
-                posX = maxX
-                targetX = minX + (maxX - minX) * 0.55f
-            }
-            if (posY < minY) {
-                posY = minY
-                targetY = minY + (maxY - minY) * 0.45f
-            } else if (posY > maxY) {
-                posY = maxY
-                targetY = minY + (maxY - minY) * 0.55f
+                if (stepRes.hitWallX != 0 || stepRes.hitWallY != 0) {
+                    EmoBrainHub.triggerWallBounce(stepRes.hitWallX, stepRes.hitWallY)
+                }
             }
 
             params.x = posX.toInt()
@@ -315,15 +435,45 @@ object EmoRoamingOverlayController {
         avatar.invalidate()
     }
 
-    private fun pickNewTarget(screenW: Int, screenH: Int, avatarPx: Int) {
-        val dm = appCtx?.resources?.displayMetrics
-        val d = dm?.density ?: 2f
-        val minX = 10f * d
-        val maxX = (screenW - avatarPx - 10f * d).coerceAtLeast(minX + 12f)
-        val minY = 56f * d
-        val maxY = (screenH - avatarPx - 72f * d).coerceAtLeast(minY + 12f)
-        targetX = minX + Random.nextFloat() * (maxX - minX)
-        targetY = minY + Random.nextFloat() * (maxY - minY)
+    private fun pickNewTarget(bounds: EmoOverlayPhysics.PlayfieldBounds) {
+        targetX = bounds.minX + Random.nextFloat() * bounds.width
+        targetY = bounds.minY + Random.nextFloat() * bounds.height
+    }
+
+    private fun triggerEscapeDash(
+        ctx: Context,
+        touchRawX: Float,
+        touchRawY: Float,
+        avatarPx: Int,
+    ) {
+        val d = ctx.resources.displayMetrics.density
+        val bounds = currentBounds(ctx, avatarPx)
+        val cx = posX + avatarPx * 0.5f
+        val cy = posY + avatarPx * 0.5f
+        dashFlipSign = -dashFlipSign
+        val dodgeRad = dashFlipSign * (0.28f + Random.nextFloat() * 0.36f)
+        val (evX, evY) = EmoOverlayPhysics.computeEscapeVelocity(
+            emoCenterX = cx,
+            emoCenterY = cy,
+            touchRawX = touchRawX,
+            touchRawY = touchRawY,
+            bounds = bounds,
+            dashSpeedPx = 680f * d,
+            dodgeAngleRad = dodgeRad,
+        )
+        velX = evX
+        velY = evY
+        val (awayX, awayY) = EmoOverlayPhysics.pickAwayTarget(posX, posY, bounds, preferOppositeSide = true)
+        targetX = awayX
+        targetY = awayY
+        val now = System.currentTimeMillis()
+        dashUntilMs = now + 720L
+        nextWaypointAtMs = now + 2_000L
+        actionBar?.visibility = View.GONE
+        EmoBrainHub.triggerDashFlee()
+        if (AssistantPrefs.emoVoiceSfxEnabled(ctx)) {
+            EmoSoundSynth.play(EmoTone.CUTE_GIGGLE)
+        }
     }
 
     private fun buildQuickActionBar(ctx: Context): LinearLayout {
@@ -405,46 +555,95 @@ object EmoRoamingOverlayController {
 
     @SuppressLint("ClickableViewAccessibility")
     private fun attachTouchControls(view: View, density: Float) {
+        var downAtMs = 0L
         var downRawX = 0f
         var downRawY = 0f
         var startWinX = 0f
         var startWinY = 0f
         var lastMoveRawX = 0f
         var lastMoveRawY = 0f
-        var moved = false
-        val slop = 9f * density
+        var holdLocked = false
+        var draggedFar = false
+        var fledThisGesture = false
+        val slop = 10f * density
+        var holdRunnable: Runnable? = null
 
-        view.setOnTouchListener { _, ev ->
+        view.setOnTouchListener { v, ev ->
+            val ctx = appCtx ?: return@setOnTouchListener false
             val params = lp ?: return@setOnTouchListener false
             val root = rootLayout ?: return@setOnTouchListener false
             val windowManager = wm ?: return@setOnTouchListener false
+            val avatarPx = max(view.width, (114f * density).toInt())
+
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    isDragging = true
-                    moved = false
+                    downAtMs = System.currentTimeMillis()
                     downRawX = ev.rawX
                     downRawY = ev.rawY
                     lastMoveRawX = ev.rawX
                     lastMoveRawY = ev.rawY
                     startWinX = posX
                     startWinY = posY
-                    velX = 0f
-                    velY = 0f
+                    holdLocked = false
+                    draggedFar = false
+                    fledThisGesture = false
+                    isDragging = false
+
+                    holdRunnable?.let { handler.removeCallbacks(it) }
+                    val hr = Runnable {
+                        if (!fledThisGesture && attached) {
+                            holdLocked = true
+                            isDragging = true
+                            velX = 0f
+                            velY = 0f
+                            v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            EmoBrainHub.setGrabHeld(true)
+                        }
+                    }
+                    holdRunnable = hr
+                    handler.postDelayed(hr, EmoOverlayPhysics.HOLD_THRESHOLD_MS)
                     true
                 }
+
                 MotionEvent.ACTION_MOVE -> {
+                    if (fledThisGesture) return@setOnTouchListener true
+                    val now = System.currentTimeMillis()
                     val dx = ev.rawX - downRawX
                     val dy = ev.rawY - downRawY
-                    if (!moved && hypot(dx, dy) > slop) {
-                        moved = true
+                    val movedDist = hypot(dx, dy)
+                    val kind = EmoOverlayPhysics.classifyTouchMoveOrRelease(
+                        elapsedSinceDownMs = now - downAtMs,
+                        movedDistPx = movedDist,
+                        moveSlopPx = slop,
+                        isReleased = false,
+                        alreadyHoldLocked = holdLocked,
+                    )
+
+                    if (kind == EmoOverlayPhysics.TouchClassification.POKE_DASH) {
+                        holdRunnable?.let { handler.removeCallbacks(it) }
+                        fledThisGesture = true
+                        isDragging = false
+                        triggerEscapeDash(ctx, ev.rawX, ev.rawY, avatarPx)
+                        return@setOnTouchListener true
                     }
-                    if (moved) {
-                        velX = (ev.rawX - lastMoveRawX) * 14f
-                        velY = (ev.rawY - lastMoveRawY) * 14f
+
+                    if (kind == EmoOverlayPhysics.TouchClassification.HOLD_DRAG) {
+                        if (!holdLocked) {
+                            holdLocked = true
+                            holdRunnable?.let { handler.removeCallbacks(it) }
+                            isDragging = true
+                            EmoBrainHub.setGrabHeld(true)
+                        }
+                        if (movedDist > slop) {
+                            draggedFar = true
+                        }
+                        val bounds = currentBounds(ctx, avatarPx)
+                        velX = (ev.rawX - lastMoveRawX) * 4.5f
+                        velY = (ev.rawY - lastMoveRawY) * 4.5f
                         lastMoveRawX = ev.rawX
                         lastMoveRawY = ev.rawY
-                        posX = startWinX + dx
-                        posY = startWinY + dy
+                        posX = (startWinX + dx).coerceIn(bounds.minX, bounds.maxX)
+                        posY = (startWinY + dy).coerceIn(bounds.minY, bounds.maxY)
                         targetX = posX
                         targetY = posY
                         params.x = posX.toInt()
@@ -456,13 +655,26 @@ object EmoRoamingOverlayController {
                     }
                     true
                 }
+
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    holdRunnable?.let { handler.removeCallbacks(it) }
                     isDragging = false
-                    if (!moved) {
-                        val now = System.currentTimeMillis()
-                        val isDoubleTap = now - lastTouchDownAtMs < 320L
-                        lastTouchDownAtMs = now
-                        val ctx = appCtx
+                    EmoBrainHub.setGrabHeld(false)
+                    if (fledThisGesture) {
+                        return@setOnTouchListener true
+                    }
+
+                    val now = System.currentTimeMillis()
+                    val movedDist = hypot(ev.rawX - downRawX, ev.rawY - downRawY)
+                    if (holdLocked) {
+                        autoReturnDeadlineMs = 0L // User calmly placed/held EMO -> keep outside until recalled
+                        EmoBrainHub.triggerPetWiggle()
+                        if (!draggedFar && movedDist < slop * 1.4f) {
+                            toggleActionBar()
+                        }
+                    } else {
+                        val isDoubleTap = now - lastTouchUpAtMs < 330L
+                        lastTouchUpAtMs = now
                         if (isDoubleTap) {
                             val nextProp = when (EmoBrainHub.bodyState.activeProp) {
                                 EmoProp.NONE -> EmoProp.HEADPHONES
@@ -471,20 +683,18 @@ object EmoRoamingOverlayController {
                                 EmoProp.MIC -> EmoProp.NONE
                             }
                             EmoBrainHub.setProp(nextProp)
-                        } else {
-                            EmoBrainHub.handleEvent(RobotEvent.Tap)
-                            EmoBrainHub.triggerTapHop()
                             toggleActionBar()
+                            if (AssistantPrefs.emoVoiceSfxEnabled(ctx)) {
+                                EmoSoundSynth.play(EmoTone.HAPPY_CHIRP)
+                            }
+                        } else {
+                            // Quick poke: dart & dash away from finger playfully!
+                            triggerEscapeDash(ctx, ev.rawX, ev.rawY, avatarPx)
                         }
-                        if (ctx != null && AssistantPrefs.emoVoiceSfxEnabled(ctx)) {
-                            EmoSoundSynth.play(EmoTone.HAPPY_CHIRP)
-                        }
-                    } else {
-                        autoReturnDeadlineMs = 0L // User manually placed EMO, let them enjoy!
-                        EmoBrainHub.triggerPetWiggle()
                     }
                     true
                 }
+
                 else -> false
             }
         }
@@ -499,11 +709,6 @@ object EmoRoamingOverlayController {
         private val blink = BlinkAnimator()
         private var lastPose: RobotBodyPose = RobotBodyMotionEngine.samplePose(RobotBodyMove.IDLE, 0L)
         private var lastDrawMs = System.currentTimeMillis()
-
-        private val badgeBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xCC0D1522.toInt()
-            style = Paint.Style.FILL
-        }
 
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             setMeasuredDimension(sizePx, sizePx)
@@ -521,19 +726,27 @@ object EmoRoamingOverlayController {
 
             val form = ThemeStore.resolveActiveEmoForm(context)
             val brain = EmoBrainHub.brain
+            brain.personality = form.personality
             val body = EmoBrainHub.bodyState
             val move = EmoBrainHub.activeForcedMove(now) ?: RobotBodyMotionEngine.resolveAutoMove(brain, body)
             val prop = EmoBrainHub.activeForcedProp(now) ?: move.defaultProp.takeIf { it != EmoProp.NONE } ?: body.activeProp
             val tapElapsed = if (EmoBrainHub.lastKeyboardHopAtMs > 0L) now - EmoBrainHub.lastKeyboardHopAtMs else -1L
             val petElapsed = if (EmoBrainHub.lastKeyboardPetAtMs > 0L) now - EmoBrainHub.lastKeyboardPetAtMs else -1L
+            val dashElapsed = if (EmoBrainHub.lastDashFleeAtMs > 0L) now - EmoBrainHub.lastDashFleeAtMs else -1L
+            val bounceElapsed = if (EmoBrainHub.lastWallBounceAtMs > 0L) now - EmoBrainHub.lastWallBounceAtMs else -1L
 
             val rawPose = RobotBodyMotionEngine.samplePose(
                 move = move,
                 nowMs = now,
                 tapHopElapsedMs = tapElapsed,
                 petWiggleElapsedMs = petElapsed,
+                dashElapsedMs = dashElapsed,
+                wallBounceElapsedMs = bounceElapsed,
+                wallBounceDirX = EmoBrainHub.wallBounceDirX,
+                wallBounceDirY = EmoBrainHub.wallBounceDirY,
+                isEdgeParked = EmoBrainHub.isEdgeParked,
             ).copy(prop = prop, roamNormX = 0f, roamNormY = 0f)
-            lastPose = RobotBodyMotionEngine.lerpPose(lastPose, rawPose, (dt * 10f).coerceIn(0.1f, 1f))
+            lastPose = RobotBodyMotionEngine.lerpPose(lastPose, rawPose, (dt * 12f).coerceIn(0.12f, 1f))
 
             val useHd = RobotBodyMotionEngine.shouldUseHdEyes(
                 face = brain.mood,
@@ -545,76 +758,39 @@ object EmoRoamingOverlayController {
                 face = brain.mood,
                 nowMs = now,
                 isVoiceListening = EmoBrainHub.isVoiceListening,
-                isIdlePlay = true,
+                isIdlePlay = !EmoBrainHub.isEdgeParked,
             )
             val blinkProg = blink.tick()
             val gazeX = sin((now % 5_000L) / 5_000f * 2f * PI.toFloat()) * 0.35f
             val effectAge = (now - body.lastEffectAtMs).coerceAtLeast(0L)
-            val effect = if (effectAge <= 2600L) body.lastEffect else BodyEffect.NONE
-
-            when (form) {
-                EmoForm.SLIME_V4 -> {
-                    SlimeRenderer.draw(
-                        canvas = canvas,
-                        cx = w * 0.5f,
-                        cy = h * 0.53f,
-                        maxW = w * 0.90f,
-                        maxH = h * 0.88f,
-                        pose = lastPose,
-                        hdEyesEnabled = useHd,
-                        hdStyle = hdStyle,
-                        face = brain.mood,
-                        blink = blinkProg,
-                        gazeNormX = gazeX,
-                        gazeNormY = 0f,
-                        isCrying = brain.isCrying,
-                        effect = effect,
-                        effectAgeMs = effectAge,
-                        nowMs = now,
-                    )
-                }
-                EmoForm.OLD_FACE -> {
-                    OldFaceRenderer.draw(
-                        canvas = canvas,
-                        cx = w * 0.5f,
-                        cy = h * 0.52f,
-                        maxW = w * 0.92f,
-                        maxH = h * 0.86f,
-                        pose = lastPose,
-                        hdEyesEnabled = useHd,
-                        hdStyle = hdStyle,
-                        face = brain.mood,
-                        blink = blinkProg,
-                        gazeNormX = gazeX,
-                        gazeNormY = 0f,
-                        isCrying = brain.isCrying,
-                        effect = effect,
-                        effectAgeMs = effectAge,
-                        nowMs = now,
-                    )
-                }
-                EmoForm.PURPLE_BODY, EmoForm.BLUE_BODY -> {
-                    RobotBodyRenderer.draw(
-                        canvas = canvas,
-                        cx = w * 0.5f,
-                        cy = h * 0.52f,
-                        maxW = w * 0.90f,
-                        maxH = h * 0.90f,
-                        skin = form.bodySkin,
-                        pose = lastPose,
-                        hdEyesEnabled = useHd,
-                        hdStyle = hdStyle,
-                        face = brain.mood,
-                        blink = blinkProg,
-                        gazeNormX = gazeX,
-                        gazeNormY = 0f,
-                        isCrying = brain.isCrying,
-                        effect = effect,
-                        effectAgeMs = effectAge,
-                        nowMs = now,
-                    )
-                }
+            val fallbackEffect = if (!EmoBrainHub.isEdgeParked &&
+                form.personality.signatureEffect !in listOf(BodyEffect.SPARKLES, BodyEffect.HEARTS)
+            ) {
+                form.personality.signatureEffect
+            } else {
+                BodyEffect.NONE
             }
+            val effect = if (effectAge <= 2600L) body.lastEffect else fallbackEffect
+
+            EmoCompanionRenderer.draw(
+                form = form,
+                canvas = canvas,
+                cx = w * 0.5f,
+                cy = h * 0.52f,
+                maxW = w * 0.90f,
+                maxH = h * 0.90f,
+                pose = lastPose,
+                hdEyesEnabled = useHd,
+                hdStyle = hdStyle,
+                face = brain.mood,
+                blink = blinkProg,
+                gazeNormX = gazeX,
+                gazeNormY = 0f,
+                isCrying = brain.isCrying,
+                effect = effect,
+                effectAgeMs = effectAge,
+                nowMs = now,
+            )
         }
     }
 }

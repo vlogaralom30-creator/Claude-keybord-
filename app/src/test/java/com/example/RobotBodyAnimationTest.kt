@@ -13,6 +13,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.banglakeys.app.AssistantConfig
 import com.banglakeys.app.AssistantPrefs
+import com.banglakeys.app.KeyEffects
 import com.banglakeys.app.KeyboardView
 import com.banglakeys.app.Layouts
 import com.banglakeys.app.ThemeStore
@@ -21,6 +22,7 @@ import com.banglakeys.app.robot.BodyEffect
 import com.banglakeys.app.robot.EmoBodyActivity
 import com.banglakeys.app.robot.EmoBodyState
 import com.banglakeys.app.robot.EmoBrainHub
+import com.banglakeys.app.robot.EmoCompanionRenderer
 import com.banglakeys.app.robot.EmoForm
 import com.banglakeys.app.robot.EmoFrameAnimator
 import com.banglakeys.app.robot.EmoProp
@@ -175,14 +177,21 @@ class RobotBodyAnimationTest {
 
         val skinBtn = root.findViewWithTag<View>("btn_body_skin_toggle")
         assertNotNull(skinBtn)
-        skinBtn.performClick()
-        assertEquals(EmoForm.BLUE_BODY, AssistantPrefs.emoForm(ctx))
-        skinBtn.performClick()
-        assertEquals(EmoForm.OLD_FACE, AssistantPrefs.emoForm(ctx))
-        skinBtn.performClick()
-        assertEquals(EmoForm.SLIME_V4, AssistantPrefs.emoForm(ctx))
-        skinBtn.performClick()
-        assertEquals(EmoForm.PURPLE_BODY, AssistantPrefs.emoForm(ctx))
+        val expectedCycle = listOf(
+            EmoForm.BLUE_BODY,
+            EmoForm.OLD_FACE,
+            EmoForm.SLIME_V4,
+            EmoForm.NUMI_ORB,
+            EmoForm.EVE_PEARL,
+            EmoForm.ZUKI_FOX,
+            EmoForm.GHOSTIE_PUFF,
+            EmoForm.CLOUDIE_SKY,
+            EmoForm.PURPLE_BODY,
+        )
+        for (expected in expectedCycle) {
+            skinBtn.performClick()
+            assertEquals(expected, AssistantPrefs.emoForm(ctx))
+        }
 
         assertNotNull(root.findViewWithTag<View>("btn_move_auto"))
         val jumpChip = root.findViewWithTag<View>("btn_move_jump_wave")
@@ -224,17 +233,22 @@ class RobotBodyAnimationTest {
     }
 
     @Test
-    fun `oldFaceRenderer, slimeRenderer, and all 4 EmoForms render HD animations and sync to KeyboardView`() {
+    fun `oldFaceRenderer, slimeRenderer, and all 9 EmoForms render HD animations and sync to KeyboardView`() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
-        assertEquals(4, EmoForm.entries.size)
+        assertEquals(9, EmoForm.entries.size)
 
-        // OldFaceRenderer draws all 11 moves cleanly in both HD eyes and Classic 32 face modes
+        // OldFaceRenderer draws all moves cleanly in both HD eyes and Classic face modes
         val effects = listOf(
             BodyEffect.SPARKLES,
             BodyEffect.ZZZ,
             BodyEffect.MUSIC,
             BodyEffect.ANGER_SPARK,
             BodyEffect.HEARTS,
+            BodyEffect.STAR_BURST,
+            BodyEffect.HOLO_SCAN,
+            BodyEffect.FOX_EMBERS,
+            BodyEffect.MIST_HEARTS,
+            BodyEffect.CLOUD_PUFFS,
         )
         for ((idx, move) in RobotBodyMove.entries.withIndex()) {
             val pose = RobotBodyMotionEngine.samplePose(move, nowMs = 3_420L)
@@ -292,7 +306,7 @@ class RobotBodyAnimationTest {
             assertTrue(shadowOf(slimeCanvas).pathPaintHistoryCount >= 1)
         }
 
-        // Switching across Purple EMO, Blue EMO, Old Robo EMO, and Slime V4 syncs cleanly to KeyboardView
+        // Switching across all 9 EMO companion forms syncs cleanly to EmoCompanionRenderer & KeyboardView
         val kv = KeyboardView(ctx)
         kv.setLayout(Layouts.phonetic(numberRow = false, bnDigits = true), "অভ্র", 1f)
         kv.measure(
@@ -301,13 +315,43 @@ class RobotBodyAnimationTest {
         )
         kv.layout(0, 0, kv.measuredWidth, kv.measuredHeight)
 
+        val poseIdle = RobotBodyMotionEngine.samplePose(RobotBodyMove.PARTY_BOUNCE, nowMs = 3_420L)
         for (form in EmoForm.entries) {
+            val formCanvas = Canvas(Bitmap.createBitmap(480, 480, Bitmap.Config.ARGB_8888))
+            val formBounds = EmoCompanionRenderer.draw(
+                form = form,
+                canvas = formCanvas,
+                cx = 240f,
+                cy = 240f,
+                maxW = 420f,
+                maxH = 420f,
+                pose = poseIdle,
+                hdEyesEnabled = true,
+                hdStyle = HdEyeStyle.SPARKLE,
+                face = FaceId.BEAMING,
+                effect = form.personality.signatureEffect,
+                effectAgeMs = 350L,
+                nowMs = 3_420L,
+            )
+            assertTrue("Bounds width should be positive for $form", formBounds.width() > 60f)
+            assertTrue("Should record draw calls for $form", shadowOf(formCanvas).pathPaintHistoryCount >= 1)
+
             ThemeStore.setSelectedId(ctx, form.themeId)
             kv.reloadTheme()
             assertEquals(form, kv.emoCurrentForm())
             val c = Canvas(Bitmap.createBitmap(kv.measuredWidth, kv.measuredHeight, Bitmap.Config.ARGB_8888))
             kv.draw(c)
             assertTrue(shadowOf(c).pathPaintHistoryCount > 0)
+        }
+
+        // New KeyEffects (STAR_SPARK, NEON_PULSE, CLOUD_POP) render cleanly
+        val fx = KeyEffects(2f)
+        for (kind in KeyEffects.Kind.entries) {
+            fx.level = 1
+            fx.kind = kind
+            fx.onPress(20f, 20f, 110f, 84f, 65f, 52f, 1_000L)
+            val fxCanvas = Canvas(Bitmap.createBitmap(240, 240, Bitmap.Config.ARGB_8888))
+            fx.draw(fxCanvas, 1_060L, 0xFF9E78FF.toInt(), 12f)
         }
     }
 

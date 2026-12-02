@@ -251,6 +251,7 @@ class EmoFrameAnimator(
         val dt = ((now - lastFrameMs).coerceIn(1L, 64L)) / 1000f
         lastFrameMs = now
 
+        brain.personality = emoForm.personality
         if (!privacyMode) {
             brain.tick()
         }
@@ -289,11 +290,7 @@ class EmoFrameAnimator(
             1f to (1f + breath)
         }
 
-        val glowColor = when (emoForm) {
-            EmoForm.PURPLE_BODY -> 0xFFC4A1FF.toInt()
-            EmoForm.SLIME_V4 -> 0xFF79C4FF.toInt()
-            else -> accentColor
-        }
+        val glowColor = if (emoForm == EmoForm.OLD_FACE) accentColor else emoForm.accentHex
         if (auraShader == null || auraW != areaW || auraH != areaH || auraCx != cx || auraCy != cy || auraGlowColor != glowColor) {
             auraW = areaW
             auraH = areaH
@@ -416,78 +413,38 @@ class EmoFrameAnimator(
                 bodyState.lastEffect to bodyEffectAge
             celebrationAtMs > 0L && now - celebrationAtMs in 0L..2100L ->
                 BodyEffect.HEARTS to (now - celebrationAtMs)
+            emoForm.personality.signatureEffect !in listOf(BodyEffect.SPARKLES, BodyEffect.HEARTS) ->
+                emoForm.personality.signatureEffect to 0L
             else -> BodyEffect.NONE to 0L
         }
 
-        when (emoForm) {
-            EmoForm.OLD_FACE -> {
-                OldFaceRenderer.draw(
-                    canvas = canvas,
-                    cx = drawCx,
-                    cy = drawCy + areaH * 0.01f,
-                    maxW = areaW * 0.88f,
-                    maxH = areaH * 0.88f,
-                    pose = curPose,
-                    hdEyesEnabled = useHdEyes,
-                    hdStyle = activeHdStyle,
-                    face = activeMood,
-                    blink = blinkProgress,
-                    gazeNormX = combinedGazeX,
-                    gazeNormY = combinedGazeY,
-                    isCrying = !privacyMode && (brain.isCrying || activeMood == FaceId.CRY_RIVER),
-                    effect = activeEffect,
-                    effectAgeMs = finalEffectAge,
-                    nowMs = now,
-                    visorBounceX = visorScaleX,
-                    visorBounceY = visorScaleY,
-                    accentColor = accentColor,
-                )
-            }
-            EmoForm.SLIME_V4 -> {
-                SlimeRenderer.draw(
-                    canvas = canvas,
-                    cx = drawCx,
-                    cy = drawCy + areaH * 0.03f,
-                    maxW = areaW * 0.88f,
-                    maxH = areaH * 0.88f,
-                    pose = curPose,
-                    hdEyesEnabled = useHdEyes,
-                    hdStyle = activeHdStyle,
-                    face = activeMood,
-                    blink = blinkProgress,
-                    gazeNormX = combinedGazeX,
-                    gazeNormY = combinedGazeY,
-                    isCrying = !privacyMode && (brain.isCrying || activeMood == FaceId.CRY_RIVER),
-                    effect = activeEffect,
-                    effectAgeMs = finalEffectAge,
-                    nowMs = now,
-                    visorBounceX = visorScaleX,
-                    visorBounceY = visorScaleY,
-                )
-            }
-            EmoForm.PURPLE_BODY, EmoForm.BLUE_BODY -> {
-                RobotBodyRenderer.draw(
-                    canvas = canvas,
-                    cx = drawCx,
-                    cy = drawCy + areaH * 0.02f,
-                    maxW = areaW * 0.88f,
-                    maxH = areaH * 0.90f,
-                    skin = emoForm.bodySkin,
-                    pose = curPose,
-                    hdEyesEnabled = useHdEyes,
-                    hdStyle = activeHdStyle,
-                    face = activeMood,
-                    blink = blinkProgress,
-                    gazeNormX = combinedGazeX,
-                    gazeNormY = combinedGazeY,
-                    isCrying = !privacyMode && (brain.isCrying || activeMood == FaceId.CRY_RIVER),
-                    effect = activeEffect,
-                    effectAgeMs = finalEffectAge,
-                    nowMs = now,
-                    visorBounceX = visorScaleX,
-                    visorBounceY = visorScaleY,
-                )
-            }
+        val cyOffset = when (emoForm) {
+            EmoForm.SLIME_V4 -> areaH * 0.03f
+            EmoForm.OLD_FACE -> areaH * 0.01f
+            else -> areaH * 0.02f
         }
+        val hRatio = if (emoForm == EmoForm.PURPLE_BODY || emoForm == EmoForm.BLUE_BODY) 0.90f else 0.88f
+        EmoCompanionRenderer.draw(
+            form = emoForm,
+            canvas = canvas,
+            cx = drawCx,
+            cy = drawCy + cyOffset,
+            maxW = areaW * 0.88f,
+            maxH = areaH * hRatio,
+            pose = curPose,
+            hdEyesEnabled = useHdEyes,
+            hdStyle = activeHdStyle,
+            face = activeMood,
+            blink = blinkProgress,
+            gazeNormX = combinedGazeX,
+            gazeNormY = combinedGazeY,
+            isCrying = !privacyMode && (brain.isCrying || activeMood == FaceId.CRY_RIVER),
+            effect = activeEffect,
+            effectAgeMs = finalEffectAge,
+            nowMs = now,
+            visorBounceX = visorScaleX,
+            visorBounceY = visorScaleY,
+            accentColor = accentColor,
+        )
     }
 }

@@ -56,6 +56,30 @@ object EmoBrainHub {
     var lastKeyboardPetAtMs: Long = -10_000L
         private set
 
+    @Volatile
+    var lastDashFleeAtMs: Long = -10_000L
+        private set
+
+    @Volatile
+    var lastWallBounceAtMs: Long = -10_000L
+        private set
+
+    @Volatile
+    var wallBounceDirX: Float = 0f
+        private set
+
+    @Volatile
+    var wallBounceDirY: Float = 0f
+        private set
+
+    @Volatile
+    var isGrabHeld: Boolean = false
+        private set
+
+    @Volatile
+    var isEdgeParked: Boolean = false
+        private set
+
     fun addListener(listener: () -> Unit) {
         listeners.add(listener)
     }
@@ -90,7 +114,58 @@ object EmoBrainHub {
     fun setRoamingOutside(outside: Boolean) {
         synchronized(lock) {
             isRoamingOutside = outside
+            if (!outside) {
+                isGrabHeld = false
+                isEdgeParked = false
+            }
             brain.setRoamingOutside(outside)
+        }
+        notifyListeners()
+    }
+
+    fun setEdgeParked(parked: Boolean) {
+        val changed: Boolean
+        synchronized(lock) {
+            changed = isEdgeParked != parked
+            isEdgeParked = parked
+            brain.setEdgeParked(parked)
+        }
+        if (changed) notifyListeners()
+    }
+
+    fun setGrabHeld(held: Boolean) {
+        val now = System.currentTimeMillis()
+        synchronized(lock) {
+            isGrabHeld = held
+            if (held) {
+                brain.handle(RobotEvent.GrabHold)
+                bodyState = bodyState.copy(lastEffect = BodyEffect.HEARTS, lastEffectAtMs = now)
+                lastKeyboardPetAtMs = now
+            }
+        }
+        notifyListeners()
+    }
+
+    fun triggerDashFlee() {
+        val now = System.currentTimeMillis()
+        synchronized(lock) {
+            lastDashFleeAtMs = now
+            lastKeyboardHopAtMs = now
+            brain.handle(RobotEvent.ChasePoke)
+            bodyState = bodyState.copy(lastEffect = BodyEffect.SPARKLES, lastEffectAtMs = now)
+        }
+        notifyListeners()
+    }
+
+    fun triggerWallBounce(dirX: Int, dirY: Int) {
+        val now = System.currentTimeMillis()
+        synchronized(lock) {
+            // Avoid spamming bounce sound/state when sliding gently along wall
+            if (now - lastWallBounceAtMs < 380L) return
+            lastWallBounceAtMs = now
+            wallBounceDirX = dirX.toFloat().coerceIn(-1f, 1f)
+            wallBounceDirY = dirY.toFloat().coerceIn(-1f, 1f)
+            brain.handle(RobotEvent.WallBounce)
         }
         notifyListeners()
     }
@@ -101,6 +176,23 @@ object EmoBrainHub {
             bodyState = bodyState.copy(lastEffect = effect, lastEffectAtMs = now)
         }
         notifyListeners()
+    }
+
+    fun syncPersonality(form: EmoForm) {
+        val now = System.currentTimeMillis()
+        val changed: Boolean
+        synchronized(lock) {
+            changed = brain.personality != form.personality
+            brain.personality = form.personality
+            val age = now - bodyState.lastEffectAtMs
+            if (changed && !brain.isCrying && age > 2_600L) {
+                bodyState = bodyState.copy(
+                    lastEffect = form.personality.signatureEffect,
+                    lastEffectAtMs = now,
+                )
+            }
+        }
+        if (changed) notifyListeners()
     }
 
     fun tick() {
@@ -153,7 +245,10 @@ object EmoBrainHub {
                 RobotEvent.KeywordLaugh,
                 RobotEvent.KeywordCute,
                 RobotEvent.KeywordParty,
-                RobotEvent.KeywordCool -> BodyEffect.SPARKLES
+                RobotEvent.KeywordCool,
+                RobotEvent.ChasePoke -> BodyEffect.SPARKLES
+                RobotEvent.GrabHold -> BodyEffect.HEARTS
+                RobotEvent.WallBounce -> BodyEffect.STARS
                 else -> null
             }
             val autoProp = when (event) {
@@ -209,6 +304,12 @@ object EmoBrainHub {
             forcedPropExpiresAtMs = 0L
             lastKeyboardHopAtMs = -10_000L
             lastKeyboardPetAtMs = -10_000L
+            lastDashFleeAtMs = -10_000L
+            lastWallBounceAtMs = -10_000L
+            wallBounceDirX = 0f
+            wallBounceDirY = 0f
+            isGrabHeld = false
+            isEdgeParked = false
             brain.resetMemory()
             bodyState = EmoBodyState()
         }

@@ -189,6 +189,7 @@ class EmoBodyActivity : ComponentActivity() {
         hdEyesMode = AssistantPrefs.emoHdEyesEnabled(this)
         emoForm = ThemeStore.resolveActiveEmoForm(this)
         bodySkin = emoForm.bodySkin
+        EmoBrainHub.syncPersonality(emoForm)
         EmoRoamingOverlayController.init(this)
 
         val outer = FrameLayout(this).apply {
@@ -285,6 +286,7 @@ class EmoBodyActivity : ComponentActivity() {
         super.onStart()
         EmoRoamingOverlayController.init(this)
         val synced = ThemeStore.resolveActiveEmoForm(this)
+        EmoBrainHub.syncPersonality(synced)
         if (synced != emoForm) {
             emoForm = synced
             bodySkin = synced.bodySkin
@@ -389,6 +391,7 @@ class EmoBodyActivity : ComponentActivity() {
                 emoForm = emoForm.next()
                 bodySkin = emoForm.bodySkin
                 AssistantPrefs.setEmoForm(this@EmoBodyActivity, emoForm)
+                EmoBrainHub.syncPersonality(emoForm)
                 visorView.bodySkin = bodySkin
                 visorView.emoForm = emoForm
                 visorView.triggerBounce()
@@ -1230,10 +1233,16 @@ class EmoBodyActivity : ComponentActivity() {
             if (hapticOn) Pal.CYAN else Pal.BORDER
         )
 
-        val (formAccent, formSoft) = when (emoForm) {
-            EmoForm.PURPLE_BODY -> 0xFFC4A1FF.toInt() to 0xFF261B3E.toInt()
-            EmoForm.SLIME_V4 -> 0xFF79C4FF.toInt() to 0xFF14273B.toInt()
-            else -> Pal.CYAN to Pal.CYAN_SOFT
+        val formAccent = emoForm.accentHex
+        val formSoft = when (emoForm) {
+            EmoForm.PURPLE_BODY -> 0xFF261B3E.toInt()
+            EmoForm.SLIME_V4 -> 0xFF14273B.toInt()
+            EmoForm.NUMI_ORB -> 0xFF281B48.toInt()
+            EmoForm.EVE_PEARL -> 0xFF122C3D.toInt()
+            EmoForm.ZUKI_FOX -> 0xFF331B0E.toInt()
+            EmoForm.GHOSTIE_PUFF -> 0xFF2C224A.toInt()
+            EmoForm.CLOUDIE_SKY -> 0xFF132C47.toInt()
+            else -> Pal.CYAN_SOFT
         }
 
         // Skin/Form toggle pill highlight
@@ -1516,13 +1525,16 @@ class EmoBodyActivity : ComponentActivity() {
             stageBgPaint.color = when (emoForm) {
                 EmoForm.PURPLE_BODY -> 0xFF130F21.toInt()
                 EmoForm.SLIME_V4 -> 0xFF13202E.toInt()
+                EmoForm.NUMI_ORB -> 0xFF181130.toInt()
+                EmoForm.EVE_PEARL -> 0xFF10202D.toInt()
+                EmoForm.ZUKI_FOX -> 0xFF21130D.toInt()
+                EmoForm.GHOSTIE_PUFF -> 0xFF221A3D.toInt()
+                EmoForm.CLOUDIE_SKY -> 0xFF12263C.toInt()
                 else -> 0xFF0A1019.toInt()
             }
             stageOutlinePaint.color = when {
                 brain.isCrying -> 0x88FF5A76.toInt()
-                emoForm == EmoForm.PURPLE_BODY -> 0x55C4A1FF
-                emoForm == EmoForm.SLIME_V4 -> 0x6679C4FF
-                else -> 0x5536D1FF
+                else -> (emoForm.accentHex and 0x00FFFFFF) or (0x66 shl 24)
             }
             canvas.drawRoundRect(stageRect, stageRadius, stageRadius, stageBgPaint)
             canvas.drawRoundRect(stageRect, stageRadius, stageRadius, stageOutlinePaint)
@@ -1587,85 +1599,44 @@ class EmoBodyActivity : ComponentActivity() {
                 .copy(prop = resolvedProp)
             blendedPose = pose
 
-            val robotBounds = when (emoForm) {
-                EmoForm.OLD_FACE -> {
-                    OldFaceRenderer.draw(
-                        canvas = canvas,
-                        cx = cx,
-                        cy = stageCy,
-                        maxW = width - 20f * density,
-                        maxH = availH,
-                        pose = pose,
-                        hdEyesEnabled = hdEyesEnabled,
-                        hdStyle = activeHdStyle,
-                        face = brain.mood,
-                        blink = if (brain.sleeping || activeMove == RobotBodyMove.BELLY_FLOP) 0.85f else blink.tick(),
-                        gazeNormX = gx,
-                        gazeNormY = gy,
-                        isCrying = brain.isCrying,
-                        effect = body.lastEffect,
-                        effectAgeMs = nowMs - body.lastEffectAtMs,
-                        nowMs = nowMs,
-                        visorBounceX = bScaleX,
-                        visorBounceY = bScaleY,
-                    )
-                }
-                EmoForm.SLIME_V4 -> {
-                    SlimeRenderer.draw(
-                        canvas = canvas,
-                        cx = cx,
-                        cy = stageCy,
-                        maxW = width - 20f * density,
-                        maxH = availH,
-                        pose = pose,
-                        hdEyesEnabled = hdEyesEnabled,
-                        hdStyle = activeHdStyle,
-                        face = brain.mood,
-                        blink = if (brain.sleeping || activeMove == RobotBodyMove.BELLY_FLOP) 0.85f else blink.tick(),
-                        gazeNormX = gx,
-                        gazeNormY = gy,
-                        isCrying = brain.isCrying,
-                        effect = body.lastEffect,
-                        effectAgeMs = nowMs - body.lastEffectAtMs,
-                        nowMs = nowMs,
-                        visorBounceX = bScaleX,
-                        visorBounceY = bScaleY,
-                    )
-                }
-                else -> {
-                    RobotBodyRenderer.draw(
-                        canvas = canvas,
-                        cx = cx,
-                        cy = stageCy,
-                        maxW = width - 20f * density,
-                        maxH = availH,
-                        skin = bodySkin,
-                        pose = pose,
-                        hdEyesEnabled = hdEyesEnabled,
-                        hdStyle = activeHdStyle,
-                        face = brain.mood,
-                        blink = if (brain.sleeping || activeMove == RobotBodyMove.BELLY_FLOP) 0.85f else blink.tick(),
-                        gazeNormX = gx,
-                        gazeNormY = gy,
-                        isCrying = brain.isCrying,
-                        effect = body.lastEffect,
-                        effectAgeMs = nowMs - body.lastEffectAtMs,
-                        nowMs = nowMs,
-                        visorBounceX = bScaleX,
-                        visorBounceY = bScaleY,
-                    )
-                }
+            val activeEffect = if (body.lastEffect == BodyEffect.NONE) {
+                emoForm.personality.signatureEffect
+            } else {
+                body.lastEffect
             }
+            val robotBounds = EmoCompanionRenderer.draw(
+                form = emoForm,
+                canvas = canvas,
+                cx = cx,
+                cy = stageCy,
+                maxW = width - 20f * density,
+                maxH = availH,
+                pose = pose,
+                hdEyesEnabled = hdEyesEnabled,
+                hdStyle = activeHdStyle,
+                face = brain.mood,
+                blink = if (brain.sleeping || activeMove == RobotBodyMove.BELLY_FLOP) 0.85f else blink.tick(),
+                gazeNormX = gx,
+                gazeNormY = gy,
+                isCrying = brain.isCrying,
+                effect = activeEffect,
+                effectAgeMs = nowMs - body.lastEffectAtMs,
+                nowMs = nowMs,
+                visorBounceX = bScaleX,
+                visorBounceY = bScaleY,
+                accentColor = emoForm.accentHex,
+            )
 
             brain.speechText?.let { speech ->
-                bubbleStroke.color = when (emoForm) {
-                    EmoForm.PURPLE_BODY -> 0x99C4A1FF.toInt()
-                    EmoForm.SLIME_V4 -> 0x9979C4FF.toInt()
-                    else -> 0x8036D1FF.toInt()
-                }
+                bubbleStroke.color = (emoForm.accentHex and 0x00FFFFFF) or (0x99 shl 24)
                 bubblePaint.color = when (emoForm) {
                     EmoForm.PURPLE_BODY -> 0xFF211738.toInt()
                     EmoForm.SLIME_V4 -> 0xFF14273B.toInt()
+                    EmoForm.NUMI_ORB -> 0xFF271A47.toInt()
+                    EmoForm.EVE_PEARL -> 0xFF13283A.toInt()
+                    EmoForm.ZUKI_FOX -> 0xFF331B0E.toInt()
+                    EmoForm.GHOSTIE_PUFF -> 0xFF2E2352.toInt()
+                    EmoForm.CLOUDIE_SKY -> 0xFF142D49.toInt()
                     else -> 0xFF102738.toInt()
                 }
                 val maxW = (width - 28f * density).coerceAtLeast(100f)

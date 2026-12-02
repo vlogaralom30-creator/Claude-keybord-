@@ -59,6 +59,7 @@ class RobotBrain(
 
     var autoPropsEnabled: Boolean = true
     var autoRoamEnabled: Boolean = true
+    var personality: EmoPersonality = EmoPersonality.TECH_BLUE
 
     var propSource: PropSource = PropSource.NONE
         private set
@@ -72,11 +73,20 @@ class RobotBrain(
         private set
     private var lastRoamEndedAtMs: Long = 0L
 
+    var isEdgeParked: Boolean = false
+        private set
+    var chaseStreak: Int = 0
+        private set
+    var currentAppCategory: ForegroundAppCategory = ForegroundAppCategory.UNKNOWN
+        private set
+
     private var cryingSinceMs = 0L
     private var forcedSleep = false
 
     private var lastEventAt = 0L
     private var lastSpeechAt = -SPEECH_RATE_LIMIT_MS
+    private var lastPokeAtMs = 0L
+    private var lastAppReactionAtMs = -APP_REACTION_COOLDOWN_MS
     private var nextIdlePickAt = 0L
     private var lastEnergyDecayAt = 0L
     private var lastFunDecayAt = 0L
@@ -198,10 +208,12 @@ class RobotBrain(
             curiosity = (curiosity - 2).coerceIn(20, 100)
             needs.funLevel = (needs.funLevel + 1).coerceIn(0, 100)
         } else {
-            // Being inside keyboard gradually builds curiosity and urge to roam out
+            // Being inside keyboard gradually builds curiosity and urge to roam out, scaled by personality
             val idleQuiet = now - lastEventAt >= INTERRUPT_MS * 2
             curiosity = (curiosity + if (idleQuiet) 4 else 2).coerceIn(0, 100)
-            restlessness = (restlessness + if (idleQuiet) 5 else 2).coerceIn(0, 100)
+            val baseRest = if (idleQuiet) 5 else 2
+            val scaledRest = (baseRest * personality.restlessnessMultiplier).toInt().coerceAtLeast(1)
+            restlessness = (restlessness + scaledRest).coerceIn(0, 100)
         }
     }
 
@@ -232,16 +244,26 @@ class RobotBrain(
             needs.energy >= 26 &&
             now - lastAutoPropEndedAtMs >= AUTO_PROP_COOLDOWN_MS
         ) {
-            val propChance = when {
+            val basePropChance = when {
                 hour in 17..22 -> 0.44f // evening showtime
                 hour in 11..16 -> 0.34f
                 needs.funLevel >= 55 -> 0.36f
                 else -> 0.24f
             }
+            val propChance = (basePropChance + personality.autoPropBoost).coerceIn(0.15f, 0.72f)
             if (randUnit() < propChance) {
                 startAutoPropSession(now, hour)
                 return
             }
+        }
+
+        // 2b. When parked quietly in a corner for video/media/calls, stay calm & unobtrusive
+        if (isEdgeParked) {
+            lifeActivity = EmoLifeActivity.RELAXING
+            val calmPool = listOf(FaceId.CALM, FaceId.HALF_LID, FaceId.SMILE, FaceId.NORMAL)
+            val pick = calmPool[(randUnit() * calmPool.size).toInt().coerceIn(0, calmPool.lastIndex)]
+            setMood(pick, null, now)
+            return
         }
 
         // 3. While jamming with an autonomous prop, keep expressive upbeat face
@@ -269,12 +291,16 @@ class RobotBrain(
     }
 
     private fun startAutoPropSession(now: Long, hour: Int) {
-        val roll = randUnit()
-        val chosenProp = when {
-            hour in 18..22 && roll < 0.40f -> EmoProp.GUITAR
-            roll < 0.38f -> EmoProp.HEADPHONES
-            roll < 0.72f -> EmoProp.MIC
-            else -> EmoProp.GUITAR
+        val chosenProp = if (personality.preferredProp != EmoProp.NONE && randUnit() < 0.42f) {
+            personality.preferredProp
+        } else {
+            val roll = randUnit()
+            when {
+                hour in 18..22 && roll < 0.40f -> EmoProp.GUITAR
+                roll < 0.38f -> EmoProp.HEADPHONES
+                roll < 0.72f -> EmoProp.MIC
+                else -> EmoProp.GUITAR
+            }
         }
         val duration = AUTO_PROP_MIN_MS + ((AUTO_PROP_MAX_MS - AUTO_PROP_MIN_MS) * randUnit()).toLong()
         activePropInternal = chosenProp
@@ -314,16 +340,22 @@ class RobotBrain(
         if (needs.funLevel >= 65 && randUnit() < 0.55f) {
             return EmoLifeActivity.PLAYFUL_BOUNCE to listOf(FaceId.GIGGLE, FaceId.BEAMING, FaceId.HYPED, FaceId.PIE_WINK, FaceId.MISCHIEF)
         }
-        return when (hour) {
+        val (activity, basePool) = when (hour) {
             in 6..11 -> EmoLifeActivity.PLAYFUL_BOUNCE to listOf(FaceId.SMILE, FaceId.BEAMING, FaceId.CURIOUS, FaceId.WINK, FaceId.NORMAL)
             in 12..16 -> EmoLifeActivity.CURIOUS_LOOKOUT to listOf(FaceId.CURIOUS, FaceId.SMILE, FaceId.TALL_TOON, FaceId.SLY, FaceId.CALM)
             in 17..21 -> EmoLifeActivity.PLAYFUL_BOUNCE to listOf(FaceId.GIGGLE, FaceId.PIE_WINK, FaceId.HYPED, FaceId.WINK_KISS, FaceId.UWU)
             else -> EmoLifeActivity.DAYDREAMING to listOf(FaceId.CALM, FaceId.HALF_LID, FaceId.SMILE, FaceId.UWU, FaceId.NORMAL)
         }
+        return activity to (basePool + personality.favoriteMoods)
     }
 
     private fun pickSpontaneousThought(activity: EmoLifeActivity, hour: Int): String? {
-        if (randUnit() > 0.28f) return null
+        if (randUnit() > 0.32f) return null
+        val pThoughts = if (AppLocale.isCurrentBangla) personality.idleThoughtsBn else personality.idleThoughtsEn
+        if (pThoughts.isNotEmpty() && randUnit() < 0.45f) {
+            val idx = (randUnit() * pThoughts.size).toInt().coerceIn(0, pThoughts.lastIndex)
+            return pThoughts[idx]
+        }
         return when (activity) {
             EmoLifeActivity.SEEKING_ATTENTION -> AppLocale.pickCurrent("Hey, pet me? 🥺", "একটু আদর করবে? 🥺")
             EmoLifeActivity.CURIOUS_LOOKOUT -> AppLocale.pickCurrent("Whatcha up to? 👀", "কী করছো শুনি? 👀")
@@ -362,6 +394,10 @@ class RobotBrain(
         wantsRoamOutside = false
         val wasOutside = isCurrentlyRoamingOutside
         isCurrentlyRoamingOutside = active
+        if (!active) {
+            isEdgeParked = false
+            chaseStreak = 0
+        }
         if (active) {
             restlessness = 0
             lifeActivity = EmoLifeActivity.ROAMING_OUTSIDE
@@ -370,6 +406,22 @@ class RobotBrain(
             lastRoamEndedAtMs = now
             lifeActivity = EmoLifeActivity.RELAXING
             setMood(FaceId.SMILE, AppLocale.pickCurrent("Back home in keyboard ⌨️", "কিবোর্ডে ফিরে এলাম ⌨️"), now)
+        }
+    }
+
+    fun setEdgeParked(parked: Boolean) {
+        val now = nowMs()
+        if (isEdgeParked == parked) return
+        isEdgeParked = parked
+        if (parked) {
+            if (propSource == PropSource.AUTO_BRAIN) {
+                clearExpiredProp(now)
+            }
+            lifeActivity = EmoLifeActivity.RELAXING
+            setMood(FaceId.CALM, AppLocale.pickCurrent("Watching quietly at edge 🍿", "কোণায় চুপটি আছি 🍿"), now)
+        } else if (isCurrentlyRoamingOutside) {
+            lifeActivity = EmoLifeActivity.ROAMING_OUTSIDE
+            setMood(FaceId.CURIOUS, null, now)
         }
     }
 
@@ -576,6 +628,91 @@ class RobotBrain(
                 setMood(FaceId.REST, AppLocale.pickCurrent("Getting sleepy… 😴", "ঘুম ঘুম পাচ্ছে… 😴"), now)
             }
             RobotEvent.MessageSent -> setMood(FaceId.WINK, null, now)
+            RobotEvent.ChasePoke -> {
+                chaseStreak = if (now - lastPokeAtMs <= CHASE_STREAK_WINDOW_MS) (chaseStreak + 1).coerceAtMost(9) else 1
+                lastPokeAtMs = now
+                needs.funLevel += 3
+                curiosity = (curiosity + 5).coerceIn(0, 100)
+                val (face, msg) = when {
+                    chaseStreak >= 3 -> FaceId.MISCHIEF to AppLocale.pickCurrent(
+                        "Catch me if you can! 😜",
+                        "ধরতে পারবে না তো! 😜",
+                    )
+                    chaseStreak == 2 -> FaceId.GIGGLE to AppLocale.pickCurrent(
+                        "Hehe, too quick! 💨",
+                        "হাহা, ধরতে পারলে না! 💨",
+                    )
+                    else -> FaceId.SHOCKED to AppLocale.pickCurrent(
+                        "Whoa! Running away! 💨",
+                        "এই যে পালাচ্ছি! 💨",
+                    )
+                }
+                setMood(face, msg, now)
+            }
+            RobotEvent.GrabHold -> {
+                chaseStreak = 0
+                needs.bond += 4
+                needs.funLevel += 2
+                setMood(
+                    FaceId.UWU,
+                    AppLocale.pickCurrent("Okay, holding me gently~ 🥰", "আচ্ছা, চুপ করে আছি~ 🥰"),
+                    now,
+                )
+            }
+            RobotEvent.WallBounce -> {
+                curiosity = (curiosity + 1).coerceIn(0, 100)
+                val face = if (mood == FaceId.GIGGLE) FaceId.SHOCKED else FaceId.GIGGLE
+                setMood(face, null, now)
+            }
+            RobotEvent.MediaParking -> {
+                setEdgeParked(true)
+            }
+            is RobotEvent.ForegroundAppChanged -> {
+                val categoryChanged = currentAppCategory != event.category
+                currentAppCategory = event.category
+                if (!categoryChanged) {
+                    return
+                }
+                if (event.category == ForegroundAppCategory.VIDEO_MEDIA) {
+                    setEdgeParked(true)
+                    return
+                }
+                if (isEdgeParked && event.category != ForegroundAppCategory.UNKNOWN) {
+                    setEdgeParked(false)
+                }
+                if (now - lastAppReactionAtMs < APP_REACTION_COOLDOWN_MS) {
+                    return
+                }
+                lastAppReactionAtMs = now
+                when (event.category) {
+                    ForegroundAppCategory.MUSIC_AUDIO -> {
+                        if (autoPropsEnabled && propSource == PropSource.NONE) {
+                            activePropInternal = EmoProp.HEADPHONES
+                            propSource = PropSource.AUTO_BRAIN
+                            propExpiresAtMs = now + 14_000L
+                            lifeActivity = EmoLifeActivity.HEADPHONE_VIBING
+                        }
+                        setMood(FaceId.DJ_VIBE, AppLocale.pickCurrent("Music vibes! 🎧", "গান বাজছে নাকি! 🎧"), now)
+                    }
+                    ForegroundAppCategory.CHAT_SOCIAL -> {
+                        setMood(FaceId.SMILE, AppLocale.pickCurrent("Chatting time! 💬", "চ্যাট করছো? 💬"), now)
+                    }
+                    ForegroundAppCategory.GAME -> {
+                        setMood(FaceId.HYPED, AppLocale.pickCurrent("Game mode! Good luck 🎮", "গেম চলছে! জিতে যাও 🎮"), now)
+                    }
+                    ForegroundAppCategory.BROWSER_READ -> {
+                        setMood(FaceId.CURIOUS, AppLocale.pickCurrent("Exploring online? 👀", "নতুন কিছু দেখছো? 👀"), now)
+                    }
+                    ForegroundAppCategory.HOME_LAUNCHER -> {
+                        setMood(FaceId.BEAMING, AppLocale.pickCurrent("Home screen playground! ✨", "হোম স্ক্রিনে ঘুরছি! ✨"), now)
+                    }
+                    ForegroundAppCategory.PRODUCTIVITY -> {
+                        setMood(FaceId.CALM, null, now)
+                    }
+                    ForegroundAppCategory.VIDEO_MEDIA,
+                    ForegroundAppCategory.UNKNOWN -> Unit
+                }
+            }
         }
         needs.clamp()
     }
@@ -643,11 +780,16 @@ class RobotBrain(
         propExpiresAtMs = 0L
         wantsRoamOutside = false
         isCurrentlyRoamingOutside = false
+        isEdgeParked = false
+        chaseStreak = 0
+        currentAppCategory = ForegroundAppCategory.UNKNOWN
         sleeping = false; forcedSleep = false
         isCrying = false; isFreeFalling = false; cryingSinceMs = 0L
         mood = FaceId.NORMAL
         speechText = null
         lastSpeechAt = now - SPEECH_RATE_LIMIT_MS
+        lastPokeAtMs = 0L
+        lastAppReactionAtMs = now - APP_REACTION_COOLDOWN_MS
         lastEventAt = now - INTERRUPT_MS
         lastEnergyDecayAt = now
         lastFunDecayAt = now
@@ -663,6 +805,8 @@ class RobotBrain(
         private const val WAKE_ABOVE = 75
         private const val INTERRUPT_MS = 4000L
         private const val SPEECH_RATE_LIMIT_MS = 5000L
+        private const val CHASE_STREAK_WINDOW_MS = 4200L
+        private const val APP_REACTION_COOLDOWN_MS = 9000L
         private const val CRY_AUTO_SOOTHE_MS = 25_000L
         private const val IDLE_MIN_MS = 3_600L
         private const val IDLE_MAX_MS = 7_600L

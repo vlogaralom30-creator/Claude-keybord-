@@ -97,6 +97,11 @@ object Themes {
     const val EMO_BLUE_ID = "emo_blue"
     const val EMO_ROBO_ID = "emo_robo"
     const val EMO_SLIME_ID = "emo_slime"
+    const val EMO_NUMI_ID = "emo_numi"
+    const val EMO_EVE_ID = "emo_eve"
+    const val EMO_ZUKI_ID = "emo_zuki"
+    const val EMO_GHOSTIE_ID = "emo_ghostie"
+    const val EMO_CLOUDIE_ID = "emo_cloudie"
     const val LEGACY_EMO_ID = "emo_robot"
     const val EMO_ID = EMO_BLUE_ID
     const val CUSTOM_ID = "custom_image"
@@ -106,6 +111,11 @@ object Themes {
         EMO_BLUE_ID,
         EMO_ROBO_ID,
         EMO_SLIME_ID,
+        EMO_NUMI_ID,
+        EMO_EVE_ID,
+        EMO_ZUKI_ID,
+        EMO_GHOSTIE_ID,
+        EMO_CLOUDIE_ID,
         LEGACY_EMO_ID,
     )
 
@@ -116,6 +126,11 @@ object Themes {
         EMO_BLUE_ID, LEGACY_EMO_ID -> com.banglakeys.app.robot.EmoForm.BLUE_BODY
         EMO_ROBO_ID -> com.banglakeys.app.robot.EmoForm.OLD_FACE
         EMO_SLIME_ID -> com.banglakeys.app.robot.EmoForm.SLIME_V4
+        EMO_NUMI_ID -> com.banglakeys.app.robot.EmoForm.NUMI_ORB
+        EMO_EVE_ID -> com.banglakeys.app.robot.EmoForm.EVE_PEARL
+        EMO_ZUKI_ID -> com.banglakeys.app.robot.EmoForm.ZUKI_FOX
+        EMO_GHOSTIE_ID -> com.banglakeys.app.robot.EmoForm.GHOSTIE_PUFF
+        EMO_CLOUDIE_ID -> com.banglakeys.app.robot.EmoForm.CLOUDIE_SKY
         else -> null
     }
 
@@ -195,6 +210,71 @@ object Themes {
             onAccent = c(0xFF041D32),
             pill = c(0x7C15202E), pillStroke = c(0x669CE0FF), badgeBg = c(0xB2143754),
             badgeStroke = c(0xFF79C4FF), badgeText = c(0xFFD9F3FF), actionBg = c(0x980F1722),
+        ),
+
+        // ---------- Numi Star Theme (Matte-3D Royal Violet Orb + Floating Star) ----------
+        KeyboardTheme(
+            id = EMO_NUMI_ID, name = "Numi Star", emoji = "🪐", style = KeyStyle.GLASS, dark = true,
+            bg = c(0xFF261458), bgTop = c(0xFF5D3CE0), bgBottom = c(0xFF241154),
+            key = c(0x6E2A1A66), fn = c(0x881D114A), shadow = c(0x550D0628),
+            text = c(0xFFFFFFFF), hint = c(0xFFE0D1FF), press = c(0xAA9A74FF), accent = c(0xFFA882FF),
+            popup = c(0xFF39237C), border = c(0x78C8B4FF), borderDp = 0.95f, radiusDp = 12f, shadowDp = 0f,
+            onAccent = c(0xFF1A0B40),
+            pill = c(0x6E2A1A66), pillStroke = c(0x78C8B4FF), badgeBg = c(0xBA432794),
+            badgeStroke = c(0xFFBFA1FF), badgeText = c(0xFFFFFFFF), actionBg = c(0x881D114A),
+            effect = KeyEffects.Kind.STAR_SPARK,
+        ),
+
+        // ---------- Eve Pearl Theme (Sleek Polar Pearl Titanium + Cyan LED Glow) ----------
+        KeyboardTheme(
+            id = EMO_EVE_ID, name = "Eve Pearl", emoji = "🛸", style = KeyStyle.GLASS, dark = true,
+            bg = c(0xFF131B24), bgTop = c(0xFF222E3D), bgBottom = c(0xFF0C1219),
+            key = c(0x7A182433), fn = c(0x94101924), shadow = c(0x55000000),
+            text = c(0xFFF6FCFF), hint = c(0xFF9DEFFF), press = c(0x9A38E8FF), accent = c(0xFF38E8FF),
+            popup = c(0xFF162738), border = c(0x705AEBFF), borderDp = 0.95f, radiusDp = 12f, shadowDp = 0f,
+            onAccent = c(0xFF021C26),
+            pill = c(0x7A182433), pillStroke = c(0x705AEBFF), badgeBg = c(0xBA0C3042),
+            badgeStroke = c(0xFF38E8FF), badgeText = c(0xFFDDFBFF), actionBg = c(0x94101924),
+            effect = KeyEffects.Kind.NEON_PULSE,
+        ),
+
+        // ---------- Zuki Fox Theme (Sunset Tangerine & Charcoal Fox Rocker) ----------
+        KeyboardTheme(
+            id = EMO_ZUKI_ID, name = "Zuki Fox", emoji = "🦊", style = KeyStyle.GLASS, dark = true,
+            bg = c(0xFF1C100B), bgTop = c(0xFF3B1D10), bgBottom = c(0xFF140B08),
+            key = c(0x7C2A1710), fn = c(0x961D100B), shadow = c(0x66000000),
+            text = c(0xFFFFF6EE), hint = c(0xFFFFBC8A), press = c(0xAAFF7A26), accent = c(0xFFFF7A26),
+            popup = c(0xFF3B1E12), border = c(0x72FF9447), borderDp = 0.95f, radiusDp = 11f, shadowDp = 0f,
+            onAccent = c(0xFF2B1002),
+            pill = c(0x7C2A1710), pillStroke = c(0x72FF9447), badgeBg = c(0xBA4E2310),
+            badgeStroke = c(0xFFFF9142), badgeText = c(0xFFFFEAD8), actionBg = c(0x961D100B),
+            effect = KeyEffects.Kind.STAR_SPARK,
+        ),
+
+        // ---------- Ghostie Puff Theme (Dreamy Pastel Lavender Light Glass) ----------
+        KeyboardTheme(
+            id = EMO_GHOSTIE_ID, name = "Ghostie Puff", emoji = "👻", style = KeyStyle.GLASS, dark = false,
+            bg = c(0xFFDFD2FF), bgTop = c(0xFFEBE2FF), bgBottom = c(0xFFCBB8FF),
+            key = c(0xA6FFFFFF), fn = c(0x8CE3D6FF), shadow = c(0x28563A9E),
+            text = c(0xFF231845), hint = c(0xFF685699), press = c(0xCCB99CFF), accent = c(0xFF7C4DFF),
+            popup = c(0xFFFDFBFF), border = c(0xAAFFFFFF), borderDp = 1.0f, radiusDp = 12f, shadowDp = 0f,
+            onAccent = c(0xFFFFFFFF),
+            pill = c(0xA6FFFFFF), pillStroke = c(0x998B68FF), badgeBg = c(0xD8EDE4FF),
+            badgeStroke = c(0xFF7C4DFF), badgeText = c(0xFF3E1FA8), actionBg = c(0x8CE3D6FF),
+            effect = KeyEffects.Kind.CLOUD_POP,
+        ),
+
+        // ---------- Cloudie Sky Theme (Bright Pastel Sky Blue & Snow Cloud Light Glass) ----------
+        KeyboardTheme(
+            id = EMO_CLOUDIE_ID, name = "Cloudie Sky", emoji = "☁️", style = KeyStyle.GLASS, dark = false,
+            bg = c(0xFFBCE6FF), bgTop = c(0xFFD9F2FF), bgBottom = c(0xFF99D4FF),
+            key = c(0xACFFFFFF), fn = c(0x8EE2F4FF), shadow = c(0x281B639E),
+            text = c(0xFF102A43), hint = c(0xFF476C8E), press = c(0xCC9AD4FF), accent = c(0xFF1E88E5),
+            popup = c(0xFFFFFFFF), border = c(0xBCFFFFFF), borderDp = 1.0f, radiusDp = 13f, shadowDp = 0f,
+            onAccent = c(0xFFFFFFFF),
+            pill = c(0xACFFFFFF), pillStroke = c(0x88389AF2), badgeBg = c(0xD8E1F4FF),
+            badgeStroke = c(0xFF1E88E5), badgeText = c(0xFF0D4E8B), actionBg = c(0x8EE2F4FF),
+            effect = KeyEffects.Kind.CLOUD_POP,
         ),
 
         // ---------- Pixel Arcade (retro gaming keyboard) ----------

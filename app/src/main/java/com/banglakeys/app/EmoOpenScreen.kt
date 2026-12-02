@@ -58,15 +58,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.banglakeys.app.robot.EmoBrainHub
+import com.banglakeys.app.robot.EmoCompanionRenderer
 import com.banglakeys.app.robot.EmoForm
 import com.banglakeys.app.robot.FaceId
 import com.banglakeys.app.robot.HdEyeStyle
-import com.banglakeys.app.robot.OldFaceRenderer
 import com.banglakeys.app.robot.RobotBodyMotionEngine
 import com.banglakeys.app.robot.RobotBodyMove
-import com.banglakeys.app.robot.RobotBodyRenderer
-import com.banglakeys.app.robot.RobotBodySkin
-import com.banglakeys.app.robot.SlimeRenderer
 import com.example.R
 import kotlinx.coroutines.delay
 import kotlin.math.PI
@@ -90,7 +88,9 @@ fun EmoAppOpenScreen(
     }
 
     var emoForm by remember { mutableStateOf(ThemeStore.resolveActiveEmoForm(context)) }
-    var skin by remember { mutableStateOf(emoForm.bodySkin) }
+    LaunchedEffect(emoForm) {
+        EmoBrainHub.syncPersonality(emoForm)
+    }
     var progress by remember { mutableFloatStateOf(0f) }
     var eyeStyle by remember { mutableStateOf(HdEyeStyle.CHILL) }
     var activeMove by remember { mutableStateOf(RobotBodyMove.BELLY_FLOP) }
@@ -172,17 +172,22 @@ fun EmoAppOpenScreen(
         else -> if (isBn) "হাই! ইমো প্রস্তুত 🙌" else "Hi! EMO is ready 🙌"
     }
 
-    val accentColor = when (emoForm) {
-        EmoForm.PURPLE_BODY -> Color(0xFFC4A1FF)
-        EmoForm.SLIME_V4 -> Color(0xFF79C4FF)
-        else -> Color(0xFF36D1FF)
-    }
+    val accentColor = Color(emoForm.accentHex)
     val bgTop = when (emoForm) {
         EmoForm.PURPLE_BODY -> Color(0xFF1F1633)
         EmoForm.SLIME_V4 -> Color(0xFF1A293A)
+        EmoForm.NUMI_ORB -> Color(0xFF28194A)
+        EmoForm.EVE_PEARL -> Color(0xFF142D3E)
+        EmoForm.ZUKI_FOX -> Color(0xFF331B0E)
+        EmoForm.GHOSTIE_PUFF -> Color(0xFF2A204C)
+        EmoForm.CLOUDIE_SKY -> Color(0xFF132D4A)
         else -> Color(0xFF0E2538)
     }
-    val bgDeep = Color(0xFF080C12)
+    val bgDeep = when (emoForm) {
+        EmoForm.ZUKI_FOX -> Color(0xFF140C08)
+        EmoForm.NUMI_ORB, EmoForm.GHOSTIE_PUFF -> Color(0xFF0E091A)
+        else -> Color(0xFF080C12)
+    }
 
     Column(
         modifier = modifier
@@ -260,7 +265,6 @@ fun EmoAppOpenScreen(
                     onClick = {
                         val nextForm = emoForm.next()
                         emoForm = nextForm
-                        skin = nextForm.bodySkin
                         AssistantPrefs.setEmoForm(context, nextForm)
                         tapHopAtMs = animNowMs
                     },
@@ -314,66 +318,27 @@ fun EmoAppOpenScreen(
                         else -> FaceId.NORMAL
                     }
                     drawIntoCanvas { canvas ->
-                        when (emoForm) {
-                            EmoForm.OLD_FACE -> {
-                                OldFaceRenderer.draw(
-                                    canvas = canvas.nativeCanvas,
-                                    cx = size.width / 2f,
-                                    cy = size.height / 2f,
-                                    maxW = size.width * 0.90f,
-                                    maxH = size.height * 0.88f,
-                                    pose = blendedPose,
-                                    hdEyesEnabled = true,
-                                    hdStyle = eyeStyle,
-                                    face = face,
-                                    blink = blink,
-                                    gazeNormX = gazeNormX,
-                                    gazeNormY = gazeNormY,
-                                    nowMs = animNowMs + 1_200L,
-                                    visorBounceX = stageAlpha.coerceAtLeast(0.8f),
-                                    visorBounceY = stageAlpha.coerceAtLeast(0.8f),
-                                )
-                            }
-                            EmoForm.SLIME_V4 -> {
-                                SlimeRenderer.draw(
-                                    canvas = canvas.nativeCanvas,
-                                    cx = size.width / 2f,
-                                    cy = size.height / 2f,
-                                    maxW = size.width * 0.90f,
-                                    maxH = size.height * 0.92f,
-                                    pose = blendedPose,
-                                    hdEyesEnabled = true,
-                                    hdStyle = eyeStyle,
-                                    face = face,
-                                    blink = blink,
-                                    gazeNormX = gazeNormX,
-                                    gazeNormY = gazeNormY,
-                                    nowMs = animNowMs + 1_200L,
-                                    visorBounceX = stageAlpha.coerceAtLeast(0.8f),
-                                    visorBounceY = stageAlpha.coerceAtLeast(0.8f),
-                                )
-                            }
-                            else -> {
-                                RobotBodyRenderer.draw(
-                                    canvas = canvas.nativeCanvas,
-                                    cx = size.width / 2f,
-                                    cy = size.height / 2f,
-                                    maxW = size.width * 0.92f,
-                                    maxH = size.height * 0.94f,
-                                    skin = skin,
-                                    pose = blendedPose,
-                                    hdEyesEnabled = true,
-                                    hdStyle = eyeStyle,
-                                    face = face,
-                                    blink = blink,
-                                    gazeNormX = gazeNormX,
-                                    gazeNormY = gazeNormY,
-                                    nowMs = animNowMs + 1_200L,
-                                    visorBounceX = stageAlpha.coerceAtLeast(0.8f),
-                                    visorBounceY = stageAlpha.coerceAtLeast(0.8f),
-                                )
-                            }
-                        }
+                        EmoCompanionRenderer.draw(
+                            form = emoForm,
+                            canvas = canvas.nativeCanvas,
+                            cx = size.width / 2f,
+                            cy = size.height / 2f,
+                            maxW = size.width * 0.90f,
+                            maxH = size.height * 0.92f,
+                            pose = blendedPose,
+                            hdEyesEnabled = true,
+                            hdStyle = eyeStyle,
+                            face = face,
+                            blink = blink,
+                            gazeNormX = gazeNormX,
+                            gazeNormY = gazeNormY,
+                            effect = emoForm.personality.signatureEffect,
+                            effectAgeMs = animNowMs,
+                            nowMs = animNowMs + 1_200L,
+                            visorBounceX = stageAlpha.coerceAtLeast(0.8f),
+                            visorBounceY = stageAlpha.coerceAtLeast(0.8f),
+                            accentColor = emoForm.accentHex,
+                        )
                     }
                 }
             }

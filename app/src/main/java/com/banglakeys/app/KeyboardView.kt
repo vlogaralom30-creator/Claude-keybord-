@@ -25,6 +25,7 @@ import com.banglakeys.app.robot.EmoFrameAnimator
 import com.banglakeys.app.robot.EmoVisualMode
 import com.banglakeys.app.robot.FaceId
 import com.banglakeys.app.robot.HdEyeStyle
+import com.banglakeys.app.robot.OverlayEnvironmentMonitor
 import com.banglakeys.app.robot.RobotBodyMove
 import com.banglakeys.app.robot.RobotBodySkin
 import kotlin.math.abs
@@ -87,6 +88,7 @@ class KeyboardView(context: Context) : View(context) {
         object NoteSave : StripHit()
         object SecretContact : StripHit()
         object SecretCancel : StripHit()
+        object EmoRecall : StripHit()
         data class Word(val index: Int) : StripHit()
         data class Action(val action: QuickAction) : StripHit()
     }
@@ -116,6 +118,7 @@ class KeyboardView(context: Context) : View(context) {
     private var noteSaveRect = RectF()
     private var secretContactRect = RectF()
     private var secretCancelRect = RectF()
+    private var emoRecallRect = RectF()
     private var suggestionRects: List<RectF> = emptyList()
     private var quickActionRects: LinkedHashMap<QuickAction, RectF> = LinkedHashMap()
     private var stripDirty = true
@@ -173,8 +176,16 @@ class KeyboardView(context: Context) : View(context) {
     private var emoVisualMode: EmoVisualMode = EmoVisualMode.AUTO_UNIFIED
     private var emoBgForm: EmoForm? = null
     private val emoAnimator = EmoFrameAnimator(brain = EmoBrainHub.brain)
+    private var lastSeenRoamingOutside: Boolean = EmoBrainHub.isRoamingOutside
+    private val imeScreenLoc = IntArray(2)
     private val emoHubListener: () -> Unit = {
         if (Themes.isEmoThemeId(theme.id) && isAttachedToWindow) {
+            val curOutside = EmoBrainHub.isRoamingOutside
+            if (curOutside != lastSeenRoamingOutside) {
+                lastSeenRoamingOutside = curOutside
+                stripDirty = true
+                if (width > 0) updateStripRects()
+            }
             postInvalidateOnAnimation()
         }
     }
@@ -281,6 +292,8 @@ class KeyboardView(context: Context) : View(context) {
 
     fun stripSecretCancelRect(): RectF = RectF(secretCancelRect)
 
+    fun stripEmoRecallRect(): RectF = RectF(emoRecallRect)
+
     fun stripSuggestionRects(): List<RectF> = suggestionRects.map { RectF(it) }
 
     fun stripQuickActionRects(): Map<QuickAction, RectF> =
@@ -367,10 +380,12 @@ class KeyboardView(context: Context) : View(context) {
             emoForm = Themes.emoFormForTheme(t.id) ?: AssistantPrefs.emoForm(context)
             emoSkin = emoForm.bodySkin
             emoVisualMode = AssistantPrefs.emoVisualMode(context)
+            com.banglakeys.app.robot.EmoBrainHub.syncPersonality(emoForm)
+            emoAnimator.brain.personality = emoForm.personality
             com.banglakeys.app.robot.EmoRoamingOverlayController.syncBrainFlags(context)
             val a = (ThemeStore.emoKeyAlpha(context) / 100f * 255f).toInt().coerceIn(55, 225)
-            when (emoForm) {
-                EmoForm.PURPLE_BODY -> {
+            when {
+                emoForm == EmoForm.PURPLE_BODY -> {
                     accentC = 0xFFC4A1FF.toInt()
                     borderC = withAlpha(0xC4A1FF, 0x5A)
                     keyC = withAlpha(0x161224, (a * 0.86f).toInt().coerceIn(48, 220))
@@ -385,16 +400,17 @@ class KeyboardView(context: Context) : View(context) {
                     badgeTextC = 0xFFF1E8FF.toInt()
                     actionBgC = fnC
                 }
-                EmoForm.SLIME_V4 -> {
-                    keyC = withAlpha(0x15202E, (a * 0.86f).toInt().coerceIn(48, 220))
-                    fnC = withAlpha(0x0F1722, (a + 16).coerceAtMost(232))
+                !t.dark -> {
+                    // Pastel light glass themes (Ghostie Puff & Cloudie Sky): crisp frosted translucent keys
+                    keyC = withAlpha(t.key, (a + 68).coerceIn(120, 232))
+                    fnC = withAlpha(t.fn, (a + 78).coerceIn(138, 238))
                     pillC = keyC
                     actionBgC = fnC
                 }
                 else -> {
-                    // Blue Body & Classic Old Robo Face share sleek smoked-glass + cyber cyan accent look
-                    keyC = withAlpha(0x101824, a)
-                    fnC = withAlpha(0x0A1018, (a + 26).coerceAtMost(240))
+                    // Vibrant dark glass themes (Blue, Old Robo, Slime V4, Numi, Eve, Zuki)
+                    keyC = withAlpha(t.key, a)
+                    fnC = withAlpha(t.fn, (a + 24).coerceAtMost(240))
                     pillC = keyC
                     actionBgC = fnC
                 }
@@ -422,6 +438,9 @@ class KeyboardView(context: Context) : View(context) {
             dimPct = t.bgDimPct
         }
         tiles = t.keyTiles.mapNotNull { ThemeStore.assetBitmap(it) }
+        lastSeenRoamingOutside = EmoBrainHub.isRoamingOutside
+        stripDirty = true
+        if (width > 0) updateStripRects()
         invalidate()
     }
 
@@ -455,6 +474,7 @@ class KeyboardView(context: Context) : View(context) {
         layoutKeys()
         stripDirty = true
         updateStripRects()
+        publishImeBounds(visible = isAttachedToWindow && windowVisibility == VISIBLE && h > 0)
     }
 
     private fun layoutKeys() {
@@ -487,6 +507,9 @@ class KeyboardView(context: Context) : View(context) {
         boxRows = out
     }
 
+    private fun showStripEmoRecall(): Boolean =
+        Themes.isEmoThemeId(theme.id) && EmoBrainHub.isRoamingOutside && !noteEditMode && !secretMode
+
     private fun updateStripRects() {
         val totalW = width.toFloat()
         if (totalW <= 0f) {
@@ -495,6 +518,7 @@ class KeyboardView(context: Context) : View(context) {
             noteSaveRect.setEmpty()
             secretContactRect.setEmpty()
             secretCancelRect.setEmpty()
+            emoRecallRect.setEmpty()
             suggestionRects = emptyList()
             quickActionRects.clear()
             return
@@ -512,6 +536,7 @@ class KeyboardView(context: Context) : View(context) {
         noteSaveRect.setEmpty()
         secretContactRect.setEmpty()
         secretCancelRect.setEmpty()
+        emoRecallRect.setEmpty()
 
         if (noteEditMode) {
             suggestionRects = emptyList()
@@ -555,6 +580,16 @@ class KeyboardView(context: Context) : View(context) {
             return
         }
 
+        val showRecall = showStripEmoRecall()
+        val rightEdge = if (showRecall) {
+            val recallW = 34f * d
+            val recallLeft = (totalW - outerPad - recallW).coerceAtLeast(outerPad + 40f * d)
+            emoRecallRect.set(recallLeft, top, totalW - outerPad, bottom)
+            (recallLeft - pillGap).coerceAtLeast(outerPad + 20f * d)
+        } else {
+            totalW - outerPad
+        }
+
         if (composing.isNotEmpty()) {
             // টাইপিং মোড: বামে Live Composing Badge + ডানে সর্বোচ্চ ৩টি Word Pill
             val visCount = min(suggestions.size, 3)
@@ -564,20 +599,20 @@ class KeyboardView(context: Context) : View(context) {
             val badgePadding = 20f * d
 
             if (visCount == 0) {
-                // কোনো suggestion না থাকলে composing badge-টি সুন্দরভাবে বড় হয়ে দেখাবে
-                val bw = (rawTextW + badgePadding).coerceIn(72f * d, totalW - outerPad * 2)
-                val left = ((totalW - bw) / 2f).coerceAtLeast(outerPad)
+                val maxBadgeArea = (rightEdge - outerPad).coerceAtLeast(60f * d)
+                val bw = (rawTextW + badgePadding).coerceIn(min(72f * d, maxBadgeArea), maxBadgeArea)
+                val left = (outerPad + (maxBadgeArea - bw) / 2f).coerceAtLeast(outerPad)
                 composingRect.set(left, top, left + bw, bottom)
                 suggestionRects = emptyList()
                 return
             }
 
-            val maxBadgeW = min(totalW * 0.34f, 148f * d)
-            val badgeW = (rawTextW + badgePadding).coerceIn(52f * d, maxBadgeW)
+            val maxBadgeW = min((rightEdge - outerPad) * 0.36f, 148f * d)
+            val badgeW = (rawTextW + badgePadding).coerceIn(52f * d, maxBadgeW.coerceAtLeast(52f * d))
             composingRect.set(outerPad, top, outerPad + badgeW, bottom)
 
             val startX = composingRect.right + pillGap
-            val availW = totalW - outerPad - startX
+            val availW = rightEdge - startX
             val rects = ArrayList<RectF>(visCount)
             if (availW > 20f * d) {
                 val itemW = (availW - pillGap * (visCount - 1)) / visCount
@@ -588,10 +623,10 @@ class KeyboardView(context: Context) : View(context) {
             }
             suggestionRects = rects
         } else {
-            // Idle মোড: বামে ৬টি Quick-Action Shortcut + ডানে Next-Word / Starter Pills
+            // Idle মোড: বামে ৬টি Quick-Action Shortcut + ডানে Next-Word Pills + স্ক্রিনে থাকলে Recall Icon
             composingRect.setEmpty()
             val actions = QuickAction.values()
-            val compact = totalW < 360f * d
+            val compact = totalW < 360f * d || showRecall
             val actionW = (if (compact) 25.5f else 28.5f) * d
             val actionGap = (if (compact) 2.5f else 3.5f) * d
 
@@ -602,7 +637,7 @@ class KeyboardView(context: Context) : View(context) {
             }
 
             val startX = curX + 2f * d
-            val availW = totalW - outerPad - startX
+            val availW = rightEdge - startX
             val maxIdleWords = if (compact || availW < 170f * d) 2 else 3
             val visCount = min(suggestions.size, maxIdleWords)
             val rects = ArrayList<RectF>(visCount)
@@ -629,7 +664,11 @@ class KeyboardView(context: Context) : View(context) {
         val fxRunning = fx.draw(canvas, now, accentC, radius)
         drawPopups(canvas, now)
         if (fxRunning || fx.popupAnimating(now)) fx.scheduleNext(this)
-        if (Themes.isEmoThemeId(theme.id) && isAttachedToWindow && windowVisibility == VISIBLE) {
+        if (Themes.isEmoThemeId(theme.id) &&
+            !EmoBrainHub.isRoamingOutside &&
+            isAttachedToWindow &&
+            windowVisibility == VISIBLE
+        ) {
             postInvalidateOnAnimation()
         }
         PerfRecorder.onDrawDone(t0)
@@ -667,14 +706,8 @@ class KeyboardView(context: Context) : View(context) {
         }
 
         if (theme.bgTop != 0 && theme.bgBottom != 0) {
-            val topCol = if (Themes.isEmoThemeId(theme.id) && emoForm == EmoForm.PURPLE_BODY) {
-                0xFF171029.toInt()
-            } else theme.bgTop
-            val botCol = if (Themes.isEmoThemeId(theme.id) && emoForm == EmoForm.PURPLE_BODY) {
-                0xFF07050D.toInt()
-            } else theme.bgBottom
             if (bgShader == null || bgShaderH != h || (Themes.isEmoThemeId(theme.id) && emoBgForm != emoForm)) {
-                bgShader = LinearGradient(0f, 0f, 0f, h.toFloat(), topCol, botCol, Shader.TileMode.CLAMP)
+                bgShader = LinearGradient(0f, 0f, 0f, h.toFloat(), theme.bgTop, theme.bgBottom, Shader.TileMode.CLAMP)
                 bgShaderH = h
                 emoBgForm = emoForm
             }
@@ -686,25 +719,9 @@ class KeyboardView(context: Context) : View(context) {
         if (Themes.isEmoThemeId(theme.id) && h > stripH) {
             val padAreaH = h - stripH
             if (EmoBrainHub.isRoamingOutside) {
+                // EMO যখন ফোনের স্ক্রিনে বের হয়ে থাকে, কিবোর্ডের ব্যাকগ্রাউন্ড পুরোপুরি পরিষ্কার ও ফাঁকা থাকে।
+                // শুধু ওপরের strip-এ ছোট Recall আইকনটি থাকে।
                 emoAnimator.brain.tick()
-                paint.style = Paint.Style.FILL
-                paint.color = withAlpha(accentC, 34)
-                val pillW = min(w * 0.72f, 260f * d)
-                val pillH = 26f * d
-                val px = (w - pillW) * 0.5f
-                val py = stripH + (padAreaH - pillH) * 0.5f
-                c.drawRoundRect(px, py, px + pillW, py + pillH, pillH * 0.5f, pillH * 0.5f, paint)
-                paint.color = hintC
-                paint.alpha = 200
-                paint.textAlign = Paint.Align.CENTER
-                paint.textSize = 11.5f * d
-                val msg = if (AppLocale.isBangla(context)) {
-                    "${emoForm.badge} ইমো স্ক্রিনে ঘুরছে — ডাকতে খালি জায়গায় ট্যাপ করুন"
-                } else {
-                    "${emoForm.badge} EMO is roaming on screen — tap blank space to call back"
-                }
-                c.drawText(msg, w * 0.5f, py + pillH * 0.65f, paint)
-                paint.alpha = 255
             } else {
                 val nowMs = System.currentTimeMillis()
                 emoAnimator.drawBackdrop(
@@ -914,6 +931,20 @@ class KeyboardView(context: Context) : View(context) {
                 bold = false,
                 preferredSp = 15f
             )
+        }
+
+        // ৪) Compact EMO Return Icon Pill (যখন EMO স্ক্রিনে বাইরে থাকে)
+        if (!emoRecallRect.isEmpty) {
+            val pressed = isStripPressed(StripHit.EmoRecall)
+            paint.style = Paint.Style.FILL
+            paint.color = if (pressed) pressC else withAlpha(accentC, 46)
+            c.drawRoundRect(emoRecallRect, 11f * d, 11f * d, paint)
+
+            strokePaint.color = withAlpha(accentC, 185)
+            strokePaint.strokeWidth = 1.15f * d
+            c.drawRoundRect(emoRecallRect, 11f * d, 11f * d, strokePaint)
+
+            drawEmoRecallIcon(c, emoRecallRect.centerX(), emoRecallRect.centerY(), accentC)
         }
     }
 
@@ -1385,6 +1416,27 @@ class KeyboardView(context: Context) : View(context) {
         c.drawLine(cx - s * 0.32f, cy + s * 0.38f, cx + s * 0.32f, cy + s * 0.38f, iconPaint)
     }
 
+    /** স্ট্রিপের ডানে থাকা ছোট EMO Return আইকন: মিনি রোবট মাথা + ভেতরে ডাকের তীর। */
+    private fun drawEmoRecallIcon(c: Canvas, cx: Float, cy: Float, color: Int) {
+        val s = 7.8f * d
+        iconPaint.color = color
+        iconPaint.strokeWidth = 1.55f * d
+        iconPaint.style = Paint.Style.STROKE
+        c.drawRoundRect(cx - s * 0.85f, cy - s * 0.52f, cx + s * 0.65f, cy + s * 0.78f, 3f * d, 3f * d, iconPaint)
+        iconPaint.style = Paint.Style.FILL
+        c.drawCircle(cx - s * 0.38f, cy + s * 0.05f, 1.15f * d, iconPaint)
+        c.drawCircle(cx + s * 0.18f, cy + s * 0.05f, 1.15f * d, iconPaint)
+        // ডান-উপর থেকে কিবোর্ডের দিকে ছোট return তীর (↙)
+        iconPaint.style = Paint.Style.STROKE
+        val ax = cx + s * 0.92f
+        val ay = cy - s * 0.88f
+        val bx = cx + s * 0.12f
+        val by = cy - s * 0.14f
+        c.drawLine(ax, ay, bx, by, iconPaint)
+        c.drawLine(bx, by, bx + s * 0.40f, by, iconPaint)
+        c.drawLine(bx, by, bx, by - s * 0.38f, iconPaint)
+    }
+
     private fun drawSearchIcon(c: Canvas, cx: Float, cy: Float, color: Int) {
         val r = 5.8f * d
         iconPaint.color = color
@@ -1541,6 +1593,9 @@ class KeyboardView(context: Context) : View(context) {
         if (!composingRect.isEmpty && x in composingRect.left..composingRect.right) {
             return StripHit.Composing
         }
+        if (!emoRecallRect.isEmpty && x in emoRecallRect.left..emoRecallRect.right) {
+            return StripHit.EmoRecall
+        }
         for ((action, rect) in quickActionRects) {
             if (x in rect.left..rect.right) return StripHit.Action(action)
         }
@@ -1682,6 +1737,15 @@ class KeyboardView(context: Context) : View(context) {
                         listener?.onFeedback()
                         listener?.onSecretCancel()
                     }
+                    StripHit.EmoRecall -> {
+                        listener?.onFeedback()
+                        com.banglakeys.app.robot.EmoRoamingOverlayController.returnToKeyboard()
+                        if (AssistantPrefs.emoVoiceSfxEnabled(context)) {
+                            com.banglakeys.app.robot.EmoSoundSynth.play(com.banglakeys.app.robot.EmoTone.WAKE_CHIME)
+                        }
+                        stripDirty = true
+                        updateStripRects()
+                    }
                     is StripHit.Word -> {
                         val word = suggestions.getOrNull(hit.index)
                         if (word != null) {
@@ -1770,15 +1834,43 @@ class KeyboardView(context: Context) : View(context) {
         ptrs.clear()
     }
 
+    private fun publishImeBounds(visible: Boolean) {
+        if (!visible || !isAttachedToWindow || height <= 0) {
+            OverlayEnvironmentMonitor.updateImeBounds(visible = false, imeTopY = 0, imeHeightPx = 0)
+            return
+        }
+        post {
+            if (!isAttachedToWindow || windowVisibility != VISIBLE || height <= 0) {
+                OverlayEnvironmentMonitor.updateImeBounds(visible = false, imeTopY = 0, imeHeightPx = 0)
+            } else {
+                getLocationOnScreen(imeScreenLoc)
+                OverlayEnvironmentMonitor.updateImeBounds(
+                    visible = true,
+                    imeTopY = imeScreenLoc[1],
+                    imeHeightPx = height,
+                )
+            }
+        }
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        if (changed && isAttachedToWindow && windowVisibility == VISIBLE) {
+            publishImeBounds(visible = true)
+        }
+    }
+
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
         // কিবোর্ড আবার দেখালে Settings-এর নতুন effects level ও EMO স্কিন/মোড নেয়
         if (visibility == VISIBLE) {
             fx.level = EffectsConfig.level(context)
+            publishImeBounds(visible = true)
             if (Themes.isEmoThemeId(theme.id)) {
                 applyTheme()
             }
         } else {
+            publishImeBounds(visible = false)
             fx.clear()
             PerfRecorder.clearPendingDown()
         }
@@ -1788,12 +1880,14 @@ class KeyboardView(context: Context) : View(context) {
         super.onAttachedToWindow()
         com.banglakeys.app.robot.EmoRoamingOverlayController.init(context)
         EmoBrainHub.addListener(emoHubListener)
+        publishImeBounds(visible = windowVisibility == VISIBLE && height > 0)
         if (Themes.isEmoThemeId(theme.id)) {
             applyTheme()
         }
     }
 
     override fun onDetachedFromWindow() {
+        publishImeBounds(visible = false)
         EmoBrainHub.removeListener(emoHubListener)
         fx.clear()
         PerfRecorder.clearPendingDown()

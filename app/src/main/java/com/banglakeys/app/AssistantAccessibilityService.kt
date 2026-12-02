@@ -57,6 +57,8 @@ class AssistantAccessibilityService : AccessibilityService() {
     @Volatile private var decoding = false
     private var lastScanAt = 0L
     private var lastAdScanAt = 0L
+    private var lastEnvScanAt = 0L
+    private var lastEnvPkg = ""
 
     private val windowManager: WindowManager get() = getSystemService(WINDOW_SERVICE) as WindowManager
 
@@ -67,6 +69,11 @@ class AssistantAccessibilityService : AccessibilityService() {
         ) return
 
         val now = System.currentTimeMillis()
+        val isWindowChange = event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+        if (isWindowChange || (com.banglakeys.app.robot.EmoBrainHub.isRoamingOutside && now - lastEnvScanAt > 550L)) {
+            lastEnvScanAt = now
+            publishOverlayEnvironment(event)
+        }
 
         // 1. Auto Ad Skipper check (throttled ~450ms)
         if (now - lastAdScanAt > 450) {
@@ -79,6 +86,52 @@ class AssistantAccessibilityService : AccessibilityService() {
             lastScanAt = now
             scanForSecretText()
         }
+    }
+
+    private fun publishOverlayEnvironment(event: AccessibilityEvent) {
+        val root = rootInActiveWindow
+        val pkg = (root?.packageName ?: event.packageName)?.toString()?.trim().orEmpty()
+        if (pkg.isEmpty()) return
+        // Ignore transient IME input-method window updates so foreground app identity stays intact
+        if (pkg == "com.android.inputmethod.latin" || pkg.contains("inputmethod", true)) return
+        val signals = ArrayList<com.banglakeys.app.robot.OverlayNodeSignal>(48)
+        if (root != null) {
+            fun collectLightweight(node: AccessibilityNodeInfo?, depth: Int) {
+                if (node == null || depth > 14 || signals.size >= 110) return
+                if (node.isVisibleToUser) {
+                    val r = Rect()
+                    node.getBoundsInScreen(r)
+                    if (!r.isEmpty) {
+                        signals.add(
+                            com.banglakeys.app.robot.OverlayNodeSignal(
+                                className = node.className?.toString().orEmpty(),
+                                viewId = node.viewIdResourceName.orEmpty(),
+                                isVisible = true,
+                                left = r.left,
+                                top = r.top,
+                                right = r.right,
+                                bottom = r.bottom,
+                            )
+                        )
+                    }
+                }
+                for (i in 0 until node.childCount) {
+                    collectLightweight(node.getChild(i), depth + 1)
+                }
+            }
+            collectLightweight(root, 0)
+        }
+        val (hasVideo, isFullscreen) = com.banglakeys.app.robot.OverlayEnvironmentMonitor.detectVideoSurfaceFromNodes(
+            nodes = signals,
+            screenW = screenW(),
+            screenH = screenH(),
+        )
+        com.banglakeys.app.robot.OverlayEnvironmentMonitor.updateForegroundSnapshot(
+            packageName = pkg,
+            hasVideoSurface = hasVideo,
+            isVideoFullscreenHint = isFullscreen,
+            nowMs = System.currentTimeMillis(),
+        )
     }
 
     private fun scanAndSkipAds() {

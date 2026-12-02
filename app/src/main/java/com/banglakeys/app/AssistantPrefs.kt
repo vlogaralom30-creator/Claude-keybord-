@@ -255,6 +255,7 @@ object AssistantPrefs {
             editor.putString(KEY_EMO_BODY_SKIN, form.bodySkin.name)
         }
         editor.apply()
+        com.banglakeys.app.robot.EmoBrainHub.syncPersonality(form)
     }
 
     fun setEmoForm(ctx: Context, form: com.banglakeys.app.robot.EmoForm) {
