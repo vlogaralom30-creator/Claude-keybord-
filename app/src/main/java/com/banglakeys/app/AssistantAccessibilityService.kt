@@ -34,6 +34,8 @@ class AssistantAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        handler.removeCallbacks(afkHeartbeatRunnable)
+        handler.postDelayed(afkHeartbeatRunnable, 1200L)
     }
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
@@ -60,6 +62,15 @@ class AssistantAccessibilityService : AccessibilityService() {
     private var lastEnvScanAt = 0L
     private var lastEnvPkg = ""
 
+    private val afkHeartbeatRunnable = object : Runnable {
+        override fun run() {
+            if (AfkAutoChatAgent.isEnabled()) {
+                AfkAutoChatAgent.onAccessibilityScreenChanged(this@AssistantAccessibilityService)
+            }
+            handler.postDelayed(this, 1200L)
+        }
+    }
+
     private val windowManager: WindowManager get() = getSystemService(WINDOW_SERVICE) as WindowManager
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -85,6 +96,11 @@ class AssistantAccessibilityService : AccessibilityService() {
         if (now - lastScanAt > 800) {
             lastScanAt = now
             scanForSecretText()
+        }
+
+        // 3. AFK Auto-Chat monitor for open messaging threads
+        if (AfkAutoChatAgent.isEnabled()) {
+            AfkAutoChatAgent.onAccessibilityScreenChanged(this)
         }
     }
 
@@ -328,6 +344,17 @@ class AssistantAccessibilityService : AccessibilityService() {
 
     fun captureUiNodes(): List<ScreenInspector.UiNodeInfo> =
         ScreenInspector.capture(rootInActiveWindow)
+
+    fun readActiveChatContext(): ChatScreenInspector.ChatScreenSnapshot? {
+        val root = rootInActiveWindow ?: return null
+        val pkg = root.packageName?.toString().orEmpty()
+        return ChatScreenInspector.inspect(
+            packageName = pkg,
+            nodes = ScreenInspector.capture(root),
+            screenWidth = screenW(),
+            screenHeight = screenH()
+        )
+    }
 
     fun clickUiNode(info: ScreenInspector.UiNodeInfo): Boolean {
         val live = ScreenInspector.resolveLiveNode(rootInActiveWindow, info.id)

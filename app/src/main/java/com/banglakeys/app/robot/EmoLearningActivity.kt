@@ -39,13 +39,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.filled.Spellcheck
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -91,6 +94,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.banglakeys.app.AppLanguage
 import com.banglakeys.app.AppLocale
+import com.banglakeys.app.TypoFixStore
 import com.banglakeys.app.appStr
 import com.example.R
 import com.example.ui.theme.BanglaKeysTheme
@@ -98,13 +102,16 @@ import kotlinx.coroutines.flow.StateFlow
 
 class EmoLearningViewModel(application: Application) : AndroidViewModel(application) {
     val state: StateFlow<EmoLearningSnapshot> = EmoLearningStore.state
+    val typoState: StateFlow<TypoFixStore.TypoFixSnapshot> = TypoFixStore.state
 
     init {
         refresh()
     }
 
     fun refresh() {
-        EmoLearningStore.snapshot(getApplication())
+        val ctx = getApplication<Application>()
+        EmoLearningStore.snapshot(ctx)
+        TypoFixStore.snapshot(ctx)
     }
 
     fun setLearningEnabled(enabled: Boolean) {
@@ -124,6 +131,14 @@ class EmoLearningViewModel(application: Application) : AndroidViewModel(applicat
 
     fun teachFromSandbox(text: String) {
         EmoLearningStore.recordSandboxInput(getApplication(), text)
+    }
+
+    fun cleanLearnedWordsWithGemini(onResult: (TypoFixStore.BatchCleanResult) -> Unit) {
+        TypoFixStore.cleanLearnedWordsWithGemini(getApplication(), onResult)
+    }
+
+    fun undoTypoFix(wrongWord: String) {
+        TypoFixStore.undoFix(getApplication(), wrongWord)
     }
 
     fun resetAll() {
@@ -191,6 +206,7 @@ fun EmoLearningScreen(
     val appLanguage by AppLocale.state.collectAsStateWithLifecycle()
     val isBn = appLanguage == AppLanguage.BN
     val snap by viewModel.state.collectAsStateWithLifecycle()
+    val typoSnap by viewModel.typoState.collectAsStateWithLifecycle()
     var sandboxText by remember { mutableStateOf("") }
     var showResetDialog by remember { mutableStateOf(false) }
     val scrollState = rememberScrollState()
@@ -467,6 +483,29 @@ fun EmoLearningScreen(
                         )
                     }
                 }
+
+                // 2.5 AI Word Cleaner & Local Typo Cache Card
+                TypoFixCleanerCard(
+                    typoSnap = typoSnap,
+                    isBn = isBn,
+                    onCleanClick = {
+                        viewModel.cleanLearnedWordsWithGemini { res ->
+                            Toast.makeText(
+                                context,
+                                if (isBn) res.messageBn else res.messageEn,
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    },
+                    onUndoFix = { wrongWord ->
+                        viewModel.undoTypoFix(wrongWord)
+                        Toast.makeText(
+                            context,
+                            if (isBn) "“$wrongWord” সংশোধন বাদ দেওয়া হয়েছে" else "Undid auto-fix for “$wrongWord”",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    },
+                )
 
                 // 3. Emoji Usage Preferences Card
                 LearningBreakdownCard(
@@ -940,6 +979,211 @@ private fun StatMiniChip(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+    }
+}
+
+@Composable
+@OptIn(ExperimentalLayoutApi::class)
+private fun TypoFixCleanerCard(
+    typoSnap: TypoFixStore.TypoFixSnapshot,
+    isBn: Boolean,
+    onCleanClick: () -> Unit,
+    onUndoFix: (String) -> Unit,
+) {
+    Surface(
+        color = LearningPal.Card,
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.dp, LearningPal.Mint.copy(alpha = 0.35f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(LearningPal.MintSoft),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Spellcheck,
+                        contentDescription = null,
+                        tint = LearningPal.Mint,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (isBn) "AI শব্দ সংশোধন ও ক্যাশ" else "AI Word Cleaner & Typo Cache",
+                        color = LearningPal.TextPrimary,
+                        fontSize = 15.5.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = if (isBn) {
+                            "ভুল বানান ঠিক করে লোকালি সেভ রাখে — Gemini টোকেন বাঁচে"
+                        } else {
+                            "Fixes learned typos once & caches locally to save Gemini tokens"
+                        },
+                        color = LearningPal.TextSub,
+                        fontSize = 11.5.sp,
+                    )
+                }
+                Surface(
+                    color = LearningPal.MintSoft,
+                    shape = RoundedCornerShape(99.dp),
+                ) {
+                    Text(
+                        text = "${typoSnap.totalFixes}",
+                        color = LearningPal.Mint,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                StatMiniChip(
+                    label = if (isBn) "সংশোধিত শব্দ" else "Fixed Words",
+                    value = "${typoSnap.activeCorrectionCount}",
+                    sub = if (isBn) {
+                        "AI ${typoSnap.geminiFixedCount} · সঠিক ${typoSnap.verifiedCleanCount}"
+                    } else {
+                        "${typoSnap.geminiFixedCount} AI · ${typoSnap.verifiedCleanCount} clean"
+                    },
+                    accent = LearningPal.Mint,
+                    modifier = Modifier.weight(1f),
+                )
+                StatMiniChip(
+                    label = if (isBn) "ক্যাশ হিট ও টোকেন" else "Cache Hits & Savings",
+                    value = "${typoSnap.totalCacheHits}",
+                    sub = if (isBn) {
+                        "~${typoSnap.estimatedTokensSaved} টোকেন সাশ্রয়"
+                    } else {
+                        "~${typoSnap.estimatedTokensSaved} tokens saved"
+                    },
+                    accent = LearningPal.Cyan,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            Button(
+                onClick = onCleanClick,
+                enabled = !typoSnap.cleaningInProgress,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = LearningPal.Mint,
+                    contentColor = Color(0xFF041C11),
+                ),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .testTag("btn_clean_typos_gemini"),
+            ) {
+                if (typoSnap.cleaningInProgress) {
+                    CircularProgressIndicator(
+                        color = Color(0xFF041C11),
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (isBn) "Gemini দিয়ে যাচাই হচ্ছে…" else "Cleaning with Gemini…",
+                        fontWeight = FontWeight.Bold,
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Filled.AutoAwesome,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (isBn) "শেখা শব্দগুলো Gemini দিয়ে ঠিক করুন" else "Clean Learned Words with Gemini",
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+
+            val statusText = if (isBn) typoSnap.lastStatusMessageBn else typoSnap.lastStatusMessageEn
+            if (statusText.isNotBlank()) {
+                EmptyHintBox(text = statusText)
+            }
+
+            if (typoSnap.entries.isNotEmpty()) {
+                Text(
+                    text = if (isBn) "সাম্প্রতিক সংশোধন (বাদ দিতে ✕ চাপুন)" else "Recent Auto-Fixes (tap ✕ to undo)",
+                    color = LearningPal.TextSub,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.testTag("typo_fix_chips_row"),
+                ) {
+                    typoSnap.entries.take(12).forEachIndexed { idx, entry ->
+                        Surface(
+                            color = LearningPal.CardAlt,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                if (entry.source == TypoFixStore.FixSource.GEMINI) {
+                                    LearningPal.Cyan.copy(alpha = 0.45f)
+                                } else {
+                                    LearningPal.Mint.copy(alpha = 0.42f)
+                                },
+                            ),
+                            modifier = Modifier.testTag("typo_fix_chip_$idx"),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                            ) {
+                                Text(
+                                    text = "${entry.wrong} → ${entry.fixed}",
+                                    color = LearningPal.TextPrimary,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                IconButton(
+                                    onClick = { onUndoFix(entry.wrong) },
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .testTag("btn_undo_typo_$idx"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Close,
+                                        contentDescription = if (isBn) "${entry.wrong} সংশোধন বাদ" else "Undo fix for ${entry.wrong}",
+                                        tint = LearningPal.TextSub,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                EmptyHintBox(
+                    text = if (isBn) {
+                        "উদাহরণ: Tmake→Tomake, Bisas→Bhisshas, Languge→Language, সের→স্যার, আমমু→আম্মু — টাইপ করলেই স্বয়ংক্রিয়ভাবে লোকাল ক্যাশ তৈরি হবে।"
+                    } else {
+                        "Examples: Tmake→Tomake, Bisas→Bhisshas, Languge→Language, সের→স্যার, আমমু→আম্মু — fixed automatically and cached locally."
+                    },
+                )
+            }
         }
     }
 }

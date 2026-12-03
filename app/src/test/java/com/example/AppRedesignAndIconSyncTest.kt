@@ -88,4 +88,36 @@ class AppRedesignAndIconSyncTest {
     assertEquals(KeySpacingMode.SPACIOUS, KeySpacingMode.fromId("spacious"))
     assertEquals(KeySpacingMode.BALANCED, KeySpacingMode.fromId("unknown"))
   }
+
+  @Test
+  fun `launcher icon controller foreground and external picker guards toggle cleanly`() {
+    LauncherIconController.resetLifecycleForTest()
+    assertTrue(!LauncherIconController.isForegroundActive())
+    assertTrue(!LauncherIconController.isExternalPickerActive())
+
+    LauncherIconController.onActivityStarted()
+    assertTrue(LauncherIconController.isForegroundActive())
+
+    LauncherIconController.resetLifecycleForTest()
+    LauncherIconController.markExternalPickerStarted()
+    assertTrue(LauncherIconController.isExternalPickerActive())
+    LauncherIconController.markExternalPickerFinished()
+    assertTrue(!LauncherIconController.isExternalPickerActive())
+  }
+
+  @Test
+  fun `text edit and number pad actions and key types are registered`() {
+    val actionNames = com.banglakeys.app.KeyboardView.QuickAction.entries.map { it.name }
+    assertTrue(actionNames.contains("TEXT_EDIT"))
+    assertTrue(actionNames.contains("NUMPAD"))
+    assertTrue(actionNames.contains("EMOJI"))
+    assertTrue(actionNames.contains("NOTEPAD"))
+
+    val keyTypes = com.banglakeys.app.KeyType.entries.map { it.name }
+    assertTrue(keyTypes.containsAll(listOf(
+      "EDIT_LEFT", "EDIT_RIGHT", "EDIT_UP", "EDIT_DOWN",
+      "EDIT_SELECT", "EDIT_SELECT_ALL", "EDIT_COPY", "EDIT_PASTE",
+      "EDIT_HOME", "EDIT_END", "NUMPAD_TOGGLE_DIGITS",
+    )))
+  }
 }

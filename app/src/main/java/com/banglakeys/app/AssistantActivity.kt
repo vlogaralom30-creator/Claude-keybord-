@@ -50,6 +50,7 @@ class AssistantActivity : Activity() {
         private const val REQ_PERMS = 201
         private const val REQ_STORAGE_TREE = 202
         const val EXTRA_SCROLL_TO_FACES = "scroll_to_faces"
+        const val EXTRA_OPEN_API_VAULT = "open_api_vault"
     }
 
     private data class Palette(
@@ -141,12 +142,7 @@ class AssistantActivity : Activity() {
     private lateinit var chipLangEn: LinearLayout
     private lateinit var chipLangEnText: TextView
 
-    private lateinit var geminiStatusText: TextView
-    private lateinit var geminiHealthBadge: TextView
-    private lateinit var geminiKeyInput: EditText
-    private lateinit var geminiChatInput: EditText
-    private lateinit var geminiChatMessagesContainer: LinearLayout
-    private val geminiChatHistory = ArrayList<GeminiCommandInterpreter.ChatTurn>()
+    private lateinit var geminiController: GeminiChatSectionController
 
     private lateinit var switchBodySensors: Switch
     private lateinit var switchBodyAudio: Switch
@@ -166,6 +162,12 @@ class AssistantActivity : Activity() {
         if (!isFinishing && !isDestroyed) {
             updateFaceTileHighlights()
             if (::faceView.isInitialized) faceView.invalidate()
+        }
+    }
+
+    private val geminiRotationListener: (GeminiCommandInterpreter.KeyRotationEvent) -> Unit = { event ->
+        if (!isFinishing && !isDestroyed && ::geminiController.isInitialized) {
+            geminiController.onRotationObserved(event)
         }
     }
 
@@ -246,8 +248,11 @@ class AssistantActivity : Activity() {
         // ---- 4. Safety & Confirmation Rules
         root.addView(buildSafetyCard())
 
-        // ---- 5. Gemini Fallback + Gesture Test
-        root.addView(buildGeminiAndTestCard())
+        // ---- 5. Multi-Key Gemini Vault, Chat UI & Gesture Test
+        geminiController = GeminiChatSectionController(this)
+        val geminiCard = geminiController.buildCard()
+        root.addView(geminiCard)
+        root.addView(buildGestureQuickTestCard())
 
         scrollView = ScrollView(this).apply {
             setBackgroundColor(pal.bg)
@@ -262,16 +267,23 @@ class AssistantActivity : Activity() {
             scrollView.post {
                 scrollView.smoothScrollTo(0, faceLabCard.top)
             }
+        } else if (intent?.getBooleanExtra(EXTRA_OPEN_API_VAULT, false) == true) {
+            scrollView.post {
+                scrollView.smoothScrollTo(0, geminiCard.top)
+                geminiController.openVault()
+            }
         }
     }
 
     override fun onStart() {
         super.onStart()
         EmoBrainHub.addListener(hubListener)
+        GeminiCommandInterpreter.addRotationListener(geminiRotationListener)
         syncCenterBodySensors()
     }
 
     override fun onStop() {
+        GeminiCommandInterpreter.removeRotationListener(geminiRotationListener)
         centerReactor?.stop()
         centerSensors?.stop()
         EmoBrainHub.removeListener(hubListener)
@@ -1623,236 +1635,17 @@ class AssistantActivity : Activity() {
         return card
     }
 
-    private fun buildGeminiAndTestCard(): View {
+    private fun buildGestureQuickTestCard(): View {
         val card = makeCard()
         addCardHeader(
             card,
-            AssistantIcons.Kind.SPARKLE,
-            tr("Gemini AI, Key Tester & Live Chat", "Gemini AI, API Key টেস্ট ও লাইভ চ্যাট"),
+            AssistantIcons.Kind.SWIPE_UP,
+            tr("Gesture Automation Quick Test", "জেসচার অটোমেশন কুইক টেস্ট"),
             tr(
-                "Works with free AI Studio keys · Test your key or chat below to verify live replies",
-                "Free-tier AI Studio API key-ও কাজ করবে · নিচে মেসেজ দিয়ে দেখুন রিপ্লাই আসে কিনা"
+                "Verify accessibility swipe execution inside another app",
+                "অন্য অ্যাপে Accessibility সোয়াইপ কাজ করছে কিনা পরীক্ষা করুন"
             )
         )
-
-        geminiStatusText = TextView(this).apply {
-            textSize = 12.5f
-            setTextColor(pal.subText)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(6) }
-        }
-        card.addView(geminiStatusText)
-
-        geminiHealthBadge = TextView(this).apply {
-            tag = "gemini_health_badge"
-            text = tr("API Status: Untested — tap Test Key or send a chat message", "API স্ট্যাটাস: টেস্ট করা হয়নি — Test Key বা মেসেজ পাঠান")
-            textSize = 12f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(pal.primary)
-            background = roundedBg(pal.primarySoft, 10, pal.border)
-            setPadding(dp(10), dp(7), dp(10), dp(7))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8) }
-        }
-        card.addView(geminiHealthBadge)
-
-        geminiKeyInput = EditText(this).apply {
-            hint = tr("Gemini API Key (AIza...)", "Gemini API Key (AIza...)")
-            tag = "gemini_api_key_input"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setText(GeminiConfig.getUserKey(this@AssistantActivity))
-            setTextColor(pal.text)
-            setHintTextColor(pal.subText)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            background = roundedBg(pal.cardAlt, 12, pal.border)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8) }
-        }
-        card.addView(geminiKeyInput)
-
-        val keyRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(10) }
-        }
-        val saveKeyBtn = buildIconButton(
-            AssistantIcons.Kind.CHECK_CIRCLE,
-            tr("Save", "সেভ"),
-            0xFF031721.toInt(),
-            pal.primary,
-            testTag = "btn_save_gemini_key"
-        ) {
-            val k = geminiKeyInput.text.toString().trim()
-            GeminiConfig.setKey(this, k)
-            GeminiConfig.clearCachedModel(this)
-            refresh()
-            toast(
-                if (k.isEmpty()) tr("User key cleared", "User key মুছে ফেলা হয়েছে")
-                else tr("Gemini Key saved", "Gemini Key সেভ হয়েছে")
-            )
-        }.first
-        keyRow.addView(saveKeyBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-            marginEnd = dp(4)
-        })
-
-        val testKeyBtn = buildIconButton(
-            AssistantIcons.Kind.SPARKLE,
-            tr("Test Key", "টেস্ট"),
-            pal.primary,
-            pal.primarySoft,
-            pal.primary,
-            testTag = "btn_test_gemini_key"
-        ) {
-            val raw = geminiKeyInput.text.toString().trim()
-            if (raw.isNotEmpty()) GeminiConfig.setKey(this, raw)
-            geminiHealthBadge.text = tr("Testing Gemini API key…", "Gemini API key চেক করা হচ্ছে…")
-            geminiHealthBadge.setTextColor(pal.warn)
-            geminiHealthBadge.background = roundedBg(pal.warnSoft, 10, pal.warn)
-            GeminiCommandInterpreter.testKeyHealth(this, raw) { health ->
-                if (isFinishing || isDestroyed) return@testKeyHealth
-                if (health.ok) {
-                    geminiHealthBadge.text = tr("Working ✓ · ${health.messageEn}", "কাজ করছে ✓ · ${health.messageBn}")
-                    geminiHealthBadge.setTextColor(pal.ok)
-                    geminiHealthBadge.background = roundedBg(pal.okSoft, 10, pal.ok)
-                } else {
-                    geminiHealthBadge.text = tr("Not working ✕ · ${health.messageEn}", "কাজ করছে না ✕ · ${health.messageBn}")
-                    geminiHealthBadge.setTextColor(pal.danger)
-                    geminiHealthBadge.background = roundedBg(pal.dangerSoft, 10, pal.danger)
-                }
-            }
-        }.first
-        keyRow.addView(testKeyBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-            marginStart = dp(2)
-            marginEnd = dp(2)
-        })
-
-        val clearKeyBtn = buildIconButton(
-            AssistantIcons.Kind.CLOSE,
-            tr("Clear", "মুছুন"),
-            pal.danger,
-            pal.dangerSoft,
-            testTag = "btn_clear_gemini_key"
-        ) {
-            geminiKeyInput.setText("")
-            GeminiConfig.setKey(this, "")
-            GeminiConfig.clearCachedModel(this)
-            geminiHealthBadge.text = tr("API Status: Cleared", "API স্ট্যাটাস: মুছে ফেলা হয়েছে")
-            geminiHealthBadge.setTextColor(pal.subText)
-            geminiHealthBadge.background = roundedBg(pal.primarySoft, 10, pal.border)
-            refresh()
-            toast(tr("User key cleared", "User key মুছে ফেলা হয়েছে"))
-        }.first
-        keyRow.addView(clearKeyBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.9f).apply {
-            marginStart = dp(4)
-        })
-        card.addView(keyRow)
-
-        // ---- Live Gemini Chat Tester Panel
-        card.addView(TextView(this).apply {
-            text = tr("💬 Live Gemini Chat Tester", "💬 লাইভ Gemini চ্যাট টেস্টার")
-            textSize = 13.5f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(pal.text)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(6) }
-        })
-
-        geminiChatMessagesContainer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            tag = "gemini_chat_messages"
-            background = roundedBg(pal.cardAlt, 14, pal.border)
-            setPadding(dp(10), dp(10), dp(10), dp(10))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8) }
-        }
-        renderChatMessages()
-        card.addView(geminiChatMessagesContainer)
-
-        // Quick sample test prompts
-        val quickPromptsRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8) }
-        }
-        val samplePrompts = listOf(
-            "কেমন আছো EMO?" to "chip_prompt_bn",
-            "Hello Gemini!" to "chip_prompt_en",
-            "বাংলাদেশের রাজধানী কী?" to "chip_prompt_qa"
-        )
-        for ((idx, pair) in samplePrompts.withIndex()) {
-            val (promptTxt, chipTag) = pair
-            quickPromptsRow.addView(TextView(this).apply {
-                text = promptTxt
-                textSize = 11f
-                setTypeface(null, Typeface.BOLD)
-                setTextColor(pal.primary)
-                tag = chipTag
-                gravity = Gravity.CENTER
-                minimumHeight = dp(36)
-                setPadding(dp(8), dp(6), dp(8), dp(6))
-                rippleCard(this, pal.primarySoft, 10, pal.border)
-                setOnClickListener { sendGeminiChatPrompt(promptTxt) }
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    if (idx < samplePrompts.lastIndex) marginEnd = dp(5)
-                }
-            })
-        }
-        card.addView(quickPromptsRow)
-
-        val chatInputRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(12) }
-        }
-        geminiChatInput = EditText(this).apply {
-            hint = tr("Ask Gemini anything (Bangla or English)…", "যে কোনো প্রশ্ন লিখুন (বাংলা বা English)…")
-            tag = "gemini_chat_input"
-            minimumHeight = dp(48)
-            setTextColor(pal.text)
-            setHintTextColor(pal.subText)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            background = roundedBg(pal.cardAlt, 12, pal.border)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dp(6)
-            }
-        }
-        chatInputRow.addView(geminiChatInput)
-
-        val sendChatBtn = buildIconButton(
-            AssistantIcons.Kind.MESSAGE,
-            tr("Send", "পাঠান"),
-            0xFF031721.toInt(),
-            pal.primary,
-            testTag = "gemini_chat_send_btn"
-        ) {
-            val msg = geminiChatInput.text.toString().trim()
-            if (msg.isNotEmpty()) {
-                geminiChatInput.setText("")
-                sendGeminiChatPrompt(msg)
-            } else {
-                toast(tr("Type a message first", "আগে কিছু লিখুন"))
-            }
-        }.first
-        chatInputRow.addView(sendChatBtn)
-        card.addView(chatInputRow)
-
         val testBtn = buildIconButton(
             AssistantIcons.Kind.SWIPE_UP,
             tr(
@@ -1872,86 +1665,7 @@ class AssistantActivity : Activity() {
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
         ))
-
         return card
-    }
-
-    private fun renderChatMessages() {
-        geminiChatMessagesContainer.removeAllViews()
-        if (geminiChatHistory.isEmpty()) {
-            geminiChatMessagesContainer.addView(TextView(this).apply {
-                text = tr(
-                    "Send a quick question below — if a reply arrives, your Gemini API key is working!",
-                    "নিচে একটি প্রশ্ন পাঠান — উত্তর এলে বুঝবেন আপনার Gemini API key সঠিকভাবে কাজ করছে!"
-                )
-                textSize = 12f
-                setTextColor(pal.subText)
-            })
-            return
-        }
-        for (turn in geminiChatHistory.takeLast(6)) {
-            val isError = !turn.isUser && turn.text.startsWith("✕")
-            val bubble = TextView(this).apply {
-                text = if (turn.isUser) "You: ${turn.text}" else "EMO: ${turn.text}"
-                textSize = 12.5f
-                setTextColor(if (isError) pal.danger else pal.text)
-                background = roundedBg(
-                    when {
-                        turn.isUser -> pal.primarySoft
-                        isError -> pal.dangerSoft
-                        else -> pal.okSoft
-                    },
-                    10
-                )
-                setPadding(dp(10), dp(7), dp(10), dp(7))
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(6) }
-            }
-            geminiChatMessagesContainer.addView(bubble)
-        }
-    }
-
-    private fun sendGeminiChatPrompt(prompt: String) {
-        val rawKey = geminiKeyInput.text.toString().trim()
-        if (rawKey.isNotEmpty()) GeminiConfig.setKey(this, rawKey)
-
-        geminiChatHistory.add(GeminiCommandInterpreter.ChatTurn(isUser = true, text = prompt))
-        renderChatMessages()
-
-        geminiHealthBadge.text = tr("Sending message to Gemini…", "Gemini-তে মেসেজ পাঠানো হচ্ছে…")
-        geminiHealthBadge.setTextColor(pal.warn)
-        geminiHealthBadge.background = roundedBg(pal.warnSoft, 10, pal.warn)
-
-        GeminiCommandInterpreter.chat(
-            ctx = this,
-            history = geminiChatHistory.dropLast(1),
-            userMessage = prompt,
-            rawKeyOverride = rawKey
-        ) { res ->
-            if (isFinishing || isDestroyed) return@chat
-            if (res.ok && !res.replyText.isNullOrBlank()) {
-                geminiChatHistory.add(GeminiCommandInterpreter.ChatTurn(isUser = false, text = res.replyText))
-                geminiHealthBadge.text = tr(
-                    "Working ✓ · ${res.modelUsed ?: "Gemini"} · ${res.latencyMs}ms",
-                    "কাজ করছে ✓ · ${res.modelUsed ?: "Gemini"} · ${res.latencyMs}ms"
-                )
-                geminiHealthBadge.setTextColor(pal.ok)
-                geminiHealthBadge.background = roundedBg(pal.okSoft, 10, pal.ok)
-            } else {
-                val errMsg = if (isAppBn) {
-                    res.errorBn ?: res.errorEn ?: "উত্তর আসেনি"
-                } else {
-                    res.errorEn ?: "No reply received"
-                }
-                geminiChatHistory.add(GeminiCommandInterpreter.ChatTurn(isUser = false, text = "✕ $errMsg"))
-                geminiHealthBadge.text = tr("Not working ✕ · $errMsg", "কাজ করছে না ✕ · $errMsg")
-                geminiHealthBadge.setTextColor(pal.danger)
-                geminiHealthBadge.background = roundedBg(pal.dangerSoft, 10, pal.danger)
-            }
-            renderChatMessages()
-        }
     }
 
     private fun addToggleRow(
@@ -2177,20 +1891,9 @@ class AssistantActivity : Activity() {
         timeoutLabel.text = tr("App Flow Timeout: ${sec}s", "App Flow Timeout: $sec সেকেন্ড")
         timeoutSeek.progress = sec - AssistantPrefs.MIN_FLOW_TIMEOUT_SEC
 
-        // Gemini status
-        geminiStatusText.text = when (GeminiConfig.keySource(this)) {
-            GeminiConfig.KeySource.USER_SETTINGS -> tr(
-                "Status: Using your saved Gemini API Key",
-                "স্ট্যাটাস: আপনার সেভ করা Gemini API Key সক্রিয়"
-            )
-            GeminiConfig.KeySource.BUILD_CONFIG -> tr(
-                "Status: Built-in Secrets Key active",
-                "স্ট্যাটাস: বিল্ট-ইন Secrets Key সক্রিয়"
-            )
-            GeminiConfig.KeySource.NONE -> tr(
-                "Status: No key set (optional below; local commands work offline)",
-                "স্ট্যাটাস: Key সেট নেই (চাইলে নিচে দিন, নইলে লোকাল কমান্ড চলবে)"
-            )
+        // Gemini Vault & Chat status
+        if (::geminiController.isInitialized) {
+            geminiController.refresh()
         }
 
         switchBodySensors.isChecked = AssistantPrefs.emoBodySensorsInCenter(this)

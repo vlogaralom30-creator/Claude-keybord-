@@ -110,10 +110,7 @@ fun BanglaKeysScreen(modifier: Modifier = Modifier) {
 
   LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
     AppLocale.refresh(context)
-    val refreshed = AppAppearancePrefs.refresh(context)
-    if (refreshed.syncAppIconWithEmo) {
-      LauncherIconController.syncActiveIcon(context, refreshed)
-    }
+    AppAppearancePrefs.refresh(context)
     imeStatus = checkImeStatus(context)
     assistantReady = AssistantSetup.isReady(context)
     assistantRunning = AssistantListenerService.running

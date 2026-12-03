@@ -3,13 +3,23 @@ package com.banglakeys.app
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Handler
+import android.os.Looper
 import androidx.annotation.DrawableRes
 import com.banglakeys.app.robot.EmoForm
 import com.example.R
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Manages home-screen app launcher icon aliases so the user's home-screen icon
  * reflects the active EMO companion's cute face (or restores the default EMO Keys icon).
+ *
+ * IMPORTANT: Calling PackageManager.setComponentEnabledSetting() on a LAUNCHER activity-alias
+ * while an Activity is in foreground causes Android OS to close/exit the active task even with
+ * DONT_KILL_APP. Therefore, icon switches made inside the app are queued and automatically
+ * applied once the user leaves/exits the app.
  */
 object LauncherIconController {
 
@@ -124,6 +134,32 @@ object LauncherIconController {
         }
     }
 
+    private const val PREFS_ICON = "bk_icon_sync"
+    private const val K_PENDING_VARIANT = "pending_variant_key"
+    private const val BACKGROUND_APPLY_DELAY_MS = 850L
+    private const val EXIT_APPLY_DELAY_MS = 220L
+    private const val PICKER_SUPPRESS_WINDOW_MS = 120_000L
+
+    private val mainHandler: Handler? by lazy {
+        try {
+            Looper.getMainLooper()?.let { Handler(it) }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+    private val lock = Any()
+
+    @Volatile
+    private var foregroundActivityCount = 0
+
+    @Volatile
+    private var externalPickerUntilMs = 0L
+
+    private var deferredApplyRunnable: Runnable? = null
+
+    private val _pendingVariantKey = MutableStateFlow<String?>(null)
+    val pendingVariantKey: StateFlow<String?> = _pendingVariantKey.asStateFlow()
+
     fun resolveDesiredVariant(state: AppAppearanceState): IconVariant {
         if (state.syncAppIconWithEmo) {
             return if (Themes.isEmoThemeId(state.activeThemeId)) {
@@ -135,24 +171,214 @@ object LauncherIconController {
         return IconVariant.forKey(state.manualIconKey)
     }
 
-    fun syncActiveIcon(ctx: Context, state: AppAppearanceState = AppAppearancePrefs.refresh(ctx)): IconVariant {
+    fun isForegroundActive(): Boolean = foregroundActivityCount > 0
+
+    fun isExternalPickerActive(): Boolean = System.currentTimeMillis() < externalPickerUntilMs
+
+    fun markExternalPickerStarted() {
+        externalPickerUntilMs = System.currentTimeMillis() + PICKER_SUPPRESS_WINDOW_MS
+        cancelDeferredApply()
+    }
+
+    fun markExternalPickerFinished() {
+        externalPickerUntilMs = 0L
+    }
+
+    fun onActivityStarted() {
+        synchronized(lock) {
+            foregroundActivityCount = (foregroundActivityCount + 1).coerceAtLeast(1)
+            externalPickerUntilMs = 0L
+            cancelDeferredApplyLocked()
+        }
+    }
+
+    fun onActivityStopped(ctx: Context, isChangingConfigurations: Boolean, isFinishing: Boolean) {
+        val shouldSchedule: Boolean
+        synchronized(lock) {
+            foregroundActivityCount = (foregroundActivityCount - 1).coerceAtLeast(0)
+            shouldSchedule = !isChangingConfigurations && foregroundActivityCount == 0
+        }
+        if (shouldSchedule && !isExternalPickerActive()) {
+            scheduleDeferredApply(
+                ctx.applicationContext,
+                delayMs = if (isFinishing) EXIT_APPLY_DELAY_MS else BACKGROUND_APPLY_DELAY_MS,
+            )
+        }
+    }
+
+    fun onActivityDestroyedFinishing(ctx: Context) {
+        val noForeground = synchronized(lock) { foregroundActivityCount == 0 }
+        if (noForeground && !isExternalPickerActive()) {
+            scheduleDeferredApply(ctx.applicationContext, delayMs = EXIT_APPLY_DELAY_MS)
+        }
+    }
+
+    fun onUiHidden(ctx: Context) {
+        val noForeground = synchronized(lock) { foregroundActivityCount == 0 }
+        if (noForeground && !isExternalPickerActive()) {
+            scheduleDeferredApply(ctx.applicationContext, delayMs = BACKGROUND_APPLY_DELAY_MS)
+        }
+    }
+
+    fun resetLifecycleForTest() {
+        synchronized(lock) {
+            foregroundActivityCount = 0
+            externalPickerUntilMs = 0L
+            cancelDeferredApplyLocked()
+        }
+        _pendingVariantKey.value = null
+    }
+
+    /**
+     * Requests syncing the home-screen launcher icon to match [state].
+     *
+     * By default (`deferIfForeground = true`), if any app Activity is currently open in the
+     * foreground (or an external photo picker is open), this queues the update cleanly so the OS
+     * never exits/kills the active screen. The queued icon is applied automatically as soon as
+     * the user leaves or exits the app.
+     */
+    fun syncActiveIcon(
+        ctx: Context,
+        state: AppAppearanceState = AppAppearancePrefs.refresh(ctx),
+        deferIfForeground: Boolean = true,
+    ): IconVariant {
+        val appCtx = ctx.applicationContext
         val target = resolveDesiredVariant(state)
-        applyAliasComponent(ctx.applicationContext, target)
+
+        if (isVariantCurrentlyEnabled(appCtx, target)) {
+            clearPendingVariant(appCtx)
+            return target
+        }
+
+        if (deferIfForeground && (isForegroundActive() || isExternalPickerActive())) {
+            savePendingVariant(appCtx, target)
+            return target
+        }
+
+        clearPendingVariant(appCtx)
+        applyAliasComponent(appCtx, target)
         return target
     }
 
-    private fun applyAliasComponent(ctx: Context, target: IconVariant) {
-        val pm = ctx.packageManager ?: return
+    /**
+     * Checks whether [desired] is queued to update when the user leaves the app.
+     */
+    fun hasPendingUpdate(ctx: Context, desired: IconVariant? = null): Boolean {
+        val appCtx = ctx.applicationContext
+        val pendingKey = readPendingVariantKey(appCtx)
+        val target = desired ?: IconVariant.forKey(pendingKey)
+        if (pendingKey != null) return true
+        return !isVariantCurrentlyEnabled(appCtx, target)
+    }
+
+    /**
+     * Applies any queued launcher icon change once the app is safely in the background.
+     * Returns true if a component change was actually performed.
+     */
+    fun applyPendingIconUpdate(ctx: Context): Boolean {
+        val appCtx = ctx.applicationContext
+        if (isForegroundActive() || isExternalPickerActive()) return false
+
+        val pendingKey = readPendingVariantKey(appCtx)
+        val appearance = AppAppearancePrefs.refresh(appCtx)
+        val target = resolveDesiredVariant(appearance)
+
+        if (pendingKey == null && isVariantCurrentlyEnabled(appCtx, target)) {
+            return false
+        }
+
+        clearPendingVariant(appCtx)
+        if (isVariantCurrentlyEnabled(appCtx, target)) {
+            return false
+        }
+        return applyAliasComponent(appCtx, target)
+    }
+
+    internal fun isVariantCurrentlyEnabled(ctx: Context, target: IconVariant): Boolean {
+        val pm = ctx.packageManager ?: return target == IconVariant.DEFAULT
         val pkg = ctx.packageName
-        try {
+        return try {
+            val targetState = pm.getComponentEnabledSetting(ComponentName(pkg, target.aliasClassName))
+            if (target == IconVariant.DEFAULT) {
+                val othersEnabled = IconVariant.entries.any { variant ->
+                    variant != IconVariant.DEFAULT &&
+                        pm.getComponentEnabledSetting(ComponentName(pkg, variant.aliasClassName)) ==
+                        PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                }
+                val defaultDisabled = targetState == PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+                !defaultDisabled && !othersEnabled
+            } else {
+                targetState == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            }
+        } catch (_: Throwable) {
+            true
+        }
+    }
+
+    private fun scheduleDeferredApply(appCtx: Context, delayMs: Long) {
+        synchronized(lock) {
+            cancelDeferredApplyLocked()
+            if (readPendingVariantKey(appCtx) == null) return
+            val task = Runnable {
+                synchronized(lock) { deferredApplyRunnable = null }
+                applyPendingIconUpdate(appCtx)
+            }
+            deferredApplyRunnable = task
+            mainHandler?.postDelayed(task, delayMs)
+        }
+    }
+
+    private fun cancelDeferredApply() {
+        synchronized(lock) {
+            cancelDeferredApplyLocked()
+        }
+    }
+
+    private fun cancelDeferredApplyLocked() {
+        deferredApplyRunnable?.let { mainHandler?.removeCallbacks(it) }
+        deferredApplyRunnable = null
+    }
+
+    private fun savePendingVariant(ctx: Context, variant: IconVariant) {
+        ctx.getSharedPreferences(PREFS_ICON, Context.MODE_PRIVATE)
+            .edit()
+            .putString(K_PENDING_VARIANT, variant.key)
+            .apply()
+        _pendingVariantKey.value = variant.key
+    }
+
+    private fun clearPendingVariant(ctx: Context) {
+        ctx.getSharedPreferences(PREFS_ICON, Context.MODE_PRIVATE)
+            .edit()
+            .remove(K_PENDING_VARIANT)
+            .apply()
+        _pendingVariantKey.value = null
+    }
+
+    private fun readPendingVariantKey(ctx: Context): String? =
+        ctx.getSharedPreferences(PREFS_ICON, Context.MODE_PRIVATE)
+            .getString(K_PENDING_VARIANT, null)
+            ?.takeIf { it.isNotBlank() }
+
+    private fun applyAliasComponent(ctx: Context, target: IconVariant): Boolean {
+        val pm = ctx.packageManager ?: return false
+        val pkg = ctx.packageName
+        return try {
+            var changed = false
             val targetCn = ComponentName(pkg, target.aliasClassName)
             val currentTargetState = pm.getComponentEnabledSetting(targetCn)
-            if (currentTargetState != PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
+            val needsEnable = if (target == IconVariant.DEFAULT) {
+                currentTargetState == PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+            } else {
+                currentTargetState != PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            }
+            if (needsEnable) {
                 pm.setComponentEnabledSetting(
                     targetCn,
                     PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
                     PackageManager.DONT_KILL_APP,
                 )
+                changed = true
             }
             for (variant in IconVariant.entries) {
                 if (variant == target) continue
@@ -167,10 +393,12 @@ object LauncherIconController {
                         PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
                         PackageManager.DONT_KILL_APP,
                     )
+                    changed = true
                 }
             }
+            changed
         } catch (_: Throwable) {
-            // Safe no-op in environments or unit tests without full launcher activity alias registration
+            false
         }
     }
 }

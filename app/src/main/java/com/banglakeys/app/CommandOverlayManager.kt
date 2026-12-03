@@ -42,7 +42,10 @@ class CommandOverlayManager(
     private val onPttTriggerClick: () -> Unit,
     private val onDismissOrSleepClick: () -> Unit,
     private val onSuggestionClick: (LiveCommandSuggester.CommandSuggestion) -> Unit = {},
-    private val onCycleLangClick: () -> Unit = {}
+    private val onCycleLangClick: () -> Unit = {},
+    private val onAfkToggleClick: () -> Unit = {},
+    private val onAfkPresetClick: (AfkAutoChatAgent.AwayReasonPreset) -> Unit = {},
+    private val onAfkStopClick: () -> Unit = {}
 ) {
 
     sealed class OverlayState {
@@ -446,8 +449,8 @@ class CommandOverlayManager(
             is OverlayState.RunningFlow -> p.primary
             is OverlayState.QaAnswer -> p.violet
             is OverlayState.ResultFeedback -> if (state.isSuccess) p.ok else p.danger
-            is OverlayState.Listening -> p.primary
-            is OverlayState.Dormant -> p.border
+            is OverlayState.Listening -> if (AfkAutoChatAgent.isEnabled()) p.warn else p.primary
+            is OverlayState.Dormant -> if (AfkAutoChatAgent.isEnabled()) p.warn else p.border
         }
 
         val card = LinearLayout(ctx).apply {
@@ -477,8 +480,35 @@ class CommandOverlayManager(
      */
     private fun bindFloatingEmoButton(root: LinearLayout, p: HudPalette, state: OverlayState) {
         val isListeningStandby = state is OverlayState.Listening
-        val ringColor = if (isListeningStandby) p.ok else p.violet
-        val visorFace = if (isListeningStandby) FaceId.NORMAL else EmoBrainHub.brain.mood
+        val afk = AfkAutoChatAgent.state.value
+        val isAfk = afk.enabled
+        val ringColor = when {
+            isAfk -> p.warn
+            isListeningStandby -> p.ok
+            else -> p.violet
+        }
+        val visorFace = when {
+            isAfk -> FaceId.SMILE
+            isListeningStandby -> FaceId.NORMAL
+            else -> EmoBrainHub.brain.mood
+        }
+        val eyeAccent = if (isAfk) p.warn else p.primary
+        val dotColor = when {
+            isAfk -> p.warn
+            isListeningStandby -> p.ok
+            else -> p.primary
+        }
+        val labelColor = when {
+            isAfk -> p.warn
+            isListeningStandby -> p.ok
+            else -> p.subText
+        }
+        val labelText = when {
+            isAfk && afk.countdownSec > 0 -> "AFK ${afk.countdownSec}s"
+            isAfk -> "AFK"
+            isListeningStandby -> "EMO"
+            else -> "MIC"
+        }
 
         val orb = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -489,22 +519,22 @@ class CommandOverlayManager(
             setPadding(dp(8), dp(8), dp(8), dp(6))
             background = orbBg(p.surface, ringColor)
             elevation = dp(10).toFloat()
-            contentDescription = if (isListeningStandby) {
-                "Floating EMO assistant listening"
-            } else {
-                "Tap floating EMO buddy to speak"
+            contentDescription = when {
+                isAfk -> "Floating EMO AFK Auto-Reply active"
+                isListeningStandby -> "Floating EMO assistant listening"
+                else -> "Tap floating EMO buddy to speak"
             }
         }
 
         orb.addView(
             makeVisor(
                 face = visorFace,
-                accent = p.primary,
-                sleeping = !isListeningStandby && EmoBrainHub.brain.sleeping,
+                accent = eyeAccent,
+                sleeping = !isListeningStandby && !isAfk && EmoBrainHub.brain.sleeping,
                 wDp = 42,
                 hDp = 28,
                 marginEndDp = 0,
-                followBrain = !isListeningStandby
+                followBrain = !isListeningStandby && !isAfk
             )
         )
 
@@ -517,20 +547,20 @@ class CommandOverlayManager(
             ).apply { topMargin = dp(2) }
         }
         statusRow.addView(View(ctx).apply {
-            background = pillBg(if (isListeningStandby) p.ok else p.primary, 99)
+            background = pillBg(dotColor, 99)
             layoutParams = LinearLayout.LayoutParams(dp(6), dp(6)).apply { marginEnd = dp(4) }
         })
         statusRow.addView(TextView(ctx).apply {
-            text = if (isListeningStandby) "EMO" else "MIC"
+            text = labelText
             textSize = 9f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(if (isListeningStandby) p.ok else p.subText)
+            setTextColor(labelColor)
         })
         orb.addView(statusRow)
 
         attachDragSupport(orb) {
             userExpanded = true
-            if (state is OverlayState.Dormant) {
+            if (state is OverlayState.Dormant && !isAfk) {
                 onPttTriggerClick()
             } else {
                 render(state)
@@ -690,6 +720,7 @@ class CommandOverlayManager(
             collapseToFloatingButton()
         })
         card.addView(row)
+        addAfkControlSection(card, p, AppLocale.isBangla(ctx))
     }
 
     private fun bindListening(card: LinearLayout, p: HudPalette, state: OverlayState.Listening) {
@@ -785,6 +816,161 @@ class CommandOverlayManager(
         if (state.suggestions.isNotEmpty()) {
             addSuggestionChips(card, p, state.suggestions, isBn)
         }
+        if (state.partialText.isBlank() || AfkAutoChatAgent.isEnabled()) {
+            addAfkControlSection(card, p, isBn)
+        }
+    }
+
+    private fun addAfkControlSection(card: LinearLayout, p: HudPalette, isBn: Boolean) {
+        val afk = AfkAutoChatAgent.state.value
+        val box = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            tag = "overlay_afk_section"
+            background = pillBg(if (afk.enabled) p.warnSoft else p.surfaceAlt, 14, if (afk.enabled) p.warn else null)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) }
+        }
+
+        val header = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(TextView(ctx).apply {
+            text = if (isBn) {
+                if (afk.enabled) "🤖 AFK অটো-চ্যাট চালু" else "🤖 AFK অটো-চ্যাট"
+            } else {
+                if (afk.enabled) "🤖 AFK Auto-Chat ON" else "🤖 AFK Auto-Chat"
+            }
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(if (afk.enabled) p.warn else p.text)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+
+        header.addView(TextView(ctx).apply {
+            tag = "overlay_afk_toggle_btn"
+            text = if (afk.enabled) {
+                if (isBn) "ফিরে এসেছি" else "I'm Back"
+            } else {
+                if (isBn) "চালু করুন" else "Turn ON"
+            }
+            textSize = 11.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(if (afk.enabled) 0xFF1A1002.toInt() else p.warn)
+            gravity = Gravity.CENTER
+            minimumHeight = dp(36)
+            setPadding(dp(10), dp(5), dp(10), dp(5))
+            rippleView(this, if (afk.enabled) p.warn else p.warnSoft, 10, p.warn)
+            setOnClickListener {
+                if (afk.enabled) onAfkStopClick() else onAfkToggleClick()
+            }
+        })
+        box.addView(header)
+
+        // Away Reason Preset chips
+        val presetScroller = HorizontalScrollView(ctx).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(6) }
+        }
+        val presetRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        val presets = AfkAutoChatAgent.AwayReasonPreset.values()
+        for ((idx, preset) in presets.withIndex()) {
+            val selected = afk.preset == preset
+            presetRow.addView(TextView(ctx).apply {
+                tag = "overlay_afk_preset_${preset.id}"
+                text = if (isBn) preset.labelBn else preset.labelEn
+                textSize = 11f
+                setTypeface(null, if (selected) Typeface.BOLD else Typeface.NORMAL)
+                setTextColor(if (selected) p.warn else p.subText)
+                gravity = Gravity.CENTER
+                minimumHeight = dp(32)
+                setPadding(dp(9), dp(4), dp(9), dp(4))
+                rippleView(
+                    this,
+                    if (selected) p.warnSoft else p.surface,
+                    10,
+                    if (selected) p.warn else p.border
+                )
+                setOnClickListener { onAfkPresetClick(preset) }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    if (idx < presets.lastIndex) marginEnd = dp(5)
+                }
+            })
+        }
+        presetScroller.addView(presetRow)
+        box.addView(presetScroller)
+
+        if (afk.enabled) {
+            val statusLine = buildString {
+                val app = afk.activeAppLabel.ifBlank { if (isBn) "চ্যাট খুঁজছে" else "Watching open chat" }
+                append(app)
+                if (afk.partnerName.isNotBlank()) {
+                    append(" · ").append(afk.partnerName)
+                }
+                when (afk.phase) {
+                    AfkAutoChatAgent.AfkPhase.WAITING_DELAY ->
+                        append(if (isBn) " · ${afk.countdownSec}s পর রিপ্লাই…" else " · Replying in ${afk.countdownSec}s…")
+                    AfkAutoChatAgent.AfkPhase.THINKING_GEMINI ->
+                        append(if (isBn) " · উত্তর লিখছি…" else " · Writing reply…")
+                    AfkAutoChatAgent.AfkPhase.SENDING ->
+                        append(if (isBn) " · পাঠানো হচ্ছে…" else " · Sending…")
+                    else -> if (afk.repliesSentCount > 0) {
+                        append(if (isBn) " · ${afk.repliesSentCount}টি পাঠানো" else " · Sent ${afk.repliesSentCount}")
+                    }
+                }
+            }
+            box.addView(TextView(ctx).apply {
+                tag = "overlay_afk_status_text"
+                text = statusLine
+                textSize = 11.5f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(p.text)
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(6) }
+            })
+            if (afk.lastReplySent.isNotBlank()) {
+                box.addView(TextView(ctx).apply {
+                    text = if (isBn) "সর্বশেষ রিপ্লাই: “${afk.lastReplySent}”" else "Last sent: “${afk.lastReplySent}”"
+                    textSize = 11f
+                    setTextColor(p.subText)
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = dp(2) }
+                })
+            } else if (afk.lastError.isNotBlank()) {
+                box.addView(TextView(ctx).apply {
+                    text = afk.lastError
+                    textSize = 11f
+                    setTextColor(p.danger)
+                    maxLines = 2
+                    ellipsize = TextUtils.TruncateAt.END
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = dp(2) }
+                })
+            }
+        }
+
+        card.addView(box)
     }
 
     private fun addSuggestionChips(

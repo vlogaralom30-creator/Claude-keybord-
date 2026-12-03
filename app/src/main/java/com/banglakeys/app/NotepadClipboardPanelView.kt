@@ -62,6 +62,13 @@ class KeyboardHostLayout(
         emojiPanelView.visibility = if (newMode == HostMode.EMOJI) View.VISIBLE else View.GONE
         if (newMode != HostMode.CLIPBOARD) panelView.setManageMode(false)
         if (newMode != HostMode.EMOJI) emojiPanelView.dismissTonePopup()
+        when (newMode) {
+            HostMode.KEYBOARD -> keyboardView.requestLayout()
+            HostMode.CLIPBOARD -> panelView.requestLayout()
+            HostMode.EMOJI -> emojiPanelView.requestLayout()
+        }
+        requestLayout()
+        invalidate()
     }
 
     fun showPanel(show: Boolean) {

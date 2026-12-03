@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
@@ -271,6 +272,23 @@ fun OthersTabContent(
           color = if (assistantReady) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
           modifier = Modifier.padding(horizontal = 4.dp).testTag("assistant_setup_status_hint"),
         )
+        val poolSummary = GeminiConfig.poolSummary(context)
+        OutlinedButton(
+          onClick = {
+            context.startActivity(
+              Intent(context, AssistantActivity::class.java).putExtra(AssistantActivity.EXTRA_OPEN_API_VAULT, true)
+            )
+          },
+          modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("open_api_vault_button"),
+          shape = RoundedCornerShape(14.dp),
+        ) {
+          Icon(Icons.Filled.VpnKey, contentDescription = null, modifier = Modifier.size(20.dp))
+          Spacer(modifier = Modifier.width(8.dp))
+          Text(
+            if (isBn) "🔑 Gemini API ভল্ট ও চ্যাট (${poolSummary.totalUserKeys}টি Key)"
+            else "Gemini API Vault & Chat (${poolSummary.totalUserKeys} Keys)"
+          )
+        }
         OutlinedButton(
           onClick = { context.startActivity(Intent(context, EmoLearningActivity::class.java)) },
           modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("open_emo_learning_button"),

@@ -49,7 +49,13 @@ class EmojiPanelView(
     private var theme: KeyboardTheme = ThemeStore.resolve(context)
     private var activeCategory: EmojiCategory =
         if (repo.hasRecents()) EmojiCategory.RECENT else EmojiCategory.SMILEYS
-    private var colCount = 7
+    private var colCount = computeCols(resources.displayMetrics.widthPixels)
+    private var pendingRebuildOnLayout = false
+
+    private fun computeCols(panelWidthPx: Int): Int {
+        val effectiveW = if (panelWidthPx > 0) panelWidthPx else resources.displayMetrics.widthPixels
+        return ((effectiveW - dp(12f)) / dp(46f)).coerceIn(7, 12)
+    }
 
     private val rootCol: LinearLayout
     private val headerRow: LinearLayout
@@ -264,10 +270,16 @@ class EmojiPanelView(
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (w > 0) {
-            val newCols = ((w - dp(12f)) / dp(46f)).coerceIn(7, 12)
-            if (newCols != colCount) {
+            val newCols = computeCols(w)
+            if (newCols != colCount || gridContainer.childCount == 0) {
                 colCount = newCols
-                renderGrid()
+                if (!pendingRebuildOnLayout) {
+                    pendingRebuildOnLayout = true
+                    post {
+                        pendingRebuildOnLayout = false
+                        renderGrid()
+                    }
+                }
             }
         }
     }
@@ -291,16 +303,30 @@ class EmojiPanelView(
     fun openPanel(preferredCategory: EmojiCategory? = null) {
         repo.reload()
         dismissTonePopup()
+        val w = if (width > 0) width else resources.displayMetrics.widthPixels
+        colCount = computeCols(w)
         activeCategory = preferredCategory
             ?: if (repo.hasRecents()) EmojiCategory.RECENT else EmojiCategory.SMILEYS
-        scrollView.scrollTo(0, 0)
         renderAll()
+        scrollView.scrollTo(0, 0)
+        scrollView.post {
+            scrollView.scrollTo(0, 0)
+            gridContainer.requestLayout()
+            scrollView.requestLayout()
+            tabButtons[activeCategory]?.let { btn ->
+                val targetX = (btn.left - (tabScroll.width - btn.width) / 2).coerceAtLeast(0)
+                tabScroll.scrollTo(targetX, 0)
+            }
+        }
     }
 
     fun currentCategory(): EmojiCategory = activeCategory
 
     fun selectCategory(category: EmojiCategory) {
         dismissTonePopup()
+        if (category == EmojiCategory.RECENT) {
+            repo.reload()
+        }
         if (activeCategory != category) {
             activeCategory = category
             scrollView.scrollTo(0, 0)
@@ -468,6 +494,12 @@ class EmojiPanelView(
         }
 
         val cols = colCount.coerceAtLeast(7)
+        val cellBgTemplate = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dpF(10f)
+            setColor(cellFillColor())
+        }
+        val pressColorList = ColorStateList.valueOf(theme.press)
         var i = 0
         while (i < items.size) {
             val row = LinearLayout(context).apply {
@@ -482,6 +514,7 @@ class EmojiPanelView(
                 if (idx < items.size) {
                     val emoji = items[idx]
                     val hasTones = repo.supportsSkinTone(emoji)
+                    val bgCopy = cellBgTemplate.constantState?.newDrawable()?.mutate() ?: cellBgTemplate
                     val cell = EmojiCellView(context, hasTones, theme.hint).apply {
                         text = emoji
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 23f)
@@ -490,7 +523,7 @@ class EmojiPanelView(
                         minHeight = dp(42f)
                         contentDescription = emoji
                         tag = "emoji_cell_${activeCategory.id}_$idx"
-                        background = pillRipple(cellFillColor(), 0, 10f)
+                        background = RippleDrawable(pressColorList, bgCopy, null)
                         layoutParams = LinearLayout.LayoutParams(0, dp(42f), 1f)
                         setOnClickListener {
                             repo.recordRecent(emoji)
@@ -513,6 +546,8 @@ class EmojiPanelView(
             gridContainer.addView(row)
             i += cols
         }
+        gridContainer.requestLayout()
+        scrollView.requestLayout()
     }
 
     private fun showTonePopup(emoji: String) {

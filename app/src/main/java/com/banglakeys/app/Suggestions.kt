@@ -13,8 +13,9 @@ import org.json.JSONObject
  */
 class Suggestions(context: Context) {
 
+    private val appContext: Context = context.applicationContext
     private val prefs: SharedPreferences =
-        context.getSharedPreferences("bk_suggest", Context.MODE_PRIVATE)
+        appContext.getSharedPreferences("bk_suggest", Context.MODE_PRIVATE)
 
     private val learnedBn: MutableMap<String, MutableMap<String, Int>> = HashMap()
     private val learnedEn: MutableMap<String, MutableMap<String, Int>> = HashMap()
@@ -108,6 +109,19 @@ class Suggestions(context: Context) {
             }
         }
 
+        // 0) Local Zero-Token Typo Fix (e.g. Tmake->Tomake, সের->স্যার, আমমু->আম্মু)
+        val directFix = TypoFixStore.lookupLocalFix(appContext, prefix, recordHit = false)
+        if (directFix != null && directFix != prefix) {
+            scores[directFix] = maxOf(scores[directFix] ?: 0, 10_000)
+        }
+        if (bangla && !isBanglaWord(prefix)) {
+            val phoneticDraft = Phonetic.convert(prefix)
+            val bnFix = TypoFixStore.lookupLocalFix(appContext, phoneticDraft, recordHit = false)
+            if (bnFix != null && bnFix != phoneticDraft) {
+                scores[bnFix] = maxOf(scores[bnFix] ?: 0, 10_000)
+            }
+        }
+
         return scores.entries
             .sortedByDescending { it.value }
             .take(MAX_SUGGESTIONS)
@@ -167,30 +181,33 @@ class Suggestions(context: Context) {
         committedWord: String,
         bangla: Boolean = isBanglaWord(committedWord)
     ) {
-        val word = committedWord.trim()
-        if (word.isBlank()) return
-        val normalizedWord = if (bangla) word else word
-        val key = romanPrefix.trim().lowercase().ifBlank { normalizedWord.lowercase() }
+        val rawWord = committedWord.trim()
+        if (rawWord.isBlank()) return
 
-        val learnedMap = if (bangla) learnedBn else learnedEn
-        val storeWord = if (bangla) normalizedWord else normalizedWord.lowercase()
+        val localFix = TypoFixStore.lookupLocalFix(appContext, rawWord, recordHit = true)
+        val word = localFix ?: rawWord
+        val finalBangla = isBanglaWord(word) || bangla
+        val key = romanPrefix.trim().lowercase().ifBlank { word.lowercase() }
+
+        val learnedMap = if (finalBangla) learnedBn else learnedEn
+        val storeWord = if (finalBangla) word else word.lowercase()
         val bucket = learnedMap.getOrPut(key) { HashMap() }
         bucket[storeWord] = (bucket[storeWord] ?: 0) + 1
 
         // ইংরেজি proper-case শব্দ হলে মূল বানানও রাখি যাতে প্রয়োজনে পাওয়া যায়
-        if (!bangla && normalizedWord != storeWord && normalizedWord.firstOrNull()?.isUpperCase() == true) {
-            bucket[normalizedWord] = (bucket[normalizedWord] ?: 0) + 1
+        if (!finalBangla && word != storeWord && word.firstOrNull()?.isUpperCase() == true) {
+            bucket[word] = (bucket[word] ?: 0) + 1
         }
 
-        val bigramMap = if (bangla) bigramBn else bigramEn
-        val prev = if (bangla) lastCommittedBn else lastCommittedEn
-        val bigramKey = if (bangla) normalizedWord else storeWord
+        val bigramMap = if (finalBangla) bigramBn else bigramEn
+        val prev = if (finalBangla) lastCommittedBn else lastCommittedEn
+        val bigramKey = if (finalBangla) word else storeWord
         if (prev.isNotEmpty() && prev != bigramKey) {
             val nb = bigramMap.getOrPut(prev) { HashMap() }
             nb[bigramKey] = (nb[bigramKey] ?: 0) + 1
         }
 
-        if (bangla) {
+        if (finalBangla) {
             lastCommittedBn = bigramKey
         } else {
             lastCommittedEn = bigramKey
@@ -237,6 +254,93 @@ class Suggestions(context: Context) {
 
         if (removed) save()
         return removed
+    }
+
+    fun isKnownSeedWord(word: String, bangla: Boolean): Boolean {
+        val trimmed = word.trim()
+        if (trimmed.isEmpty()) return false
+        return if (bangla) {
+            SEED_ROMAN_BN.any { it.second == trimmed }
+        } else {
+            val low = trimmed.lowercase()
+            SEED_EN.any { it == low } || SEED_ROMAN_BN.any { it.first == low }
+        }
+    }
+
+    fun learnedWordsSnapshot(): List<Pair<String, Boolean>> {
+        val seenBn = LinkedHashSet<String>()
+        for ((_, bucket) in learnedBn) {
+            for (w in bucket.keys) {
+                if (w.isNotBlank()) seenBn.add(w)
+            }
+        }
+        val seenEn = LinkedHashSet<String>()
+        for ((_, bucket) in learnedEn) {
+            for (w in bucket.keys) {
+                if (w.isNotBlank()) seenEn.add(w)
+            }
+        }
+        val out = ArrayList<Pair<String, Boolean>>(seenBn.size + seenEn.size)
+        seenBn.forEach { out.add(it to true) }
+        seenEn.forEach { out.add(it to false) }
+        return out
+    }
+
+    /**
+     * Replaces a misspelled learned word with [newWord] across buckets and bigrams, preserving frequency.
+     */
+    fun replaceLearnedWord(oldWord: String, newWord: String, bangla: Boolean): Boolean {
+        val oldTrim = oldWord.trim()
+        val newTrim = newWord.trim()
+        if (oldTrim.isEmpty() || newTrim.isEmpty() || oldTrim == newTrim) return false
+
+        val oldLow = oldTrim.lowercase()
+        val newStore = if (bangla) newTrim else newTrim.lowercase()
+        val learnedMap = if (bangla) learnedBn else learnedEn
+        val bigramMap = if (bangla) bigramBn else bigramEn
+        var changed = false
+
+        val lIt = learnedMap.entries.iterator()
+        while (lIt.hasNext()) {
+            val bucket = lIt.next().value
+            var movedFreq = bucket.remove(oldTrim) ?: 0
+            if (!bangla && oldLow != oldTrim) {
+                movedFreq += bucket.remove(oldLow) ?: 0
+            }
+            if (movedFreq > 0) {
+                bucket[newStore] = (bucket[newStore] ?: 0) + movedFreq
+                if (!bangla && newTrim != newStore && newTrim.firstOrNull()?.isUpperCase() == true) {
+                    bucket[newTrim] = (bucket[newTrim] ?: 0) + movedFreq
+                }
+                changed = true
+            }
+            if (bucket.isEmpty()) lIt.remove()
+        }
+
+        // Migrate bigrams where oldWord was previous word
+        val prevBucketOld = bigramMap.remove(oldTrim)
+        val prevBucketLow = if (!bangla && oldLow != oldTrim) bigramMap.remove(oldLow) else null
+        if (prevBucketOld != null || prevBucketLow != null) {
+            val dst = bigramMap.getOrPut(newStore) { HashMap() }
+            prevBucketOld?.forEach { (w, f) -> dst[w] = (dst[w] ?: 0) + f }
+            prevBucketLow?.forEach { (w, f) -> dst[w] = (dst[w] ?: 0) + f }
+            changed = true
+        }
+
+        // Migrate bigrams where oldWord was next word
+        for ((_, nb) in bigramMap) {
+            var moved = nb.remove(oldTrim) ?: 0
+            if (!bangla && oldLow != oldTrim) moved += nb.remove(oldLow) ?: 0
+            if (moved > 0) {
+                nb[newStore] = (nb[newStore] ?: 0) + moved
+                changed = true
+            }
+        }
+
+        if (lastCommittedBn == oldTrim) lastCommittedBn = newStore
+        if (lastCommittedEn == oldTrim || lastCommittedEn == oldLow) lastCommittedEn = newStore
+        if (changed) save()
+        return changed
     }
 
     /** বাক্য শেষ হলে (enter / । / . / ! / ?) call করুন। */

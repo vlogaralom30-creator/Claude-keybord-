@@ -18,6 +18,17 @@ enum class KeyType {
     ASSISTANT,
     SECRET,
     EMOJI,
+    EDIT_LEFT,
+    EDIT_RIGHT,
+    EDIT_UP,
+    EDIT_DOWN,
+    EDIT_SELECT,
+    EDIT_SELECT_ALL,
+    EDIT_COPY,
+    EDIT_PASTE,
+    EDIT_HOME,
+    EDIT_END,
+    NUMPAD_TOGGLE_DIGITS,
 }
 
 /**

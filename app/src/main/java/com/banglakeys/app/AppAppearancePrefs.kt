@@ -155,7 +155,7 @@ object AppAppearancePrefs {
         prefs(ctx).edit().putBoolean(K_SYNC_APP_ICON, enabled).apply()
         val updated = refresh(ctx)
         if (applyIconNow) {
-            LauncherIconController.syncActiveIcon(ctx, updated)
+            LauncherIconController.syncActiveIcon(ctx, updated, deferIfForeground = true)
         }
     }
 
@@ -172,7 +172,7 @@ object AppAppearancePrefs {
         editor.apply()
         val updated = refresh(ctx)
         if (applyIconNow) {
-            LauncherIconController.syncActiveIcon(ctx, updated)
+            LauncherIconController.syncActiveIcon(ctx, updated, deferIfForeground = true)
         }
     }
 
@@ -188,7 +188,7 @@ object AppAppearancePrefs {
     fun onThemeOrEmoChanged(ctx: Context, applyLauncherIcon: Boolean = true): AppAppearanceState {
         val updated = refresh(ctx)
         if (applyLauncherIcon && updated.syncAppIconWithEmo) {
-            LauncherIconController.syncActiveIcon(ctx, updated)
+            LauncherIconController.syncActiveIcon(ctx, updated, deferIfForeground = true)
         }
         return updated
     }

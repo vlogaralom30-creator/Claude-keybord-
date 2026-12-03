@@ -7,11 +7,13 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.inputmethodservice.InputMethodService
 import android.media.AudioManager
+import android.os.SystemClock
 import android.text.InputType
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputMethodManager
 import android.widget.LinearLayout
 import android.widget.Toast
@@ -41,6 +43,7 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
     private var lastAllowSecretBanner = true
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var bannerCollectorJob: Job? = null
+    private var afkCollectorJob: Job? = null
     private var renderedBannerEventId: Long = -1L
 
     private val buf = StringBuilder()      // active roman/word prefix buffer
@@ -59,6 +62,7 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
     private var bangla = true              // এই field-এ কার্যকর ভাষা
     private var symbols = 0                // 0 = অক্ষর, 1 = ?123, 2 = =\<
     private var inputClass = 0
+    private var textSelectActive = false
 
     private var allowSuggest = true
     private var allowLearn = true
@@ -98,11 +102,13 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
         startSecretClipboardListener()
         voice = VoiceInput(this)
         voice.listener = this
+        AfkAutoChatAgent.loadSavedConfig(this)
         com.banglakeys.app.robot.EmoRoamingOverlayController.init(this)
     }
 
     override fun onDestroy() {
         bannerCollectorJob?.cancel()
+        afkCollectorJob?.cancel()
         serviceScope.cancel()
         stopSecretClipboardListener()
         clipboardMemory.stop()
@@ -319,6 +325,12 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
                 renderBannerEvent(event)
             }
         }
+        afkCollectorJob?.cancel()
+        afkCollectorJob = serviceScope.launch {
+            AfkAutoChatAgent.state.collectLatest { afk ->
+                kv?.setAfkStatus(afk.enabled, afk.reasonDisplay(AppLocale.isBangla(this@BanglaIME)))
+            }
+        }
         loadPrefs()
         refreshLayout()
         refreshStrip()
@@ -379,13 +391,16 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
         kv?.setEmoPrivacyMode(isPassword)
 
         bangla = userBangla && !codeLike
-        symbols = when (inputClass) {
-            InputType.TYPE_CLASS_NUMBER,
-            InputType.TYPE_CLASS_PHONE,
-            InputType.TYPE_CLASS_DATETIME -> 1
-            else -> 0
-        }
+        symbols = 0
+        textSelectActive = false
+        kv?.setTextSelectActive(false)
         refreshLayout()
+        kv?.setPanelMode(
+            if (isNumericField) KeyboardView.PanelMode.NUMBER_PAD else KeyboardView.PanelMode.KEYS
+        )
+        kv?.setAiReplyState(false)
+        val afk = AfkAutoChatAgent.state.value
+        kv?.setAfkStatus(afk.enabled, afk.reasonDisplay(AppLocale.isBangla(this)))
         refreshStrip()
         updateAutoShift()
 
@@ -416,6 +431,9 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
         noteEditBuf.setLength(0)
         noteEditRoman.setLength(0)
         kv?.setNoteEditMode(false)
+        textSelectActive = false
+        kv?.setTextSelectActive(false)
+        kv?.setPanelMode(KeyboardView.PanelMode.KEYS)
         host?.setMode(KeyboardHostLayout.HostMode.KEYBOARD)
         com.banglakeys.app.robot.OverlayEnvironmentMonitor.updateImeBounds(false, 0, 0)
         commitComposing()
@@ -533,17 +551,28 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
     private fun refreshStrip() {
         if (!allowSuggest) {
             kv?.setComposing("")
-            kv?.setSuggestions(emptyList())
+            kv?.setSuggestions(emptyList(), null)
             return
         }
         val activePrefix = buf.toString()
+        if (activePrefix.isNotEmpty()) {
+            kv?.setAiReplyState(false)
+        }
         val composingDisplay = when {
             activePrefix.isEmpty() -> ""
             isAvroActive() -> Phonetic.convert(activePrefix)
             else -> activePrefix
         }
         kv?.setComposing(composingDisplay)
-        kv?.setSuggestions(suggestions.suggestionsFor(activePrefix, bangla))
+        val list = suggestions.suggestionsFor(activePrefix, bangla)
+        val highlightedFix = if (activePrefix.isNotEmpty()) {
+            val direct = TypoFixStore.lookupLocalFix(this, activePrefix, recordHit = false)
+                ?: if (bangla && !Suggestions.isBanglaWord(activePrefix)) {
+                    TypoFixStore.lookupLocalFix(this, Phonetic.convert(activePrefix), recordHit = false)
+                } else null
+            if (direct != null && list.firstOrNull() == direct) direct else null
+        } else null
+        kv?.setSuggestions(list, highlightedFix)
     }
 
     private fun updateComposing() {
@@ -817,6 +846,9 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
         commitNoteEditRoman()
         commitSecretRoman()
         symbols = mode
+        textSelectActive = false
+        kv?.setTextSelectActive(false)
+        kv?.setPanelMode(KeyboardView.PanelMode.KEYS)
         refreshLayout()
         when {
             noteEditMode -> updateNoteEditStrip()
@@ -842,15 +874,25 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
 
     override fun onSuggestionTap(word: String) {
         val ic = currentInputConnection ?: return
-        val typedLen = buf.length
+        val activePrefix = buf.toString()
+        val typedLen = activePrefix.length
         if (typedLen > 0) {
+            val fixedDirect = TypoFixStore.lookupLocalFix(this, activePrefix, recordHit = false)
+            val fixedPhonetic = if (bangla && !Suggestions.isBanglaWord(activePrefix)) {
+                TypoFixStore.lookupLocalFix(this, Phonetic.convert(activePrefix), recordHit = false)
+            } else null
+            if (fixedDirect == word) {
+                TypoFixStore.lookupLocalFix(this, activePrefix, recordHit = true)
+            } else if (fixedPhonetic == word) {
+                TypoFixStore.lookupLocalFix(this, Phonetic.convert(activePrefix), recordHit = true)
+            }
             if (allowLearn) {
-                suggestions.learn(buf.toString(), word, bangla)
+                suggestions.learn(activePrefix, word, bangla)
             }
             if (!isAvroActive()) {
                 // English-এ আগে commit হওয়া partial prefix মুছে সম্পূর্ণ শব্দ বসানো হয়
                 val before = ic.getTextBeforeCursor(typedLen, 0)?.toString()
-                if (before != null && before == buf.toString()) {
+                if (before != null && before == activePrefix) {
                     ic.deleteSurroundingText(typedLen, 0)
                 }
             }
@@ -913,8 +955,9 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
         if (host?.mode == KeyboardHostLayout.HostMode.EMOJI) {
             host?.setMode(KeyboardHostLayout.HostMode.KEYBOARD)
         } else {
-            emojiPanelView?.openPanel()
+            kv?.setPanelMode(KeyboardView.PanelMode.KEYS)
             host?.setMode(KeyboardHostLayout.HostMode.EMOJI)
+            emojiPanelView?.openPanel()
         }
     }
 
@@ -926,9 +969,138 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
         if (host?.mode == KeyboardHostLayout.HostMode.CLIPBOARD) {
             host?.setMode(KeyboardHostLayout.HostMode.KEYBOARD)
         } else {
+            kv?.setPanelMode(KeyboardView.PanelMode.KEYS)
             refreshPanelData()
             host?.setMode(KeyboardHostLayout.HostMode.CLIPBOARD)
         }
+    }
+
+    override fun onTextEditToggle() {
+        commitComposing()
+        host?.setMode(KeyboardHostLayout.HostMode.KEYBOARD)
+        val next = if (kv?.getPanelMode() == KeyboardView.PanelMode.TEXT_EDIT) {
+            textSelectActive = false
+            kv?.setTextSelectActive(false)
+            KeyboardView.PanelMode.KEYS
+        } else {
+            KeyboardView.PanelMode.TEXT_EDIT
+        }
+        kv?.setPanelMode(next)
+        refreshStrip()
+    }
+
+    override fun onNumPadToggle() {
+        commitComposing()
+        host?.setMode(KeyboardHostLayout.HostMode.KEYBOARD)
+        val next = if (kv?.getPanelMode() == KeyboardView.PanelMode.NUMBER_PAD) {
+            KeyboardView.PanelMode.KEYS
+        } else {
+            textSelectActive = false
+            kv?.setTextSelectActive(false)
+            KeyboardView.PanelMode.NUMBER_PAD
+        }
+        kv?.setPanelMode(next)
+        refreshStrip()
+    }
+
+    private fun sendEditCursorKey(keyCode: Int) {
+        commitComposing()
+        val ic = currentInputConnection ?: return
+        val meta = if (textSelectActive) {
+            KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
+        } else 0
+        val now = SystemClock.uptimeMillis()
+        ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0, meta))
+        ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0, meta))
+    }
+
+    override fun onEditLeft() = sendEditCursorKey(KeyEvent.KEYCODE_DPAD_LEFT)
+
+    override fun onEditRight() = sendEditCursorKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+
+    override fun onEditUp() = sendEditCursorKey(KeyEvent.KEYCODE_DPAD_UP)
+
+    override fun onEditDown() = sendEditCursorKey(KeyEvent.KEYCODE_DPAD_DOWN)
+
+    override fun onEditHome() = sendEditCursorKey(KeyEvent.KEYCODE_MOVE_HOME)
+
+    override fun onEditEnd() = sendEditCursorKey(KeyEvent.KEYCODE_MOVE_END)
+
+    override fun onEditSelectToggle() {
+        textSelectActive = !textSelectActive
+        kv?.setTextSelectActive(textSelectActive)
+    }
+
+    override fun onEditSelectAll() {
+        commitComposing()
+        val ic = currentInputConnection ?: return
+        val ok = ic.performContextMenuAction(android.R.id.selectAll)
+        if (!ok) {
+            val extracted = ic.getExtractedText(ExtractedTextRequest(), 0)
+            if (extracted?.text != null) {
+                ic.setSelection(0, extracted.text.length)
+            }
+        }
+        textSelectActive = true
+        kv?.setTextSelectActive(true)
+    }
+
+    override fun onEditCopy() {
+        commitComposing()
+        val ic = currentInputConnection ?: return
+        val selected = ic.getSelectedText(0)?.toString()
+        val ok = ic.performContextMenuAction(android.R.id.copy)
+        if (selected.isNullOrEmpty() && !ok) {
+            Toast.makeText(
+                this,
+                AppLocale.pick(this, "Nothing selected to copy", "কপি করার জন্য কিছু সিলেক্ট করা নেই"),
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+        if (!selected.isNullOrEmpty() && allowLearn) {
+            clipboardMemory.add(selected)
+        }
+        textSelectActive = false
+        kv?.setTextSelectActive(false)
+        Toast.makeText(
+            this,
+            AppLocale.pick(this, "Copied", "কপি হয়েছে"),
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    override fun onEditPaste() {
+        commitComposing()
+        val ic = currentInputConnection ?: return
+        val ok = ic.performContextMenuAction(android.R.id.paste)
+        if (!ok) {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            val clipText = cm?.primaryClip
+                ?.takeIf { it.itemCount > 0 }
+                ?.getItemAt(0)
+                ?.coerceToText(this)
+                ?.toString()
+            if (!clipText.isNullOrEmpty()) {
+                ic.commitText(clipText, 1)
+            } else {
+                Toast.makeText(
+                    this,
+                    AppLocale.pick(this, "Clipboard is empty", "ক্লিপবোর্ড খালি"),
+                    Toast.LENGTH_SHORT
+                ).show()
+                return
+            }
+        }
+        textSelectActive = false
+        kv?.setTextSelectActive(false)
+        refreshStrip()
+        updateAutoShift()
+    }
+
+    override fun onNumPadDigitModeToggle() {
+        val next = !(kv?.isNumPadBnDigits() ?: false)
+        kv?.setNumPadBnDigits(next)
     }
 
     override fun onNoteEditSave() {
@@ -1292,6 +1464,108 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
             AppLocale.pick(this, "🤖 EMO is listening — speak", "🤖 EMO শুনছে — বলুন"),
             Toast.LENGTH_SHORT
         ).show()
+    }
+
+    override fun onAiReplyClick() {
+        if (!allowSuggest) return
+        val summary = GeminiConfig.poolSummary(this)
+        if (!GeminiConfig.hasKey(this) && summary.totalUserKeys == 0) {
+            Toast.makeText(
+                this,
+                AppLocale.pick(
+                    this,
+                    "Add a Gemini API key in Control Center to use AI Reply",
+                    "AI Reply চালাতে Control Center-এ Gemini API key যোগ করুন"
+                ),
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+        commitComposing()
+        val chatSnap = AssistantAccessibilityService.instance?.readActiveChatContext()
+        val incoming = chatSnap?.messages
+            ?.filter { it.isIncoming }
+            ?.takeLast(4)
+            ?.map { it.text }
+            .orEmpty()
+        val draftBeforeCursor = currentInputConnection
+            ?.getTextBeforeCursor(260, 0)
+            ?.toString()
+            ?.trim()
+            .orEmpty()
+
+        kv?.setAiReplyState(active = true, loading = true)
+        GeminiCommandInterpreter.suggestChatReplies(
+            ctx = this,
+            incomingMessages = incoming,
+            partnerName = chatSnap?.partnerName,
+            draftText = draftBeforeCursor,
+            isBanglaKeyboard = bangla
+        ) { res ->
+            if (res.ok && res.replies.isNotEmpty()) {
+                kv?.setAiReplyState(active = true, loading = false, replies = res.replies)
+            } else {
+                kv?.setAiReplyState(active = false)
+                val errMsg = if (AppLocale.isBangla(this)) {
+                    res.errorBn ?: "রিপ্লাই সাজেশন পাওয়া যায়নি"
+                } else {
+                    res.errorEn ?: "Could not load AI replies"
+                }
+                Toast.makeText(this, errMsg, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    override fun onAiReplySelect(reply: String) {
+        kv?.setAiReplyState(false)
+        val clean = reply.trim()
+        if (clean.isEmpty()) return
+        commitComposing()
+        currentInputConnection?.commitText("$clean ", 1)
+        kv?.notifyEmoWord(clean, !allowLearn)
+        refreshStrip()
+        updateAutoShift()
+    }
+
+    override fun onAiReplyDismiss() {
+        kv?.setAiReplyState(false)
+    }
+
+    override fun onAfkToggle() {
+        val turningOn = !AfkAutoChatAgent.isEnabled()
+        val ok = AfkAutoChatAgent.toggle(this)
+        val afk = AfkAutoChatAgent.state.value
+        kv?.setAfkStatus(afk.enabled, afk.reasonDisplay(AppLocale.isBangla(this)))
+        if (turningOn && ok) {
+            if (!AssistantSetup.isAccessibilityOn(this)) {
+                Toast.makeText(
+                    this,
+                    AppLocale.pick(
+                        this,
+                        "AFK ON — enable EMO Accessibility Service to auto-read chats",
+                        "AFK চালু — চ্যাট অটো-পড়তে EMO Accessibility চালু করুন"
+                    ),
+                    Toast.LENGTH_LONG
+                ).show()
+            } else {
+                Toast.makeText(
+                    this,
+                    AppLocale.pick(
+                        this,
+                        "🤖 AFK Auto-Reply ON (${afk.reasonDisplay(false)})",
+                        "🤖 AFK অটো-রিপ্লাই চালু (${afk.reasonDisplay(true)})"
+                    ),
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+        refreshStrip()
+    }
+
+    override fun onKeyInteractionForAfk() {
+        if (AfkAutoChatAgent.isEnabled()) {
+            AfkAutoChatAgent.onUserTouchOrTyping(this)
+        }
     }
 
     override fun onVoice() {

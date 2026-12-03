@@ -2,9 +2,12 @@ package com.banglakeys.app
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.graphics.Paint
+import android.os.Build
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.BreakIterator
+import java.util.concurrent.ConcurrentHashMap
 
 enum class EmojiCategory(
     val id: String,
@@ -92,7 +95,7 @@ class EmojiRepository(context: Context) {
 
     fun emojisFor(category: EmojiCategory): List<String> {
         if (category == EmojiCategory.RECENT) return recents()
-        val raw = CATALOG[category].orEmpty()
+        val raw = supportedCatalogFor(category)
         if (category != EmojiCategory.PEOPLE) return raw
         return raw.map { base -> preferredEmoji(base) }
     }
@@ -134,13 +137,13 @@ class EmojiRepository(context: Context) {
     private fun saveRecents() {
         val arr = JSONArray()
         for (e in recentList) arr.put(e)
-        prefs.edit().putString(KEY_RECENTS, arr.toString()).apply()
+        prefs.edit().putString(KEY_RECENTS, arr.toString()).commit()
     }
 
     private fun saveTones() {
         val obj = JSONObject()
         for ((k, v) in skinToneMap) obj.put(k, v)
-        prefs.edit().putString(KEY_TONES, obj.toString()).apply()
+        prefs.edit().putString(KEY_TONES, obj.toString()).commit()
     }
 
     companion object {
@@ -151,6 +154,53 @@ class EmojiRepository(context: Context) {
         private const val VARIATION_SELECTOR = '\uFE0F'
 
         private val SKIN_TONE_MODIFIERS = listOf("🏻", "🏼", "🏽", "🏾", "🏿")
+        private val filteredCatalogCache = ConcurrentHashMap<EmojiCategory, List<String>>()
+
+        private val glyphPaint: Paint? by lazy {
+            try {
+                Paint().apply { textSize = 32f }
+            } catch (_: Throwable) {
+                null
+            }
+        }
+
+        private val hasEmojiFont: Boolean by lazy {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return@lazy false
+            try {
+                glyphPaint?.hasGlyph("😀") == true
+            } catch (_: Throwable) {
+                false
+            }
+        }
+
+        fun supportedCatalogFor(category: EmojiCategory): List<String> {
+            if (category == EmojiCategory.RECENT) return emptyList()
+            filteredCatalogCache[category]?.let { return it }
+            val raw = CATALOG[category].orEmpty()
+            val resolved = if (!hasEmojiFont || Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+                raw
+            } else {
+                val p = glyphPaint
+                if (p == null) raw else raw.filter { emoji -> isRenderableEmoji(p, emoji) }
+            }
+            val finalOut = if (resolved.isEmpty()) raw else resolved
+            filteredCatalogCache[category] = finalOut
+            return finalOut
+        }
+
+        private fun isRenderableEmoji(paint: Paint, emoji: String): Boolean {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
+            return try {
+                if (paint.hasGlyph(emoji)) return true
+                // Variation-selector or ZWJ sequences may return false in hasGlyph on some OEMs even though
+                // base glyph renders cleanly; keep if stripping FE0F has a glyph or width > 0.
+                val noVs = emoji.replace("\uFE0F", "")
+                if (noVs != emoji && paint.hasGlyph(noVs)) return true
+                false
+            } catch (_: Throwable) {
+                true
+            }
+        }
 
         fun stripToneModifiers(emoji: String): String {
             var out = emoji

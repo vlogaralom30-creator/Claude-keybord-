@@ -10,7 +10,9 @@ import androidx.test.core.app.ApplicationProvider
 import com.banglakeys.app.EmojiCategory
 import com.banglakeys.app.EmojiPanelView
 import com.banglakeys.app.EmojiRepository
+import com.banglakeys.app.KeyType
 import com.banglakeys.app.KeyboardHostLayout
+import com.banglakeys.app.KeyboardView
 import com.banglakeys.app.Layouts
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -201,5 +203,106 @@ class EmojiPanelTest {
         emojiPanel.findViewWithTag<View>("emoji_back_btn").performClick()
         assertEquals(1, backspaceClicks)
         assertEquals(1, backClicks)
+    }
+
+    @Test
+    fun `keyboard view switches between keys, text edit, and number pad with locked height and full actions`() {
+        val host = KeyboardHostLayout(context).apply {
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+        val kv = host.keyboardView
+        kv.setLayout(Layouts.phonetic(numberRow = false, bnDigits = true), "অভ্র", 1f)
+        host.measure(
+            View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(1600, View.MeasureSpec.AT_MOST)
+        )
+        host.layout(0, 0, host.measuredWidth, host.measuredHeight)
+        val baseH = kv.measuredHeight
+        assertTrue(baseH > 0)
+
+        var editToggles = 0
+        var numPadToggles = 0
+        var leftPresses = 0
+        var selectAllPresses = 0
+        var digitToggles = 0
+        val typed = mutableListOf<String>()
+
+        kv.listener = object : KeyboardView.Listener {
+            override fun onText(text: String) { typed.add(text) }
+            override fun onDelete() {}
+            override fun onEnter() {}
+            override fun onSpace() {}
+            override fun onSpaceLongPress() {}
+            override fun onSwitchLang() {}
+            override fun onSymbols(mode: Int) {}
+            override fun onComposingTap() {}
+            override fun onFeedback() {}
+            override fun onSuggestionTap(word: String) {}
+            override fun onSnippet(text: String) {}
+            override fun onNotepad() {}
+            override fun onTranslate() {}
+            override fun onVoice() {}
+            override fun onAssistant() {}
+            override fun onTextEditToggle() { editToggles++ }
+            override fun onNumPadToggle() { numPadToggles++ }
+            override fun onEditLeft() { leftPresses++ }
+            override fun onEditSelectAll() { selectAllPresses++ }
+            override fun onNumPadDigitModeToggle() { digitToggles++ }
+        }
+
+        val actions = kv.stripQuickActionRects()
+        assertNotNull(actions[KeyboardView.QuickAction.TEXT_EDIT])
+        assertNotNull(actions[KeyboardView.QuickAction.NUMPAD])
+
+        fun tapAt(x: Float, y: Float) {
+            val now = SystemClock.uptimeMillis()
+            val dEv = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0)
+            val uEv = MotionEvent.obtain(now, now + 20, MotionEvent.ACTION_UP, x, y, 0)
+            kv.onTouchEvent(dEv)
+            kv.onTouchEvent(uEv)
+            dEv.recycle()
+            uEv.recycle()
+        }
+
+        val textEditAction = actions[KeyboardView.QuickAction.TEXT_EDIT]!!
+        tapAt(textEditAction.centerX(), textEditAction.centerY())
+        assertEquals(1, editToggles)
+
+        val numPadAction = actions[KeyboardView.QuickAction.NUMPAD]!!
+        tapAt(numPadAction.centerX(), numPadAction.centerY())
+        assertEquals(1, numPadToggles)
+
+        kv.setPanelMode(KeyboardView.PanelMode.TEXT_EDIT)
+        host.measure(
+            View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(1600, View.MeasureSpec.AT_MOST)
+        )
+        host.layout(0, 0, host.measuredWidth, host.measuredHeight)
+        assertEquals(baseH, kv.measuredHeight)
+
+        val editBoxes = kv.panelBoxesForTest()
+        val leftRect = editBoxes.first { it.first == KeyType.EDIT_LEFT }.second
+        val selectAllRect = editBoxes.first { it.first == KeyType.EDIT_SELECT_ALL }.second
+        assertTrue(leftRect.height() > selectAllRect.height() * 2f)
+        tapAt(leftRect.centerX(), leftRect.centerY())
+        tapAt(selectAllRect.centerX(), selectAllRect.centerY())
+        assertEquals(1, leftPresses)
+        assertEquals(1, selectAllPresses)
+
+        kv.setPanelMode(KeyboardView.PanelMode.NUMBER_PAD)
+        assertEquals(baseH, kv.measuredHeight)
+        val numBoxes = kv.panelBoxesForTest()
+        assertTrue(numBoxes.any { it.first == KeyType.NUMPAD_TOGGLE_DIGITS })
+        assertTrue(numBoxes.any { it.first == KeyType.ABC })
+        val toggleRect = numBoxes.first { it.first == KeyType.NUMPAD_TOGGLE_DIGITS }.second
+        tapAt(toggleRect.centerX(), toggleRect.centerY())
+        assertEquals(1, digitToggles)
+
+        val firstDigitRect = numBoxes.first { it.first == KeyType.CHAR }.second
+        tapAt(firstDigitRect.centerX(), firstDigitRect.centerY())
+        assertEquals(listOf("১"), typed)
     }
 }

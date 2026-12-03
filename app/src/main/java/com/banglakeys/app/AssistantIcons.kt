@@ -39,7 +39,20 @@ object AssistantIcons {
         CLOSE,
         REFRESH,
         MINIMIZE,
-        SKIP_FORWARD
+        SKIP_FORWARD,
+        KEY,
+        VAULT,
+        BOLT,
+        SWAP,
+        PLUS,
+        TRASH,
+        EYE,
+        EYE_OFF,
+        SEND,
+        COPY,
+        PASTE,
+        CLOCK,
+        CHATS
     }
 
     fun drawable(ctx: Context, kind: Kind, color: Int, sizeDp: Int = 20): Drawable {
@@ -305,6 +318,132 @@ object AssistantIcons {
                     path.close()
                     canvas.drawPath(path, fillPaint)
                     canvas.drawLine(cx + 6.2f * u, cy - 6.5f * u, cx + 6.2f * u, cy + 6.5f * u, strokePaint)
+                }
+
+                Kind.KEY -> {
+                    canvas.drawCircle(cx - 4.5f * u, cy - 1.5f * u, 4.2f * u, strokePaint)
+                    canvas.drawLine(cx - 0.5f * u, cy - 1.5f * u, cx + 8.5f * u, cy - 1.5f * u, strokePaint)
+                    canvas.drawLine(cx + 5.2f * u, cy - 1.5f * u, cx + 5.2f * u, cy + 2.5f * u, strokePaint)
+                    canvas.drawLine(cx + 8.5f * u, cy - 1.5f * u, cx + 8.5f * u, cy + 3.2f * u, strokePaint)
+                }
+
+                Kind.VAULT -> {
+                    rect.set(cx - 8.5f * u, cy - 7.5f * u, cx + 8.5f * u, cy + 7.5f * u)
+                    canvas.drawRoundRect(rect, 2.5f * u, 2.5f * u, strokePaint)
+                    canvas.drawCircle(cx - 1f * u, cy, 3.2f * u, strokePaint)
+                    canvas.drawCircle(cx - 1f * u, cy, 1.0f * u, fillPaint)
+                    canvas.drawLine(cx + 5.2f * u, cy - 3.5f * u, cx + 5.2f * u, cy + 3.5f * u, strokePaint)
+                }
+
+                Kind.BOLT -> {
+                    path.reset()
+                    path.moveTo(cx + 1.5f * u, cy - 9.2f * u)
+                    path.lineTo(cx - 6.0f * u, cy + 0.8f * u)
+                    path.lineTo(cx - 0.2f * u, cy + 0.8f * u)
+                    path.lineTo(cx - 1.8f * u, cy + 9.2f * u)
+                    path.lineTo(cx + 6.2f * u, cy - 1.0f * u)
+                    path.lineTo(cx + 0.3f * u, cy - 1.0f * u)
+                    path.close()
+                    canvas.drawPath(path, fillPaint)
+                }
+
+                Kind.SWAP -> {
+                    canvas.drawLine(cx - 7.5f * u, cy - 3.5f * u, cx + 7.5f * u, cy - 3.5f * u, strokePaint)
+                    path.reset()
+                    path.moveTo(cx + 4.0f * u, cy - 7.0f * u)
+                    path.lineTo(cx + 7.5f * u, cy - 3.5f * u)
+                    path.lineTo(cx + 4.0f * u, cy)
+                    canvas.drawPath(path, strokePaint)
+
+                    canvas.drawLine(cx + 7.5f * u, cy + 3.5f * u, cx - 7.5f * u, cy + 3.5f * u, strokePaint)
+                    path.reset()
+                    path.moveTo(cx - 4.0f * u, cy)
+                    path.lineTo(cx - 7.5f * u, cy + 3.5f * u)
+                    path.lineTo(cx - 4.0f * u, cy + 7.0f * u)
+                    canvas.drawPath(path, strokePaint)
+                }
+
+                Kind.PLUS -> {
+                    canvas.drawLine(cx - 6.5f * u, cy, cx + 6.5f * u, cy, strokePaint)
+                    canvas.drawLine(cx, cy - 6.5f * u, cx, cy + 6.5f * u, strokePaint)
+                }
+
+                Kind.TRASH -> {
+                    canvas.drawLine(cx - 7.5f * u, cy - 5.5f * u, cx + 7.5f * u, cy - 5.5f * u, strokePaint)
+                    canvas.drawLine(cx - 2.8f * u, cy - 8.5f * u, cx + 2.8f * u, cy - 8.5f * u, strokePaint)
+                    path.reset()
+                    path.moveTo(cx - 5.8f * u, cy - 5.5f * u)
+                    path.lineTo(cx - 4.8f * u, cy + 8.0f * u)
+                    path.lineTo(cx + 4.8f * u, cy + 8.0f * u)
+                    path.lineTo(cx + 5.8f * u, cy - 5.5f * u)
+                    canvas.drawPath(path, strokePaint)
+                    canvas.drawLine(cx - 1.8f * u, cy - 1.5f * u, cx - 1.8f * u, cy + 4.5f * u, strokePaint)
+                    canvas.drawLine(cx + 1.8f * u, cy - 1.5f * u, cx + 1.8f * u, cy + 4.5f * u, strokePaint)
+                }
+
+                Kind.EYE -> {
+                    path.reset()
+                    path.moveTo(cx - 9.2f * u, cy)
+                    path.quadTo(cx, cy - 7.8f * u, cx + 9.2f * u, cy)
+                    path.quadTo(cx, cy + 7.8f * u, cx - 9.2f * u, cy)
+                    path.close()
+                    canvas.drawPath(path, strokePaint)
+                    canvas.drawCircle(cx, cy, 2.6f * u, fillPaint)
+                }
+
+                Kind.EYE_OFF -> {
+                    path.reset()
+                    path.moveTo(cx - 9.2f * u, cy)
+                    path.quadTo(cx, cy - 7.2f * u, cx + 9.2f * u, cy)
+                    path.quadTo(cx, cy + 7.2f * u, cx - 9.2f * u, cy)
+                    canvas.drawPath(path, strokePaint)
+                    canvas.drawLine(cx - 7.5f * u, cy + 7.5f * u, cx + 7.5f * u, cy - 7.5f * u, strokePaint)
+                }
+
+                Kind.SEND -> {
+                    path.reset()
+                    path.moveTo(cx - 7.8f * u, cy - 7.5f * u)
+                    path.lineTo(cx + 8.6f * u, cy)
+                    path.lineTo(cx - 7.8f * u, cy + 7.5f * u)
+                    path.lineTo(cx - 4.4f * u, cy + 1.2f * u)
+                    path.lineTo(cx + 2.0f * u, cy)
+                    path.lineTo(cx - 4.4f * u, cy - 1.2f * u)
+                    path.close()
+                    canvas.drawPath(path, fillPaint)
+                }
+
+                Kind.COPY -> {
+                    rect.set(cx - 3.5f * u, cy - 3.5f * u, cx + 7.5f * u, cy + 8.5f * u)
+                    canvas.drawRoundRect(rect, 1.8f * u, 1.8f * u, strokePaint)
+                    path.reset()
+                    path.moveTo(cx - 3.5f * u, cy + 3.5f * u)
+                    path.lineTo(cx - 7.2f * u, cy + 3.5f * u)
+                    path.lineTo(cx - 7.2f * u, cy - 8.2f * u)
+                    path.lineTo(cx + 3.5f * u, cy - 8.2f * u)
+                    path.lineTo(cx + 3.5f * u, cy - 3.5f * u)
+                    canvas.drawPath(path, strokePaint)
+                }
+
+                Kind.PASTE -> {
+                    rect.set(cx - 6.5f * u, cy - 5.5f * u, cx + 6.5f * u, cy + 8.5f * u)
+                    canvas.drawRoundRect(rect, 2.0f * u, 2.0f * u, strokePaint)
+                    rect.set(cx - 3.2f * u, cy - 8.5f * u, cx + 3.2f * u, cy - 4.5f * u)
+                    canvas.drawRoundRect(rect, 1.2f * u, 1.2f * u, strokePaint)
+                    canvas.drawLine(cx - 3.2f * u, cy + 0.5f * u, cx + 3.2f * u, cy + 0.5f * u, strokePaint)
+                    canvas.drawLine(cx - 3.2f * u, cy + 4.0f * u, cx + 2.0f * u, cy + 4.0f * u, strokePaint)
+                }
+
+                Kind.CLOCK -> {
+                    canvas.drawCircle(cx, cy, 8.6f * u, strokePaint)
+                    canvas.drawLine(cx, cy - 4.5f * u, cx, cy + 0.4f * u, strokePaint)
+                    canvas.drawLine(cx, cy + 0.4f * u, cx + 3.8f * u, cy + 2.6f * u, strokePaint)
+                }
+
+                Kind.CHATS -> {
+                    rect.set(cx - 8.5f * u, cy - 7.5f * u, cx + 4.5f * u, cy + 2.5f * u)
+                    canvas.drawRoundRect(rect, 2.4f * u, 2.4f * u, strokePaint)
+                    rect.set(cx - 2.5f * u, cy - 1.5f * u, cx + 8.8f * u, cy + 7.5f * u)
+                    canvas.drawRoundRect(rect, 2.4f * u, 2.4f * u, strokePaint)
                 }
             }
         }

@@ -183,8 +183,13 @@ object EmoLearningStore {
                 editor.putString(KEY_MOOD_MAP, encodeCountMap(moods))
             }
 
+            val nextCount = p.getInt(KEY_BN_COMMITS, 0) + p.getInt(KEY_EN_COMMITS, 0) + 1
             editor.putLong(KEY_LAST_UPDATED, System.currentTimeMillis()).apply()
-            return refreshLocked(ctx)
+            val snap = refreshLocked(ctx)
+            if (nextCount % 8 == 0) {
+                com.banglakeys.app.TypoFixStore.maybeAutoBatchClean(ctx)
+            }
+            return snap
         }
     }
 
@@ -290,6 +295,7 @@ object EmoLearningStore {
             if (clearVocabularyAndRecents) {
                 Suggestions(ctx).clearLearned()
                 EmojiRepository(ctx).clearRecents()
+                com.banglakeys.app.TypoFixStore.clearAll(ctx)
             }
             return refreshLocked(ctx)
         }

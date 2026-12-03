@@ -158,6 +158,7 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
     }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        LauncherIconController.markExternalPickerFinished()
         if (uri != null) {
             if (ThemeStore.saveCustomImage(ctx, uri)) {
                 hasImage = true
@@ -178,6 +179,7 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
         }
     }
     val launchPhotoPicker = {
+        LauncherIconController.markExternalPickerStarted()
         picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }
 

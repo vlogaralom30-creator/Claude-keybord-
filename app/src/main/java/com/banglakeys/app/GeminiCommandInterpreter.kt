@@ -9,14 +9,17 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.concurrent.CopyOnWriteArraySet
 
 /**
- * Gemini API Engine:
+ * Gemini API Engine with Multi-Key Auto-Routing:
  *  1) Free-tier model cascade (`gemini-2.5-flash` -> `gemini-2.5-flash-lite` -> `gemini-2.0-flash`)
- *     + live `/v1beta/models` auto-discovery so free AI Studio API keys work reliably.
- *  2) Single-step & Multi-step Task Planning (`interpretPlan`) for long Bangla/English voice tasks.
- *  3) Conversational Voice Q&A fallback (`kind = "qa"`) when the user asks a question.
- *  4) Interactive Chat Tester + API Key Health Diagnostics (`testKeyHealth`, `chat`).
+ *     + live `/v1beta/models` auto-discovery.
+ *  2) Automatic multi-key rotation across [GeminiConfig] slots whenever token/quota/rate limits
+ *     (`429` / `RESOURCE_EXHAUSTED`) or auth errors (`401`/`403`/`API_KEY_INVALID`) occur,
+ *     putting exhausted keys into timed cooldown and routing immediately to the next healthy key.
+ *  3) Single-step & Multi-step Task Planning (`interpretPlan`) + Voice Q&A fallback (`kind = "qa"`).
+ *  4) Interactive Chat Tester (`chat`), single-key health check (`testKeyHealth`), and `testAllKeys`.
  */
 object GeminiCommandInterpreter {
 
@@ -81,6 +84,40 @@ object GeminiCommandInterpreter {
         }
     }
 
+    data class KeyRotationEvent(
+        val fromLabel: String,
+        val toLabel: String,
+        val reasonEn: String,
+        val reasonBn: String,
+        val cooldownSec: Int
+    )
+
+    private val rotationListeners = CopyOnWriteArraySet<(KeyRotationEvent) -> Unit>()
+
+    fun addRotationListener(listener: (KeyRotationEvent) -> Unit) {
+        rotationListeners.add(listener)
+    }
+
+    fun removeRotationListener(listener: (KeyRotationEvent) -> Unit) {
+        rotationListeners.remove(listener)
+    }
+
+    private fun emitRotation(ctx: Context?, event: KeyRotationEvent) {
+        if (ctx != null) {
+            val banner = if (AppLocale.isBangla(ctx)) {
+                "⚡ ${event.fromLabel} লিমিট শেষ → ${event.toLabel}-এ সুইচ হয়েছে"
+            } else {
+                "⚡ ${event.fromLabel} limit hit → Auto-switched to ${event.toLabel}"
+            }
+            GeminiConfig.setLastRotationBanner(ctx, banner)
+        }
+        postMain {
+            rotationListeners.forEach { listener ->
+                runCatching { listener(event) }
+            }
+        }
+    }
+
     data class PlannedStep(
         val command: Command,
         val labelEn: String,
@@ -88,8 +125,20 @@ object GeminiCommandInterpreter {
     )
 
     sealed class PlanOutcome {
-        data class Tasks(val steps: List<PlannedStep>, val modelUsed: String) : PlanOutcome()
-        data class Answer(val text: String, val modelUsed: String) : PlanOutcome()
+        data class Tasks(
+            val steps: List<PlannedStep>,
+            val modelUsed: String,
+            val keyLabelUsed: String? = null,
+            val rotatedFromLabel: String? = null
+        ) : PlanOutcome()
+
+        data class Answer(
+            val text: String,
+            val modelUsed: String,
+            val keyLabelUsed: String? = null,
+            val rotatedFromLabel: String? = null
+        ) : PlanOutcome()
+
         data class Unavailable(val errorMessage: String) : PlanOutcome()
     }
 
@@ -104,7 +153,12 @@ object GeminiCommandInterpreter {
 
     data class ChatTurn(
         val isUser: Boolean,
-        val text: String
+        val text: String,
+        val keyLabel: String? = null,
+        val modelUsed: String? = null,
+        val latencyMs: Long = 0L,
+        val rotatedFromLabel: String? = null,
+        val isError: Boolean = false
     )
 
     data class ChatResult(
@@ -114,7 +168,9 @@ object GeminiCommandInterpreter {
         val latencyMs: Long = 0L,
         val errorEn: String? = null,
         val errorBn: String? = null,
-        val httpCode: Int = 0
+        val httpCode: Int = 0,
+        val keyLabelUsed: String? = null,
+        val rotatedFromLabel: String? = null
     )
 
     private val COMMAND_TYPES = listOf(
@@ -263,13 +319,14 @@ object GeminiCommandInterpreter {
     }
 
     fun interpretPlan(ctx: Context, spokenText: String, onResult: (PlanOutcome) -> Unit) {
-        val key = GeminiConfig.getKey(ctx)
-        if (key.isBlank() || spokenText.isBlank()) {
+        val summary = GeminiConfig.poolSummary(ctx)
+        val hasAnySource = GeminiConfig.hasKey(ctx) || summary.totalUserKeys > 0
+        if (!hasAnySource || spokenText.isBlank()) {
             postMain { onResult(PlanOutcome.Unavailable("No Gemini API key configured")) }
             return
         }
         Thread {
-            val outcome = interpretPlanSync(ctx, key, spokenText, defaultTransport)
+            val outcome = interpretPlanWithAutoRouteSync(ctx, spokenText, defaultTransport)
             postMain { onResult(outcome) }
         }.start()
     }
@@ -298,6 +355,27 @@ object GeminiCommandInterpreter {
         }.start()
     }
 
+    fun testAllKeys(
+        ctx: Context,
+        onSlotTested: (slot: GeminiConfig.GeminiKeySlot, health: HealthResult) -> Unit,
+        onFinished: (readyCount: Int, totalCount: Int) -> Unit
+    ) {
+        val slots = GeminiConfig.getKeySlots(ctx)
+        if (slots.isEmpty()) {
+            postMain { onFinished(0, 0) }
+            return
+        }
+        Thread {
+            var okCount = 0
+            for (slot in slots) {
+                val res = testKeyHealthSync(ctx, slot.apiKey, defaultTransport)
+                if (res.ok) okCount++
+                postMain { onSlotTested(slot, res) }
+            }
+            postMain { onFinished(okCount, slots.size) }
+        }.start()
+    }
+
     fun chat(
         ctx: Context,
         history: List<ChatTurn>,
@@ -305,14 +383,15 @@ object GeminiCommandInterpreter {
         rawKeyOverride: String? = null,
         onResult: (ChatResult) -> Unit
     ) {
-        val key = rawKeyOverride?.trim()?.takeIf { it.isNotEmpty() } ?: GeminiConfig.getKey(ctx)
-        if (key.isBlank()) {
+        val override = rawKeyOverride?.trim()?.takeIf { it.isNotEmpty() }
+        val summary = GeminiConfig.poolSummary(ctx)
+        if (override == null && !GeminiConfig.hasKey(ctx) && summary.totalUserKeys == 0) {
             postMain {
                 onResult(
                     ChatResult(
                         ok = false,
-                        errorEn = "Enter or save a Gemini API key first.",
-                        errorBn = "আগে একটি Gemini API key লিখুন বা সেভ করুন।"
+                        errorEn = "Add or save at least one Gemini API key in the API Vault first.",
+                        errorBn = "আগে API Vault-এ অন্তত একটি Gemini API key যোগ করুন।"
                     )
                 )
             }
@@ -331,7 +410,11 @@ object GeminiCommandInterpreter {
             return
         }
         Thread {
-            val res = chatSync(ctx, key, history, userMessage, defaultTransport)
+            val res = if (override != null) {
+                chatSync(ctx, override, history, userMessage, defaultTransport)
+            } else {
+                chatWithAutoRouteSync(ctx, history, userMessage, defaultTransport)
+            }
             postMain { onResult(res) }
         }.start()
     }
@@ -399,6 +482,48 @@ object GeminiCommandInterpreter {
         spokenText: String,
         transport: Transport
     ): PlanOutcome {
+        val (bodyWithSchema, bodyJsonOnly) = buildPlanPayloads(spokenText)
+        val callResult = executeAcrossModels(ctx, key, bodyWithSchema, transport, fallbackBodyJson = bodyJsonOnly)
+        if (!callResult.ok) {
+            return PlanOutcome.Unavailable(callResult.errorEn ?: "Gemini request failed")
+        }
+        val replyText = callResult.text.orEmpty()
+        val parsed = parsePlanJson(replyText, callResult.modelUsed ?: GeminiConfig.DEFAULT_MODEL)
+        if (parsed != null) return parsed
+        return PlanOutcome.Unavailable("Could not parse Gemini response")
+    }
+
+    internal fun interpretPlanWithAutoRouteSync(
+        ctx: Context,
+        spokenText: String,
+        transport: Transport
+    ): PlanOutcome {
+        val (bodyWithSchema, bodyJsonOnly) = buildPlanPayloads(spokenText)
+        val callResult = executeWithAutoRoutingSync(
+            ctx = ctx,
+            primaryBodyJson = bodyWithSchema,
+            transport = transport,
+            fallbackBodyJson = bodyJsonOnly
+        )
+        if (!callResult.ok) {
+            return PlanOutcome.Unavailable(callResult.errorEn ?: "Gemini request failed")
+        }
+        val replyText = callResult.text.orEmpty()
+        val parsed = parsePlanJson(replyText, callResult.modelUsed ?: GeminiConfig.DEFAULT_MODEL)
+        return when (parsed) {
+            is PlanOutcome.Tasks -> parsed.copy(
+                keyLabelUsed = callResult.keyLabelUsed,
+                rotatedFromLabel = callResult.rotatedFromLabel
+            )
+            is PlanOutcome.Answer -> parsed.copy(
+                keyLabelUsed = callResult.keyLabelUsed,
+                rotatedFromLabel = callResult.rotatedFromLabel
+            )
+            else -> PlanOutcome.Unavailable("Could not parse Gemini response")
+        }
+    }
+
+    private fun buildPlanPayloads(spokenText: String): Pair<String, String> {
         val bodyWithSchema = JSONObject().apply {
             put("system_instruction", JSONObject().apply {
                 put("parts", JSONArray().put(JSONObject().put("text", plannerSystemPrompt())))
@@ -415,16 +540,7 @@ object GeminiCommandInterpreter {
         val bodyJsonOnly = JSONObject(bodyWithSchema.toString()).apply {
             getJSONObject("generationConfig").remove("responseSchema")
         }
-
-        val callResult = executeAcrossModels(ctx, key, bodyWithSchema.toString(), transport, fallbackBodyJson = bodyJsonOnly.toString())
-        if (!callResult.ok) {
-            return PlanOutcome.Unavailable(callResult.errorEn ?: "Gemini request failed")
-        }
-        val replyText = callResult.text.orEmpty()
-        val parsed = parsePlanJson(replyText, callResult.modelUsed ?: GeminiConfig.DEFAULT_MODEL)
-        if (parsed != null) return parsed
-
-        return PlanOutcome.Unavailable("Could not parse Gemini response")
+        return bodyWithSchema.toString() to bodyJsonOnly.toString()
     }
 
     internal fun testKeyHealthSync(
@@ -443,9 +559,12 @@ object GeminiCommandInterpreter {
             })
         }
 
-        val res = executeAcrossModels(ctx, key, body.toString(), transport)
+        val res = executeAcrossModels(ctx, key, body.toString(), transport, stopImmediatelyOnQuota = false)
         val latency = (SystemClock.elapsedRealtime() - started).coerceAtLeast(1L)
         return if (res.ok && !res.modelUsed.isNullOrBlank()) {
+            if (ctx != null) {
+                GeminiConfig.markSlotSuccess(ctx, key, res.modelUsed)
+            }
             HealthResult(
                 ok = true,
                 workingModel = res.modelUsed,
@@ -455,6 +574,21 @@ object GeminiCommandInterpreter {
                 httpCode = res.httpCode
             )
         } else {
+            if (ctx != null) {
+                when {
+                    res.quotaExhausted -> GeminiConfig.markSlotCooldown(
+                        ctx,
+                        key,
+                        res.retryDelayMs,
+                        res.errorEn ?: "Quota limit"
+                    )
+                    res.invalidKey -> GeminiConfig.markSlotInvalid(
+                        ctx,
+                        key,
+                        res.errorEn ?: "Invalid key"
+                    )
+                }
+            }
             HealthResult(
                 ok = false,
                 workingModel = null,
@@ -474,37 +608,11 @@ object GeminiCommandInterpreter {
         transport: Transport
     ): ChatResult {
         val started = SystemClock.elapsedRealtime()
-        val contents = JSONArray()
-        history.takeLast(8).forEach { turn ->
-            if (turn.text.isNotBlank()) {
-                contents.put(JSONObject().apply {
-                    put("role", if (turn.isUser) "user" else "model")
-                    put("parts", JSONArray().put(JSONObject().put("text", turn.text)))
-                })
-            }
-        }
-        contents.put(JSONObject().apply {
-            put("role", "user")
-            put("parts", JSONArray().put(JSONObject().put("text", userMessage)))
-        })
-
-        val body = JSONObject().apply {
-            put("system_instruction", JSONObject().apply {
-                put("parts", JSONArray().put(JSONObject().put(
-                    "text",
-                    "You are EMO, a warm, helpful bilingual (Bangla + English) phone assistant. Answer concisely and naturally in the same language the user writes in."
-                )))
-            })
-            put("contents", contents)
-            put("generationConfig", JSONObject().apply {
-                put("temperature", 0.5)
-                put("maxOutputTokens", 512)
-            })
-        }
-
-        val res = executeAcrossModels(ctx, key, body.toString(), transport)
+        val bodyJson = buildChatPayload(history, userMessage)
+        val res = executeAcrossModels(ctx, key, bodyJson, transport)
         val latency = (SystemClock.elapsedRealtime() - started).coerceAtLeast(1L)
         return if (res.ok && !res.text.isNullOrBlank()) {
+            if (ctx != null) GeminiConfig.markSlotSuccess(ctx, key, res.modelUsed ?: GeminiConfig.DEFAULT_MODEL)
             ChatResult(
                 ok = true,
                 replyText = res.text.trim(),
@@ -523,21 +631,232 @@ object GeminiCommandInterpreter {
         }
     }
 
-    private data class ExecutionOutcome(
+    internal fun chatWithAutoRouteSync(
+        ctx: Context,
+        history: List<ChatTurn>,
+        userMessage: String,
+        transport: Transport
+    ): ChatResult {
+        val started = SystemClock.elapsedRealtime()
+        val bodyJson = buildChatPayload(history, userMessage)
+        val res = executeWithAutoRoutingSync(ctx, bodyJson, transport)
+        val latency = (SystemClock.elapsedRealtime() - started).coerceAtLeast(1L)
+        return if (res.ok && !res.text.isNullOrBlank()) {
+            ChatResult(
+                ok = true,
+                replyText = res.text.trim(),
+                modelUsed = res.modelUsed,
+                latencyMs = latency,
+                httpCode = res.httpCode,
+                keyLabelUsed = res.keyLabelUsed,
+                rotatedFromLabel = res.rotatedFromLabel
+            )
+        } else {
+            ChatResult(
+                ok = false,
+                latencyMs = latency,
+                errorEn = res.errorEn ?: "No reply received from Gemini.",
+                errorBn = res.errorBn ?: "Gemini থেকে কোনো উত্তর আসেনি।",
+                httpCode = res.httpCode
+            )
+        }
+    }
+
+    private fun buildChatPayload(history: List<ChatTurn>, userMessage: String): String {
+        val contents = JSONArray()
+        history.filter { !it.isError && it.text.isNotBlank() }.takeLast(8).forEach { turn ->
+            contents.put(JSONObject().apply {
+                put("role", if (turn.isUser) "user" else "model")
+                put("parts", JSONArray().put(JSONObject().put("text", turn.text)))
+            })
+        }
+        contents.put(JSONObject().apply {
+            put("role", "user")
+            put("parts", JSONArray().put(JSONObject().put("text", userMessage)))
+        })
+
+        return JSONObject().apply {
+            put("system_instruction", JSONObject().apply {
+                put("parts", JSONArray().put(JSONObject().put(
+                    "text",
+                    "You are EMO, a warm, helpful bilingual (Bangla + English) phone assistant. Answer concisely and naturally in the same language the user writes in."
+                )))
+            })
+            put("contents", contents)
+            put("generationConfig", JSONObject().apply {
+                put("temperature", 0.5)
+                put("maxOutputTokens", 512)
+            })
+        }.toString()
+    }
+
+    internal data class ExecutionOutcome(
         val ok: Boolean,
         val text: String? = null,
         val modelUsed: String? = null,
         val httpCode: Int = 0,
         val errorEn: String? = null,
-        val errorBn: String? = null
+        val errorBn: String? = null,
+        val quotaExhausted: Boolean = false,
+        val invalidKey: Boolean = false,
+        val retryDelayMs: Long = GeminiConfig.DEFAULT_COOLDOWN_MS,
+        val keyLabelUsed: String? = null,
+        val rotatedFromLabel: String? = null
     )
+
+    internal fun isQuotaOrTokenLimitError(httpCode: Int, errBody: String): Boolean {
+        if (httpCode == 429) return true
+        val lower = errBody.lowercase()
+        return lower.contains("resource_exhausted") ||
+            lower.contains("quota") ||
+            lower.contains("rate limit") ||
+            lower.contains("rate_limit") ||
+            lower.contains("token limit") ||
+            lower.contains("tokens per") ||
+            lower.contains("too many requests") ||
+            lower.contains("limit exceeded")
+    }
+
+    internal fun isInvalidKeyError(httpCode: Int, errBody: String): Boolean {
+        if (httpCode == 401 || httpCode == 403) return true
+        if (httpCode == 400) {
+            return errBody.contains("API_KEY_INVALID", true) ||
+                errBody.contains("API key not valid", true) ||
+                errBody.contains("API key expired", true)
+        }
+        return false
+    }
+
+    internal fun parseRetryDelayMs(errBody: String): Long {
+        val m = Regex("""(?:retryDelay["']?\s*:\s*["']?|retry in\s+)(\d+(?:\.\d+)?)s""", RegexOption.IGNORE_CASE)
+            .find(errBody)
+        val sec = m?.groupValues?.getOrNull(1)?.toDoubleOrNull()
+        return if (sec != null && sec > 0.0) {
+            ((sec * 1000.0).toLong()).coerceIn(15_000L, 300_000L)
+        } else {
+            GeminiConfig.DEFAULT_COOLDOWN_MS
+        }
+    }
+
+    internal fun executeWithAutoRoutingSync(
+        ctx: Context,
+        primaryBodyJson: String,
+        transport: Transport,
+        fallbackBodyJson: String? = null
+    ): ExecutionOutcome {
+        val candidates = GeminiConfig.orderedCandidateSlots(ctx)
+        if (candidates.isEmpty()) {
+            val summary = GeminiConfig.poolSummary(ctx)
+            if (summary.cooldownCount > 0 && summary.soonestCooldownSec > 0) {
+                val sec = summary.soonestCooldownSec
+                return ExecutionOutcome(
+                    ok = false,
+                    httpCode = 429,
+                    quotaExhausted = true,
+                    errorEn = "All ${summary.totalUserKeys} API keys hit their token/quota limit. Auto-recovering in ${sec}s.",
+                    errorBn = "সব ${summary.totalUserKeys}টি API key-র টোকেন লিমিট শেষ। ${sec} সেকেন্ড পর আবার সচল হবে।"
+                )
+            }
+            return ExecutionOutcome(
+                ok = false,
+                errorEn = "No healthy Gemini API key available. Open API Vault to add or reset keys.",
+                errorBn = "কোনো সচল Gemini API key নেই। API Vault থেকে নতুন key যোগ বা রিসেট করুন।"
+            )
+        }
+
+        var firstRotatedFromLabel: String? = null
+        var lastRotationReasonEn = ""
+        var lastRotationReasonBn = ""
+        var lastRotationCooldownSec = 60
+        var lastFailure = ExecutionOutcome(ok = false)
+
+        for (index in candidates.indices) {
+            val slot = candidates[index]
+            val hasMoreKeys = index < candidates.lastIndex
+            val res = executeAcrossModels(
+                ctx = ctx,
+                key = slot.apiKey,
+                primaryBodyJson = primaryBodyJson,
+                transport = transport,
+                fallbackBodyJson = fallbackBodyJson,
+                stopImmediatelyOnQuota = hasMoreKeys
+            )
+            if (res.ok && !res.modelUsed.isNullOrBlank()) {
+                GeminiConfig.markSlotSuccess(ctx, slot.apiKey, res.modelUsed)
+                if (firstRotatedFromLabel != null && firstRotatedFromLabel != slot.label) {
+                    emitRotation(
+                        ctx,
+                        KeyRotationEvent(
+                            fromLabel = firstRotatedFromLabel,
+                            toLabel = slot.label,
+                            reasonEn = lastRotationReasonEn,
+                            reasonBn = lastRotationReasonBn,
+                            cooldownSec = lastRotationCooldownSec
+                        )
+                    )
+                }
+                return res.copy(
+                    keyLabelUsed = slot.label,
+                    rotatedFromLabel = firstRotatedFromLabel
+                )
+            }
+
+            lastFailure = res
+            if (res.quotaExhausted) {
+                GeminiConfig.markSlotCooldown(
+                    ctx,
+                    slot.apiKey,
+                    res.retryDelayMs,
+                    res.errorEn ?: "Token/quota limit"
+                )
+                if (firstRotatedFromLabel == null) firstRotatedFromLabel = slot.label
+                lastRotationReasonEn = "Token/quota limit reached"
+                lastRotationReasonBn = "টোকেন/কোটা লিমিট শেষ"
+                lastRotationCooldownSec = ((res.retryDelayMs + 999L) / 1000L).toInt()
+                AssistantLog.w("Auto-router: ${slot.label} hit quota/token limit -> routing to next key")
+                continue
+            }
+
+            if (res.invalidKey) {
+                GeminiConfig.markSlotInvalid(ctx, slot.apiKey, res.errorEn ?: "Invalid API key")
+                if (firstRotatedFromLabel == null) firstRotatedFromLabel = slot.label
+                lastRotationReasonEn = "Invalid or blocked key"
+                lastRotationReasonBn = "ভুল বা ব্লক করা key"
+                lastRotationCooldownSec = 0
+                AssistantLog.w("Auto-router: ${slot.label} invalid (${res.httpCode}) -> routing to next key")
+                continue
+            }
+
+            // Network or non-key transient error: still allow fallback if another key exists, otherwise fail cleanly
+            if (!hasMoreKeys) break
+        }
+
+        val summary = GeminiConfig.poolSummary(ctx)
+        val exhaustedSummaryEn = if (candidates.size >= 2 && lastFailure.quotaExhausted) {
+            val sec = summary.soonestCooldownSec.takeIf { it > 0 } ?: 60
+            "All ${candidates.size} API keys hit quota/token limits. Next key cools down in ${sec}s."
+        } else {
+            lastFailure.errorEn ?: "Gemini request failed"
+        }
+        val exhaustedSummaryBn = if (candidates.size >= 2 && lastFailure.quotaExhausted) {
+            val sec = summary.soonestCooldownSec.takeIf { it > 0 } ?: 60
+            "সবগুলো (${candidates.size}টি) API key-র লিমিট শেষ। ${sec} সেকেন্ড পর আবার চেষ্টা করুন।"
+        } else {
+            lastFailure.errorBn ?: "Gemini-র সাথে কাজ করা যায়নি।"
+        }
+        return lastFailure.copy(
+            errorEn = exhaustedSummaryEn,
+            errorBn = exhaustedSummaryBn
+        )
+    }
 
     private fun executeAcrossModels(
         ctx: Context?,
         key: String,
         primaryBodyJson: String,
         transport: Transport,
-        fallbackBodyJson: String? = null
+        fallbackBodyJson: String? = null,
+        stopImmediatelyOnQuota: Boolean = false
     ): ExecutionOutcome {
         val cleanKey = key.trim()
         val encodedKey = runCatching { URLEncoder.encode(cleanKey, "UTF-8") }.getOrDefault(cleanKey)
@@ -548,6 +867,9 @@ object GeminiCommandInterpreter {
         var lastCode = 0
         var lastErrBody = ""
         var lastException: Exception? = null
+        var sawQuota = false
+        var sawInvalidKey = false
+        var retryDelayMs = GeminiConfig.DEFAULT_COOLDOWN_MS
 
         while (queue.isNotEmpty()) {
             val model = queue.removeFirst()
@@ -583,25 +905,23 @@ object GeminiCommandInterpreter {
 
                     AssistantLog.w("Gemini ($model) HTTP ${resp.code}: ${resp.errorBody.take(200)}")
 
-                    // Bad Request (400) — check if invalid API key vs schema issue
-                    if (resp.code == 400) {
-                        val isKeyError = resp.errorBody.contains("API_KEY_INVALID", true) ||
-                            resp.errorBody.contains("API key not valid", true)
-                        if (isKeyError) {
-                            if (ctx != null) GeminiConfig.clearCachedModel(ctx)
-                            stopAllAttempts = true
-                            break
-                        }
-                        // If schema failed on first attempt and we have a schema-free payload, retry same model!
-                        if (idx == 0 && fallbackBodyJson != null) {
-                            continue
-                        }
+                    if (isInvalidKeyError(resp.code, resp.errorBody)) {
+                        if (ctx != null) GeminiConfig.clearCachedModel(ctx)
+                        sawInvalidKey = true
+                        stopAllAttempts = true
+                        break
                     }
 
-                    // 401 / 403 -> key invalid / permission denied, stop cascade
-                    if (resp.code == 401 || resp.code == 403) {
-                        if (ctx != null) GeminiConfig.clearCachedModel(ctx)
-                        stopAllAttempts = true
+                    if (resp.code == 400 && idx == 0 && fallbackBodyJson != null) {
+                        continue
+                    }
+
+                    if (isQuotaOrTokenLimitError(resp.code, resp.errorBody)) {
+                        sawQuota = true
+                        retryDelayMs = parseRetryDelayMs(resp.errorBody)
+                        if (stopImmediatelyOnQuota) {
+                            stopAllAttempts = true
+                        }
                         break
                     }
 
@@ -612,7 +932,6 @@ object GeminiCommandInterpreter {
                             if (m !in tried && !queue.contains(m)) queue.addLast(m)
                         }
                     }
-                    // Break inner payload loop and try next model (covers 404, 429 rate limit, 503 overloaded)
                     break
                 } catch (e: Exception) {
                     lastException = e
@@ -628,7 +947,10 @@ object GeminiCommandInterpreter {
             ok = false,
             httpCode = lastCode,
             errorEn = en,
-            errorBn = bn
+            errorBn = bn,
+            quotaExhausted = sawQuota,
+            invalidKey = sawInvalidKey,
+            retryDelayMs = retryDelayMs
         )
     }
 
@@ -654,7 +976,7 @@ object GeminiCommandInterpreter {
         val detail = apiMsg.take(120)
 
         return when {
-            code == 400 && (errBody.contains("API_KEY_INVALID", true) || errBody.contains("API key not valid", true)) ->
+            code == 400 && isInvalidKeyError(code, errBody) ->
                 "Invalid Gemini API Key. Check and paste a valid AI Studio key." to
                     "Gemini API Key টি সঠিক নয়। Google AI Studio থেকে সঠিক key দিন।"
             code == 401 || code == 403 ->
@@ -663,9 +985,9 @@ object GeminiCommandInterpreter {
             code == 404 ->
                 "No compatible Gemini model found for this key (HTTP 404)." to
                     "এই API Key-এর জন্য উপযুক্ত Gemini মডেল পাওয়া যায়নি (HTTP 404)।"
-            code == 429 ->
-                "Free-tier rate limit / quota exceeded (HTTP 429). Wait 30-60s and retry." to
-                    "Free-tier লিমিট বা কোটা শেষ (HTTP 429)। ৩০-৬০ সেকেন্ড পরে আবার চেষ্টা করুন।"
+            code == 429 || isQuotaOrTokenLimitError(code, errBody) ->
+                "Token/quota limit reached (HTTP 429). Wait or add another API key." to
+                    "টোকেন/কোটা লিমিট শেষ (HTTP 429)। অপেক্ষা করুন অথবা আরেকটি API key যোগ করুন।"
             code >= 500 ->
                 "Gemini server temporarily busy (HTTP $code). Retry shortly." to
                     "Gemini সার্ভার এখন ব্যস্ত (HTTP $code)। কিছুক্ষণ পর চেষ্টা করুন।"
@@ -880,7 +1202,355 @@ object GeminiCommandInterpreter {
         else -> null
     }
 
+    internal fun runOnMain(block: () -> Unit) = postMain(block)
+
     private fun postMain(block: () -> Unit) {
         Handler(Looper.getMainLooper()).post(block)
+    }
+
+    // ------------------------------------------------------------ Batch Typo Fix, Smart Replies & AFK Chat Agent
+
+    data class BatchTypoResult(
+        val ok: Boolean,
+        val corrections: Map<String, String> = emptyMap(),
+        val modelUsed: String? = null,
+        val keyLabelUsed: String? = null,
+        val errorEn: String? = null,
+        val errorBn: String? = null
+    )
+
+    data class SmartReplyResult(
+        val ok: Boolean,
+        val replies: List<String> = emptyList(),
+        val modelUsed: String? = null,
+        val keyLabelUsed: String? = null,
+        val errorEn: String? = null,
+        val errorBn: String? = null
+    )
+
+    data class AfkReplyResult(
+        val ok: Boolean,
+        val replyText: String = "",
+        val modelUsed: String? = null,
+        val keyLabelUsed: String? = null,
+        val rotatedFromLabel: String? = null,
+        val errorEn: String? = null,
+        val errorBn: String? = null
+    )
+
+    internal fun batchFixTyposWithAutoRouteSync(
+        ctx: Context,
+        words: List<String>,
+        transport: Transport = defaultTransport
+    ): BatchTypoResult {
+        if (words.isEmpty()) return BatchTypoResult(ok = true, corrections = emptyMap())
+        val payload = buildBatchTypoPayload(words)
+        val res = executeWithAutoRoutingSync(ctx, payload, transport)
+        if (!res.ok) {
+            return BatchTypoResult(
+                ok = false,
+                errorEn = res.errorEn,
+                errorBn = res.errorBn
+            )
+        }
+        val map = parseBatchTypoJson(res.text.orEmpty())
+        return BatchTypoResult(
+            ok = true,
+            corrections = map,
+            modelUsed = res.modelUsed,
+            keyLabelUsed = res.keyLabelUsed
+        )
+    }
+
+    internal fun buildBatchTypoPayload(words: List<String>): String {
+        val sysPrompt = """
+            You are a bilingual Bangla, Banglish (Romanized Bengali), and English keyboard spell-fixer.
+            Inspect the JSON array of words typed by a user. Return ONLY valid JSON:
+            {"corrections": {"wrong_word": "corrected_word"}}
+            Rules:
+            - Only include words that have an obvious spelling typo. Skip valid words, proper names, URLs, or intentional slang.
+            - Examples: "Tmake":"Tomake", "Bisas":"Bhisshas", "Languge":"Language", "সের":"স্যার", "আমমু":"আম্মু".
+            - Keep Bangla script words in Bangla script, Banglish in Latin, English in English.
+            - If all words look valid, return {"corrections": {}}.
+        """.trimIndent()
+        return JSONObject().apply {
+            put("system_instruction", JSONObject().apply {
+                put("parts", JSONArray().put(JSONObject().put("text", sysPrompt)))
+            })
+            put("contents", JSONArray().put(JSONObject().apply {
+                put("parts", JSONArray().put(JSONObject().put("text", JSONArray(words).toString())))
+            }))
+            put("generationConfig", JSONObject().apply {
+                put("responseMimeType", "application/json")
+                put("temperature", 0.1)
+                put("maxOutputTokens", 512)
+            })
+        }.toString()
+    }
+
+    internal fun parseBatchTypoJson(rawText: String): Map<String, String> = runCatching {
+        val clean = stripJsonFences(rawText)
+        val root = JSONObject(clean)
+        val mapObj = root.optJSONObject("corrections") ?: root
+        val out = LinkedHashMap<String, String>()
+        val keys = mapObj.keys()
+        while (keys.hasNext()) {
+            val k = keys.next().trim()
+            val v = mapObj.optString(k, "").trim()
+            if (k.isNotEmpty() && v.isNotEmpty() && k != v && !v.startsWith("{")) {
+                out[k] = v
+            }
+        }
+        out
+    }.getOrDefault(emptyMap())
+
+    fun suggestChatReplies(
+        ctx: Context,
+        incomingMessages: List<String>,
+        partnerName: String? = null,
+        draftText: String? = null,
+        isBanglaKeyboard: Boolean = false,
+        onResult: (SmartReplyResult) -> Unit
+    ) {
+        val summary = GeminiConfig.poolSummary(ctx)
+        if (!GeminiConfig.hasKey(ctx) && summary.totalUserKeys == 0) {
+            postMain {
+                onResult(
+                    SmartReplyResult(
+                        ok = false,
+                        errorEn = "Add a Gemini API key in Control Center to use AI Reply.",
+                        errorBn = "AI Reply চালাতে Control Center-এ Gemini API key যোগ করুন।"
+                    )
+                )
+            }
+            return
+        }
+        Thread {
+            val res = suggestChatRepliesWithAutoRouteSync(
+                ctx = ctx,
+                incomingMessages = incomingMessages,
+                partnerName = partnerName,
+                draftText = draftText,
+                isBanglaKeyboard = isBanglaKeyboard,
+                transport = defaultTransport
+            )
+            postMain { onResult(res) }
+        }.start()
+    }
+
+    internal fun suggestChatRepliesWithAutoRouteSync(
+        ctx: Context,
+        incomingMessages: List<String>,
+        partnerName: String?,
+        draftText: String?,
+        isBanglaKeyboard: Boolean,
+        transport: Transport = defaultTransport
+    ): SmartReplyResult {
+        val payload = buildSmartReplyPayload(incomingMessages, partnerName, draftText, isBanglaKeyboard)
+        val res = executeWithAutoRoutingSync(ctx, payload, transport)
+        if (!res.ok) {
+            return SmartReplyResult(ok = false, errorEn = res.errorEn, errorBn = res.errorBn)
+        }
+        val replies = parseSmartRepliesJson(res.text.orEmpty())
+        return if (replies.isNotEmpty()) {
+            SmartReplyResult(
+                ok = true,
+                replies = replies,
+                modelUsed = res.modelUsed,
+                keyLabelUsed = res.keyLabelUsed
+            )
+        } else {
+            SmartReplyResult(
+                ok = false,
+                errorEn = "No reply suggestions returned.",
+                errorBn = "কোনো রিপ্লাই সাজেশন পাওয়া যায়নি।"
+            )
+        }
+    }
+
+    internal fun buildSmartReplyPayload(
+        incomingMessages: List<String>,
+        partnerName: String?,
+        draftText: String?,
+        isBanglaKeyboard: Boolean
+    ): String {
+        val langRule = if (isBanglaKeyboard) {
+            "Match the incoming chat style, leaning Bangla script or natural Banglish if appropriate."
+        } else {
+            "Match the incoming chat language naturally (Banglish, Bangla, or English)."
+        }
+        val sysPrompt = """
+            You suggest 3 fast tap-to-send chat reply pills for a smartphone keyboard.
+            Return ONLY valid JSON: {"replies": ["reply 1", "reply 2", "reply 3"]}
+            Rules:
+            - Each reply must be concise (2 to 9 words), warm, natural casual texting style.
+            - $langRule
+            - Offer 3 varied intents (e.g. affirmative/engaged, brief wait/busy, friendly follow-up question).
+            - Never include quotes, numbering, or explanations.
+        """.trimIndent()
+        val ctxText = buildString {
+            if (!partnerName.isNullOrBlank()) append("Chat partner: ").append(partnerName).append('\n')
+            if (incomingMessages.isNotEmpty()) {
+                append("Recent visible messages:\n")
+                incomingMessages.takeLast(4).forEach { append("- ").append(it).append('\n') }
+            }
+            if (!draftText.isNullOrBlank()) {
+                append("User's current draft: ").append(draftText)
+            } else if (incomingMessages.isEmpty()) {
+                append("No incoming text detected; suggest 3 friendly conversation openers/replies.")
+            }
+        }
+        return JSONObject().apply {
+            put("system_instruction", JSONObject().apply {
+                put("parts", JSONArray().put(JSONObject().put("text", sysPrompt)))
+            })
+            put("contents", JSONArray().put(JSONObject().apply {
+                put("parts", JSONArray().put(JSONObject().put("text", ctxText)))
+            }))
+            put("generationConfig", JSONObject().apply {
+                put("responseMimeType", "application/json")
+                put("temperature", 0.65)
+                put("maxOutputTokens", 220)
+            })
+        }.toString()
+    }
+
+    internal fun parseSmartRepliesJson(rawText: String): List<String> = runCatching {
+        val clean = stripJsonFences(rawText)
+        val obj = JSONObject(clean)
+        val arr = obj.optJSONArray("replies") ?: return emptyList()
+        val out = ArrayList<String>(3)
+        for (i in 0 until arr.length()) {
+            val s = arr.optString(i, "").trim()
+            if (s.isNotEmpty() && out.size < 3 && !out.contains(s)) {
+                out.add(s)
+            }
+        }
+        out
+    }.getOrDefault(emptyList())
+
+    fun generateAfkReply(
+        ctx: Context,
+        partnerName: String?,
+        awayReason: String,
+        toneHint: String,
+        history: List<ChatTurn>,
+        latestIncoming: String,
+        onResult: (AfkReplyResult) -> Unit
+    ) {
+        val summary = GeminiConfig.poolSummary(ctx)
+        if (!GeminiConfig.hasKey(ctx) && summary.totalUserKeys == 0) {
+            postMain {
+                onResult(
+                    AfkReplyResult(
+                        ok = false,
+                        errorEn = "No Gemini API key available for AFK Auto-Chat.",
+                        errorBn = "AFK অটো-চ্যাটের জন্য Gemini API key নেই।"
+                    )
+                )
+            }
+            return
+        }
+        Thread {
+            val res = generateAfkReplyWithAutoRouteSync(
+                ctx = ctx,
+                partnerName = partnerName,
+                awayReason = awayReason,
+                toneHint = toneHint,
+                history = history,
+                latestIncoming = latestIncoming,
+                transport = defaultTransport
+            )
+            postMain { onResult(res) }
+        }.start()
+    }
+
+    internal fun generateAfkReplyWithAutoRouteSync(
+        ctx: Context,
+        partnerName: String?,
+        awayReason: String,
+        toneHint: String,
+        history: List<ChatTurn>,
+        latestIncoming: String,
+        transport: Transport = defaultTransport
+    ): AfkReplyResult {
+        val payload = buildAfkReplyPayload(partnerName, awayReason, toneHint, history, latestIncoming)
+        val res = executeWithAutoRoutingSync(ctx, payload, transport)
+        if (!res.ok) {
+            return AfkReplyResult(ok = false, errorEn = res.errorEn, errorBn = res.errorBn)
+        }
+        val raw = res.text.orEmpty().trim()
+        val reply = parseAfkReplyText(raw)
+        return if (reply.isNotBlank()) {
+            AfkReplyResult(
+                ok = true,
+                replyText = reply,
+                modelUsed = res.modelUsed,
+                keyLabelUsed = res.keyLabelUsed,
+                rotatedFromLabel = res.rotatedFromLabel
+            )
+        } else {
+            AfkReplyResult(
+                ok = false,
+                errorEn = "Empty AFK reply returned.",
+                errorBn = "খালি উত্তর এসেছে।"
+            )
+        }
+    }
+
+    internal fun buildAfkReplyPayload(
+        partnerName: String?,
+        awayReason: String,
+        toneHint: String,
+        history: List<ChatTurn>,
+        latestIncoming: String
+    ): String {
+        val sysPrompt = """
+            You are texting on behalf of the phone owner who stepped away briefly ($awayReason).
+            Your job is to keep the chat warm, natural, and alive until the owner returns.
+            Return ONLY JSON: {"reply": "your short natural text message"}
+            Critical Rules:
+            - Sound 100% like a real human friend texting — casual, brief (4 to 16 words), NO AI/bot disclaimers, NO robotic wording.
+            - Language/Tone preference: $toneHint. Mirror the other person's language style (if they text Banglish like "oi kotha", reply in natural Banglish like "hum achi ektu w8 koro"; if Bangla script, reply in natural casual Bangla; if English, reply in casual English).
+            - Gently hold the conversation: reassure them you're around ("w8 koro ektu"), calm frustration warmly if they get upset ("are rag korio na Hum bolo ki bolbe"), or ask what they wanted to say.
+            - Vary wording on follow-up turns; never repeat your previous message word-for-word.
+        """.trimIndent()
+
+        val contents = JSONArray()
+        history.filter { !it.isError && it.text.isNotBlank() }.takeLast(8).forEach { turn ->
+            contents.put(JSONObject().apply {
+                put("role", if (turn.isUser) "user" else "model")
+                put("parts", JSONArray().put(JSONObject().put("text", turn.text)))
+            })
+        }
+        val promptLine = buildString {
+            if (!partnerName.isNullOrBlank()) append("From ").append(partnerName).append(": ")
+            append(latestIncoming)
+        }
+        contents.put(JSONObject().apply {
+            put("role", "user")
+            put("parts", JSONArray().put(JSONObject().put("text", promptLine)))
+        })
+
+        return JSONObject().apply {
+            put("system_instruction", JSONObject().apply {
+                put("parts", JSONArray().put(JSONObject().put("text", sysPrompt)))
+            })
+            put("contents", contents)
+            put("generationConfig", JSONObject().apply {
+                put("responseMimeType", "application/json")
+                put("temperature", 0.72)
+                put("maxOutputTokens", 140)
+            })
+        }.toString()
+    }
+
+    internal fun parseAfkReplyText(rawText: String): String {
+        val clean = stripJsonFences(rawText)
+        val parsed = runCatching {
+            JSONObject(clean).optString("reply", "").trim()
+        }.getOrNull()
+        if (!parsed.isNullOrBlank()) return parsed
+        return clean.removePrefix("\"").removeSuffix("\"").trim()
     }
 }

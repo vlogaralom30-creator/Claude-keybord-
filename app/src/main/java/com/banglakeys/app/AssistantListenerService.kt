@@ -169,6 +169,18 @@ class AssistantListenerService : Service() {
 
     private val restart = Runnable { listenOnce() }
 
+    private val geminiRotationListener: (GeminiCommandInterpreter.KeyRotationEvent) -> Unit = { event ->
+        if (running) {
+            val isBn = AppLocale.isBangla(applicationContext)
+            val msg = if (isBn) {
+                "⚡ ${event.fromLabel} লিমিট শেষ → ${event.toLabel}-এ সুইচ হয়েছে"
+            } else {
+                "⚡ ${event.fromLabel} quota hit → Switched to ${event.toLabel}"
+            }
+            toast(msg)
+        }
+    }
+
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(AppLocale.wrap(newBase))
     }
@@ -218,10 +230,38 @@ class AssistantListenerService : Service() {
                         suggestion.label(AppLocale.isBangla(this))
                     )
                 },
-                onCycleLangClick = { cycleVoiceLanguageMode() }
+                onCycleLangClick = { cycleVoiceLanguageMode() },
+                onAfkToggleClick = {
+                    AfkAutoChatAgent.toggle(applicationContext)
+                    renderIdleOverlay()
+                },
+                onAfkPresetClick = { preset ->
+                    AfkAutoChatAgent.selectPreset(applicationContext, preset)
+                    if (!geminiInFlight && activeFlowJob?.isActive != true) {
+                        renderIdleOverlay()
+                    }
+                },
+                onAfkStopClick = {
+                    AfkAutoChatAgent.disarm(applicationContext, showToast = true)
+                    renderIdleOverlay()
+                }
             )
             running = true
             instance = this
+            AfkAutoChatAgent.loadSavedConfig(applicationContext)
+            GeminiCommandInterpreter.addRotationListener(geminiRotationListener)
+            serviceScope.launch {
+                AfkAutoChatAgent.state.collect {
+                    if (running && pendingCommand == null && activeFlowJob?.isActive != true && !geminiInFlight) {
+                        val cur = overlay.currentOverlayState()
+                        if (cur == null || cur is CommandOverlayManager.OverlayState.Dormant ||
+                            (cur is CommandOverlayManager.OverlayState.Listening && cur.partialText.isBlank())
+                        ) {
+                            renderIdleOverlay()
+                        }
+                    }
+                }
+            }
         }
 
         if (intent?.action == ACTION_TRIGGER_PTT) {
@@ -238,6 +278,7 @@ class AssistantListenerService : Service() {
     override fun onDestroy() {
         running = false
         instance = null
+        GeminiCommandInterpreter.removeRotationListener(geminiRotationListener)
         silentAudio.restore()
         EmoBrainHub.onIdleStandby()
         handler.removeCallbacksAndMessages(null)
@@ -310,6 +351,7 @@ class AssistantListenerService : Service() {
 
     private fun beginPttListening() {
         if (!running) return
+        AfkAutoChatAgent.onUserTouchOrTyping(applicationContext)
         paused = false
         pendingCommand = null
         pendingRemainingSteps = null
@@ -679,11 +721,18 @@ class AssistantListenerService : Service() {
                     is GeminiCommandInterpreter.PlanOutcome.Answer -> {
                         awakeUntil = SystemClock.elapsedRealtime() + AssistantConfig.AWAKE_WINDOW_MS
                         EmoBrainHub.onCommandSuccess(outcome.text)
+                        val badgeLabel = buildString {
+                            append(outcome.modelUsed)
+                            if (!outcome.keyLabelUsed.isNullOrBlank()) {
+                                append(" · ")
+                                append(outcome.keyLabelUsed)
+                            }
+                        }
                         overlay.renderQaWithAutoReset(
                             CommandOverlayManager.OverlayState.QaAnswer(
                                 questionText = fallbackQuery,
                                 answerText = outcome.text,
-                                modelLabel = outcome.modelUsed
+                                modelLabel = badgeLabel
                             ),
                             resetAfterMs = 11_000L
                         ) {

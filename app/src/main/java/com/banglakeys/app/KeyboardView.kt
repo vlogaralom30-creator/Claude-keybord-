@@ -45,10 +45,18 @@ class KeyboardView(context: Context) : View(context) {
     enum class QuickAction {
         EMOJI,
         NOTEPAD,
+        TEXT_EDIT,
+        NUMPAD,
         TRANSLATE,
         VOICE,
         ASSISTANT,
         SECRET,
+    }
+
+    enum class PanelMode {
+        KEYS,
+        TEXT_EDIT,
+        NUMBER_PAD,
     }
 
     interface Listener {
@@ -70,11 +78,29 @@ class KeyboardView(context: Context) : View(context) {
         fun onVoice()
         fun onAssistant()
         fun onEmojiToggle() {}
+        fun onTextEditToggle() {}
+        fun onNumPadToggle() {}
+        fun onEditLeft() {}
+        fun onEditRight() {}
+        fun onEditUp() {}
+        fun onEditDown() {}
+        fun onEditSelectToggle() {}
+        fun onEditSelectAll() {}
+        fun onEditCopy() {}
+        fun onEditPaste() {}
+        fun onEditHome() {}
+        fun onEditEnd() {}
+        fun onNumPadDigitModeToggle() {}
         fun onSecretToggle() {}
         fun onSecretContactCycle() {}
         fun onSecretCancel() {}
         fun onNoteEditSave() {}
         fun onNoteEditCancel() {}
+        fun onAiReplyClick() {}
+        fun onAiReplySelect(reply: String) {}
+        fun onAiReplyDismiss() {}
+        fun onAfkToggle() {}
+        fun onKeyInteractionForAfk() {}
     }
 
     var listener: Listener? = null
@@ -89,6 +115,10 @@ class KeyboardView(context: Context) : View(context) {
         object SecretContact : StripHit()
         object SecretCancel : StripHit()
         object EmoRecall : StripHit()
+        object AiReplyBtn : StripHit()
+        object AiReplyCancel : StripHit()
+        object AfkToggle : StripHit()
+        data class AiChoice(val index: Int) : StripHit()
         data class Word(val index: Int) : StripHit()
         data class Action(val action: QuickAction) : StripHit()
     }
@@ -108,8 +138,17 @@ class KeyboardView(context: Context) : View(context) {
 
     private var rows: List<List<Key>> = emptyList()
     private var boxRows: List<List<Box>> = emptyList()
+    private var panelMode: PanelMode = PanelMode.KEYS
+    private var textSelectActive = false
+    private var numPadBnDigits = false
     private var composing = ""
     private var suggestions: List<String> = emptyList()
+    private var highlightedTypoFixWord: String? = null
+    private var aiReplyMode = false
+    private var aiReplyLoading = false
+    private var aiReplies: List<String> = emptyList()
+    private var afkActive = false
+    private var afkPresetLabel = ""
     private var noteEditMode = false
     private var secretMode = false
     private var secretContact: String? = null
@@ -119,6 +158,11 @@ class KeyboardView(context: Context) : View(context) {
     private var secretContactRect = RectF()
     private var secretCancelRect = RectF()
     private var emoRecallRect = RectF()
+    private var aiReplyBtnRect = RectF()
+    private var aiReplyCancelRect = RectF()
+    private var aiReplyStatusRect = RectF()
+    private var aiReplyChoiceRects: List<RectF> = emptyList()
+    private var afkToggleRect = RectF()
     private var suggestionRects: List<RectF> = emptyList()
     private var quickActionRects: LinkedHashMap<QuickAction, RectF> = LinkedHashMap()
     private var stripDirty = true
@@ -247,9 +291,31 @@ class KeyboardView(context: Context) : View(context) {
         }
     }
 
-    fun setSuggestions(list: List<String>) {
-        if (suggestions != list) {
+    fun setSuggestions(list: List<String>, highlightedFix: String? = null) {
+        if (suggestions != list || highlightedTypoFixWord != highlightedFix) {
             suggestions = list
+            highlightedTypoFixWord = highlightedFix
+            stripDirty = true
+            updateStripRects()
+            invalidate()
+        }
+    }
+
+    fun setAiReplyState(active: Boolean, loading: Boolean = false, replies: List<String> = emptyList()) {
+        if (aiReplyMode != active || aiReplyLoading != loading || aiReplies != replies) {
+            aiReplyMode = active
+            aiReplyLoading = loading
+            aiReplies = replies
+            stripDirty = true
+            updateStripRects()
+            invalidate()
+        }
+    }
+
+    fun setAfkStatus(active: Boolean, presetLabel: String = "") {
+        if (afkActive != active || afkPresetLabel != presetLabel) {
+            afkActive = active
+            afkPresetLabel = presetLabel
             stripDirty = true
             updateStripRects()
             invalidate()
@@ -350,6 +416,44 @@ class KeyboardView(context: Context) : View(context) {
         }
         invalidate()
     }
+
+    fun setPanelMode(mode: PanelMode) {
+        if (panelMode != mode) {
+            panelMode = mode
+            cancelAll()
+            layoutKeys()
+            stripDirty = true
+            updateStripRects()
+            invalidate()
+        }
+    }
+
+    fun getPanelMode(): PanelMode = panelMode
+
+    fun setTextSelectActive(active: Boolean) {
+        if (textSelectActive != active) {
+            textSelectActive = active
+            if (panelMode == PanelMode.TEXT_EDIT) invalidate()
+        }
+    }
+
+    fun isTextSelectActive(): Boolean = textSelectActive
+
+    fun setNumPadBnDigits(bn: Boolean) {
+        if (numPadBnDigits != bn) {
+            numPadBnDigits = bn
+            if (panelMode == PanelMode.NUMBER_PAD) {
+                cancelAll()
+                layoutKeys()
+                invalidate()
+            }
+        }
+    }
+
+    fun isNumPadBnDigits(): Boolean = numPadBnDigits
+
+    fun panelBoxesForTest(): List<Pair<KeyType, RectF>> =
+        boxRows.flatten().map { it.key.type to RectF(it.rect) }
 
     // ---------------- theme ----------------
 
@@ -498,27 +602,153 @@ class KeyboardView(context: Context) : View(context) {
             return
         }
         val rh = rowH()
-        val out = ArrayList<List<Box>>()
-        for ((ri, row) in rows.withIndex()) {
-            var total = 0f
-            for (k in row) total += k.weight
-            val unit = (w - hPad * 2) / total
-            var x = hPad
-            val top = stripH + vPad + ri * rh
-            val list = ArrayList<Box>()
-            for (k in row) {
-                val kw = unit * k.weight
-                list.add(
-                    Box(
-                        k,
-                        RectF(x + gap / 2, top + gap / 2, x + kw - gap / 2, top + rh - gap / 2)
-                    )
-                )
-                x += kw
+        when (panelMode) {
+            PanelMode.KEYS -> {
+                val out = ArrayList<List<Box>>()
+                for ((ri, row) in rows.withIndex()) {
+                    var total = 0f
+                    for (k in row) total += k.weight
+                    val unit = (w - hPad * 2) / total
+                    var x = hPad
+                    val top = stripH + vPad + ri * rh
+                    val list = ArrayList<Box>()
+                    for (k in row) {
+                        val kw = unit * k.weight
+                        list.add(
+                            Box(
+                                k,
+                                RectF(x + gap / 2, top + gap / 2, x + kw - gap / 2, top + rh - gap / 2)
+                            )
+                        )
+                        x += kw
+                    }
+                    out.add(list)
+                }
+                boxRows = out
             }
-            out.add(list)
+            PanelMode.TEXT_EDIT -> layoutTextEditPanel(w, rh * max(rows.size, 1))
+            PanelMode.NUMBER_PAD -> layoutNumberPadPanel(w, rh * max(rows.size, 1))
         }
-        boxRows = out
+    }
+
+    private fun boxCell(key: Key, left: Float, top: Float, right: Float, bottom: Float): Box =
+        Box(key, RectF(left + gap / 2f, top + gap / 2f, right - gap / 2f, bottom - gap / 2f))
+
+    private fun layoutTextEditPanel(w: Float, areaH: Float) {
+        val isBn = AppLocale.isBangla(context)
+        val areaTop = stripH + vPad
+        val usableW = (w - hPad * 2f).coerceAtLeast(40f * d)
+        val rowH = areaH / 4f
+        val y0 = areaTop
+        val y1 = areaTop + rowH
+        val y2 = areaTop + rowH * 2f
+        val y3 = areaTop + rowH * 3f
+        val y4 = areaTop + areaH
+
+        // 4 columns: [< tall] [Up / Select / Down] [> tall] [Select All / Copy / Paste]
+        val colWeights = floatArrayOf(0.86f, 1.34f, 0.86f, 1.34f)
+        val sumW = colWeights.sum()
+        val xs = FloatArray(5)
+        xs[0] = hPad
+        for (i in 0 until 4) {
+            xs[i + 1] = xs[i] + usableW * (colWeights[i] / sumW)
+        }
+
+        val topRow = listOf(
+            boxCell(Key("<", KeyType.EDIT_LEFT), xs[0], y0, xs[1], y3),
+            boxCell(Key("^", KeyType.EDIT_UP), xs[1], y0, xs[2], y1),
+            boxCell(Key(">", KeyType.EDIT_RIGHT), xs[2], y0, xs[3], y3),
+            boxCell(Key(if (isBn) "সব সিলেক্ট" else "Select All", KeyType.EDIT_SELECT_ALL), xs[3], y0, xs[4], y1),
+        )
+        val midRow = listOf(
+            boxCell(Key(if (isBn) "সিলেক্ট" else "Select", KeyType.EDIT_SELECT), xs[1], y1, xs[2], y2),
+            boxCell(Key(if (isBn) "কপি" else "Copy", KeyType.EDIT_COPY), xs[3], y1, xs[4], y2),
+        )
+        val lowRow = listOf(
+            boxCell(Key("v", KeyType.EDIT_DOWN), xs[1], y2, xs[2], y3),
+            boxCell(Key(if (isBn) "পেস্ট" else "Paste", KeyType.EDIT_PASTE), xs[3], y2, xs[4], y3),
+        )
+
+        val bColW = usableW / 3f
+        val bottomRow = listOf(
+            boxCell(Key("|<", KeyType.EDIT_HOME), hPad, y3, hPad + bColW, y4),
+            boxCell(Key(">|", KeyType.EDIT_END), hPad + bColW, y3, hPad + bColW * 2f, y4),
+            boxCell(Key("⌫", KeyType.DELETE), hPad + bColW * 2f, y3, w - hPad, y4),
+        )
+        boxRows = listOf(topRow, midRow, lowRow, bottomRow)
+    }
+
+    private fun layoutNumberPadPanel(w: Float, areaH: Float) {
+        val areaTop = stripH + vPad
+        val usableW = (w - hPad * 2f).coerceAtLeast(40f * d)
+
+        // Top mini strip of alternate-script digits (Bangla ১-০ by default, or 1-0 when main is Bangla)
+        val miniH = min(areaH * 0.19f, 40f * d)
+        val altDigits = if (numPadBnDigits) "1234567890" else "১২৩৪৫৬৭৮৯০"
+        val miniW = usableW / 10f
+        val miniRow = altDigits.mapIndexed { i, ch ->
+            boxCell(
+                Key(ch.toString(), KeyType.CHAR),
+                hPad + i * miniW,
+                areaTop,
+                hPad + (i + 1) * miniW,
+                areaTop + miniH
+            )
+        }
+
+        val mainTop = areaTop + miniH
+        val mainH = (areaH - miniH).coerceAtLeast(40f * d)
+        val rH = mainH / 4f
+        val colWeights = floatArrayOf(0.84f, 1.24f, 1.24f, 1.24f, 1.04f)
+        val sumW = colWeights.sum()
+        val xs = FloatArray(6)
+        xs[0] = hPad
+        for (i in 0 until 5) {
+            xs[i + 1] = xs[i] + usableW * (colWeights[i] / sumW)
+        }
+
+        val mainDigits = if (numPadBnDigits) "১২৩৪৫৬৭৮৯০" else "1234567890"
+        val toggleLabel = if (numPadBnDigits) "123" else "১২৩"
+
+        // Column 0 top 3 rows split into 4 operator keys: + - * /
+        val ops = listOf("+", "-", "*", "/")
+        val opH = (rH * 3f) / 4f
+        val opRow = ops.mapIndexed { idx, op ->
+            boxCell(
+                Key(op, KeyType.CHAR),
+                xs[0],
+                mainTop + idx * opH,
+                xs[1],
+                mainTop + (idx + 1) * opH
+            )
+        }
+
+        val r0 = listOf(
+            boxCell(Key(mainDigits[0].toString()), xs[1], mainTop, xs[2], mainTop + rH),
+            boxCell(Key(mainDigits[1].toString()), xs[2], mainTop, xs[3], mainTop + rH),
+            boxCell(Key(mainDigits[2].toString()), xs[3], mainTop, xs[4], mainTop + rH),
+            boxCell(Key("%", alt = "৳"), xs[4], mainTop, xs[5], mainTop + rH),
+        )
+        val r1 = listOf(
+            boxCell(Key(mainDigits[3].toString()), xs[1], mainTop + rH, xs[2], mainTop + rH * 2f),
+            boxCell(Key(mainDigits[4].toString()), xs[2], mainTop + rH, xs[3], mainTop + rH * 2f),
+            boxCell(Key(mainDigits[5].toString()), xs[3], mainTop + rH, xs[4], mainTop + rH * 2f),
+            boxCell(Key(toggleLabel, KeyType.NUMPAD_TOGGLE_DIGITS), xs[4], mainTop + rH, xs[5], mainTop + rH * 2f),
+        )
+        val r2 = listOf(
+            boxCell(Key(mainDigits[6].toString()), xs[1], mainTop + rH * 2f, xs[2], mainTop + rH * 3f),
+            boxCell(Key(mainDigits[7].toString()), xs[2], mainTop + rH * 2f, xs[3], mainTop + rH * 3f),
+            boxCell(Key(mainDigits[8].toString()), xs[3], mainTop + rH * 2f, xs[4], mainTop + rH * 3f),
+            boxCell(Key("⌫", KeyType.DELETE), xs[4], mainTop + rH * 2f, xs[5], mainTop + rH * 3f),
+        )
+        val r3 = listOf(
+            boxCell(Key("ABC", KeyType.ABC), xs[0], mainTop + rH * 3f, xs[1], mainTop + rH * 4f),
+            boxCell(Key(".", alt = ","), xs[1], mainTop + rH * 3f, xs[2], mainTop + rH * 4f),
+            boxCell(Key(mainDigits[9].toString()), xs[2], mainTop + rH * 3f, xs[3], mainTop + rH * 4f),
+            boxCell(Key(" ", KeyType.SPACE), xs[3], mainTop + rH * 3f, xs[4], mainTop + rH * 4f),
+            boxCell(Key("ENTER", KeyType.ENTER), xs[4], mainTop + rH * 3f, xs[5], mainTop + rH * 4f),
+        )
+        boxRows = listOf(miniRow, opRow, r0, r1, r2, r3)
     }
 
     private fun showStripEmoRecall(): Boolean =
@@ -551,6 +781,11 @@ class KeyboardView(context: Context) : View(context) {
         secretContactRect.setEmpty()
         secretCancelRect.setEmpty()
         emoRecallRect.setEmpty()
+        aiReplyBtnRect.setEmpty()
+        aiReplyCancelRect.setEmpty()
+        aiReplyStatusRect.setEmpty()
+        aiReplyChoiceRects = emptyList()
+        afkToggleRect.setEmpty()
 
         if (noteEditMode) {
             suggestionRects = emptyList()
@@ -594,9 +829,32 @@ class KeyboardView(context: Context) : View(context) {
             return
         }
 
+        if (aiReplyMode && composing.isEmpty()) {
+            composingRect.setEmpty()
+            suggestionRects = emptyList()
+            val cancelW = 34f * d
+            val cancelLeft = (totalW - outerPad - cancelW).coerceAtLeast(outerPad + 60f * d)
+            aiReplyCancelRect.set(cancelLeft, top, totalW - outerPad, bottom)
+            val availW = (cancelLeft - pillGap - outerPad).coerceAtLeast(40f * d)
+            if (aiReplyLoading || aiReplies.isEmpty()) {
+                aiReplyStatusRect.set(outerPad, top, outerPad + availW, bottom)
+            } else {
+                val maxChips = if (totalW < 340f * d && aiReplies.size > 2) 2 else min(aiReplies.size, 3)
+                val gapPx = 4f * d
+                val itemW = (availW - gapPx * (maxChips - 1)) / maxChips
+                val list = ArrayList<RectF>(maxChips)
+                for (i in 0 until maxChips) {
+                    val left = outerPad + i * (itemW + gapPx)
+                    list.add(RectF(left, top, left + itemW, bottom))
+                }
+                aiReplyChoiceRects = list
+            }
+            return
+        }
+
         val showRecall = showStripEmoRecall()
         val rightEdge = if (showRecall) {
-            val recallW = 34f * d
+            val recallW = 32f * d
             val recallLeft = (totalW - outerPad - recallW).coerceAtLeast(outerPad + 40f * d)
             emoRecallRect.set(recallLeft, top, totalW - outerPad, bottom)
             (recallLeft - pillGap).coerceAtLeast(outerPad + 20f * d)
@@ -637,28 +895,43 @@ class KeyboardView(context: Context) : View(context) {
             }
             suggestionRects = rects
         } else {
-            // Idle মোড: বামে ৬টি Quick-Action Shortcut + ডানে Next-Word Pills + স্ক্রিনে থাকলে Recall Icon
+            // Idle মোড: ৮টি Quick-Action (Emoji, Notepad, Text Edit, Number Pad, Translate, Voice, EMO, Secret) + ✨AI + AFK + Next-Word Pills
             composingRect.setEmpty()
             val actions = QuickAction.values()
-            val compact = totalW < 360f * d || showRecall
-            val actionW = (if (compact) 25.5f else 28.5f) * d
-            val actionGap = (if (compact) 2.5f else 3.5f) * d
+            val compact = totalW < 388f * d || showRecall
+            val actionW = (if (compact) 21.5f else 24f) * d
+            val actionGap = (if (compact) 1.8f else 2.4f) * d
 
-            var curX = outerPad
+            var curX = outerPad - 2f * d
             for (action in actions) {
                 quickActionRects[action] = RectF(curX, top, curX + actionW, bottom)
                 curX += actionW + actionGap
             }
 
-            val startX = curX + 2f * d
-            val availW = rightEdge - startX
-            val maxIdleWords = if (compact || availW < 170f * d) 2 else 3
+            // ✨ AI Reply quick pill
+            val aiPillW = (if (compact) 37f else 44f) * d
+            curX += 1f * d
+            aiReplyBtnRect.set(curX, top, curX + aiPillW, bottom)
+            curX += aiPillW + 2.5f * d
+
+            // One-tap AFK Auto-Reply pill
+            val afkPillW = if (afkActive) (if (compact) 46f else 56f) * d else (if (compact) 33f else 38f) * d
+            afkToggleRect.set(curX, top, curX + afkPillW, bottom)
+            curX += afkPillW + 3f * d
+
+            val availW = rightEdge - curX
+            val maxIdleWords = when {
+                availW < 40f * d -> 0
+                availW < 118f * d -> 1
+                else -> 2
+            }
             val visCount = min(suggestions.size, maxIdleWords)
             val rects = ArrayList<RectF>(visCount)
-            if (visCount > 0 && availW > 36f * d) {
-                val itemW = (availW - pillGap * (visCount - 1)) / visCount
+            if (visCount > 0 && availW > 40f * d) {
+                val itemGap = 4f * d
+                val itemW = (availW - itemGap * (visCount - 1)) / visCount
                 for (i in 0 until visCount) {
-                    val left = startX + i * (itemW + pillGap)
+                    val left = curX + i * (itemW + itemGap)
                     rects.add(RectF(left, top, left + itemW, bottom))
                 }
             }
@@ -895,20 +1168,83 @@ class KeyboardView(context: Context) : View(context) {
             return
         }
 
+        // ১.৫) AI Reply Suggestion Strip মোড
+        if (aiReplyMode && composing.isEmpty()) {
+            if (!aiReplyStatusRect.isEmpty) {
+                paint.style = Paint.Style.FILL
+                paint.color = withAlpha(accentC, 34)
+                c.drawRoundRect(aiReplyStatusRect, pillRadius, pillRadius, paint)
+                strokePaint.color = accentC
+                strokePaint.strokeWidth = 1.0f * d
+                c.drawRoundRect(aiReplyStatusRect, pillRadius, pillRadius, strokePaint)
+                drawFittedPillText(
+                    c = c,
+                    text = if (isBn) "✨ EMO উত্তর তৈরি করছে…" else "✨ EMO thinking of replies…",
+                    rect = aiReplyStatusRect,
+                    color = accentC,
+                    bold = true,
+                    preferredSp = 12.5f
+                )
+            }
+            for (i in aiReplyChoiceRects.indices) {
+                if (i >= aiReplies.size) break
+                val r = aiReplyChoiceRects[i]
+                val pressed = isStripPressed(StripHit.AiChoice(i))
+                paint.style = Paint.Style.FILL
+                paint.color = if (pressed) pressC else badgeBgC
+                c.drawRoundRect(r, pillRadius, pillRadius, paint)
+                strokePaint.color = accentC
+                strokePaint.strokeWidth = 1.0f * d
+                c.drawRoundRect(r, pillRadius, pillRadius, strokePaint)
+                drawFittedPillText(
+                    c = c,
+                    text = aiReplies[i],
+                    rect = r,
+                    color = badgeTextC,
+                    bold = false,
+                    preferredSp = 12.5f
+                )
+            }
+            if (!aiReplyCancelRect.isEmpty) {
+                val pressed = isStripPressed(StripHit.AiReplyCancel)
+                paint.style = Paint.Style.FILL
+                paint.color = if (pressed) pressC else actionBgC
+                c.drawRoundRect(aiReplyCancelRect, pillRadius, pillRadius, paint)
+                strokePaint.color = pillStrokeC
+                strokePaint.strokeWidth = 0.8f * d
+                c.drawRoundRect(aiReplyCancelRect, pillRadius, pillRadius, strokePaint)
+                drawFittedPillText(c, "✕", aiReplyCancelRect, textC, bold = true, preferredSp = 12.5f)
+            }
+            return
+        }
+
         // ২) Quick Action Shortcut Pills (Idle মোডে)
         for ((action, rect) in quickActionRects) {
             val pressed = isStripPressed(StripHit.Action(action))
+            val isActiveMode = (action == QuickAction.TEXT_EDIT && panelMode == PanelMode.TEXT_EDIT) ||
+                (action == QuickAction.NUMPAD && panelMode == PanelMode.NUMBER_PAD)
             paint.style = Paint.Style.FILL
-            paint.color = if (pressed) pressC else actionBgC
+            paint.color = when {
+                pressed -> pressC
+                isActiveMode -> badgeBgC
+                else -> actionBgC
+            }
             c.drawRoundRect(rect, 11f * d, 11f * d, paint)
+            if (isActiveMode) {
+                strokePaint.color = accentC
+                strokePaint.strokeWidth = 1.25f * d
+                c.drawRoundRect(rect, 11f * d, 11f * d, strokePaint)
+            }
 
             val cx = rect.centerX()
             val cy = rect.centerY()
-            val fg = if (action == QuickAction.ASSISTANT || action == QuickAction.SECRET) accentC else textC
-            val stripScale = (0.88f * keyIconScale).coerceIn(0.72f, 1.08f)
+            val fg = if (isActiveMode || action == QuickAction.ASSISTANT || action == QuickAction.SECRET) accentC else textC
+            val stripScale = (0.78f * keyIconScale).coerceIn(0.65f, 1.0f)
             when (action) {
                 QuickAction.EMOJI -> drawEmojiIcon(c, cx, cy, fg, stripScale)
                 QuickAction.NOTEPAD -> drawNotepadIcon(c, cx, cy, fg, stripScale)
+                QuickAction.TEXT_EDIT -> drawTextEditIcon(c, cx, cy, fg, stripScale)
+                QuickAction.NUMPAD -> drawNumPadIcon(c, cx, cy, fg, stripScale)
                 QuickAction.TRANSLATE -> drawTranslateIcon(c, cx, cy, fg, stripScale)
                 QuickAction.VOICE -> drawMicIcon(c, cx, cy, fg, stripScale)
                 QuickAction.ASSISTANT -> drawAssistantIcon(c, cx, cy, fg, stripScale)
@@ -916,10 +1252,59 @@ class KeyboardView(context: Context) : View(context) {
             }
         }
 
+        // ২.৫) ✨ AI Reply Pill + One-Tap AFK Pill (Idle মোডে)
+        if (!aiReplyBtnRect.isEmpty) {
+            val pressed = isStripPressed(StripHit.AiReplyBtn)
+            paint.style = Paint.Style.FILL
+            paint.color = if (pressed) pressC else badgeBgC
+            c.drawRoundRect(aiReplyBtnRect, 11f * d, 11f * d, paint)
+            strokePaint.color = withAlpha(accentC, 190)
+            strokePaint.strokeWidth = 1.0f * d
+            c.drawRoundRect(aiReplyBtnRect, 11f * d, 11f * d, strokePaint)
+            drawFittedPillText(
+                c = c,
+                text = "✨AI",
+                rect = aiReplyBtnRect,
+                color = accentC,
+                bold = true,
+                preferredSp = 11.5f
+            )
+        }
+
+        if (!afkToggleRect.isEmpty) {
+            val pressed = isStripPressed(StripHit.AfkToggle)
+            val afkAmber = 0xFFFFC857.toInt()
+            paint.style = Paint.Style.FILL
+            paint.color = when {
+                pressed -> pressC
+                afkActive -> withAlpha(afkAmber, 58)
+                else -> actionBgC
+            }
+            c.drawRoundRect(afkToggleRect, 11f * d, 11f * d, paint)
+            strokePaint.color = if (afkActive) afkAmber else pillStrokeC
+            strokePaint.strokeWidth = if (afkActive) 1.25f * d else 0.8f * d
+            c.drawRoundRect(afkToggleRect, 11f * d, 11f * d, strokePaint)
+            val afkText = if (afkActive) {
+                if (afkPresetLabel.isNotBlank()) "●$afkPresetLabel" else "●AFK"
+            } else {
+                "AFK"
+            }
+            drawFittedPillText(
+                c = c,
+                text = afkText,
+                rect = afkToggleRect,
+                color = if (afkActive) afkAmber else hintC,
+                bold = afkActive,
+                preferredSp = 11f
+            )
+        }
+
         // ৩) Suggestion Word Pills
         for (i in suggestionRects.indices) {
             if (i >= suggestions.size) break
             val rect = suggestionRects[i]
+            val word = suggestions[i]
+            val isFixHighlight = highlightedTypoFixWord != null && word == highlightedTypoFixWord
             val pressed = isStripPressed(StripHit.Word(i))
 
             paint.style = Paint.Style.FILL
@@ -932,20 +1317,24 @@ class KeyboardView(context: Context) : View(context) {
                 )
                 paint.alpha = 255
             }
-            paint.color = if (pressed) pressC else pillC
+            paint.color = when {
+                pressed -> pressC
+                isFixHighlight -> badgeBgC
+                else -> pillC
+            }
             c.drawRoundRect(rect, pillRadius, pillRadius, paint)
 
-            strokePaint.color = pillStrokeC
-            strokePaint.strokeWidth = 0.8f * d
+            strokePaint.color = if (isFixHighlight) accentC else pillStrokeC
+            strokePaint.strokeWidth = if (isFixHighlight) 1.1f * d else 0.8f * d
             c.drawRoundRect(rect, pillRadius, pillRadius, strokePaint)
 
             drawFittedPillText(
                 c = c,
-                text = suggestions[i],
+                text = if (isFixHighlight) "✓ $word" else word,
                 rect = rect,
-                color = textC,
-                bold = false,
-                preferredSp = 15f
+                color = if (isFixHighlight) badgeTextC else textC,
+                bold = isFixHighlight,
+                preferredSp = 14.5f
             )
         }
 
@@ -1011,21 +1400,28 @@ class KeyboardView(context: Context) : View(context) {
         val pressed = isPressed(b)
         val isEnter = k.type == KeyType.ENTER
         val shiftActive = k.type == KeyType.SHIFT && shift != SHIFT_OFF
-        val functional = !(k.type == KeyType.CHAR || k.type == KeyType.SPACE || k.type == KeyType.SNIPPET)
+        val selectActive = k.type == KeyType.EDIT_SELECT && textSelectActive
+        val isPrimaryEditCard = k.type == KeyType.EDIT_LEFT || k.type == KeyType.EDIT_RIGHT ||
+            k.type == KeyType.EDIT_UP || k.type == KeyType.EDIT_DOWN ||
+            k.type == KeyType.EDIT_SELECT_ALL || k.type == KeyType.EDIT_COPY ||
+            k.type == KeyType.EDIT_PASTE || k.type == KeyType.EDIT_HOME ||
+            k.type == KeyType.EDIT_END
+        val functional = !(k.type == KeyType.CHAR || k.type == KeyType.SPACE || k.type == KeyType.SNIPPET || isPrimaryEditCard)
 
         val fill = when {
             pressed -> pressC
-            isEnter || shiftActive -> accentC
+            isEnter || shiftActive || selectActive -> accentC
             functional -> fnC
             else -> keyC
         }
 
-        drawKeyBody(c, b, fill, pressed, functional, isEnter || shiftActive)
+        drawKeyBody(c, b, fill, pressed, functional, isEnter || shiftActive || selectActive)
 
         val cx = b.rect.centerX()
         val cy = b.rect.centerY()
         val rh = b.rect.height()
-        val onAccent = isEnter || shiftActive
+        val rw = b.rect.width()
+        val onAccent = isEnter || shiftActive || selectActive
         val fg = if (onAccent) theme.onAccent else textC
 
         when (k.type) {
@@ -1040,18 +1436,52 @@ class KeyboardView(context: Context) : View(context) {
                 }
             }
             KeyType.SPACE -> {
-                val maxW = (b.rect.width() - 10f * d).coerceAtLeast(12f * d)
-                var size = min(rh * 0.30f * keyLabelScale, 14f * d * keyLabelScale)
-                val minSize = 9.5f * d
+                if (panelMode == PanelMode.NUMBER_PAD) {
+                    drawSpacebarIcon(c, cx, cy, hintC, keyIconScale)
+                } else {
+                    val maxW = (rw - 10f * d).coerceAtLeast(12f * d)
+                    var size = min(rh * 0.30f * keyLabelScale, 14f * d * keyLabelScale)
+                    val minSize = 9.5f * d
+                    textPaint.textSize = size
+                    while (size > minSize && textPaint.measureText(spaceLabel) > maxW) {
+                        size -= 0.5f * d
+                        textPaint.textSize = size
+                    }
+                    drawCentered(c, spaceLabel, cx, cy, size, hintC)
+                }
+            }
+            KeyType.EDIT_LEFT -> drawEditChevronIcon(c, cx, cy, fg, dir = 0, scale = keyIconScale)
+            KeyType.EDIT_RIGHT -> drawEditChevronIcon(c, cx, cy, fg, dir = 1, scale = keyIconScale)
+            KeyType.EDIT_UP -> drawEditChevronIcon(c, cx, cy, fg, dir = 2, scale = keyIconScale)
+            KeyType.EDIT_DOWN -> drawEditChevronIcon(c, cx, cy, fg, dir = 3, scale = keyIconScale)
+            KeyType.EDIT_HOME -> drawEditLineEndIcon(c, cx, cy, fg, toStart = true, scale = keyIconScale)
+            KeyType.EDIT_END -> drawEditLineEndIcon(c, cx, cy, fg, toStart = false, scale = keyIconScale)
+            KeyType.EDIT_SELECT,
+            KeyType.EDIT_SELECT_ALL,
+            KeyType.EDIT_COPY,
+            KeyType.EDIT_PASTE -> {
+                val maxW = (rw - 10f * d).coerceAtLeast(12f * d)
+                var size = min(rh * 0.33f * keyLabelScale, 15.5f * d * keyLabelScale)
+                val minSize = 10.5f * d
                 textPaint.textSize = size
-                while (size > minSize && textPaint.measureText(spaceLabel) > maxW) {
+                while (size > minSize && textPaint.measureText(k.label) > maxW) {
                     size -= 0.5f * d
                     textPaint.textSize = size
                 }
-                drawCentered(c, spaceLabel, cx, cy, size, hintC)
+                drawCentered(c, k.label, cx, cy, size, fg)
+            }
+            KeyType.NUMPAD_TOGGLE_DIGITS -> {
+                val maxW = (rw - 8f * d).coerceAtLeast(10f * d)
+                var size = min(rh * 0.33f * keyLabelScale, 15.5f * d * keyLabelScale)
+                val minSize = 10f * d
+                textPaint.textSize = size
+                while (size > minSize && textPaint.measureText(k.label) > maxW) {
+                    size -= 0.5f * d
+                    textPaint.textSize = size
+                }
+                drawCentered(c, k.label, cx, cy, size, fg)
             }
             KeyType.CHAR -> {
-                val rw = b.rect.width()
                 val label = displayLabel(k)
                 // Shift চালু থাকলে শিফট-অক্ষর নিজেই বড় করে দেখানো হয়, তাই হিন্ট লুকাই (Ridmik-এর মতো)
                 val alt = if (shift != SHIFT_OFF && k.shiftLabel != null) k.extras.firstOrNull() else k.alt
@@ -1486,6 +1916,105 @@ class KeyboardView(context: Context) : View(context) {
         c.drawCircle(cx, cy + s * 0.34f, 1.35f * d * scale, iconPaint)
     }
 
+    /** স্ট্রিপের Text Edit আইকন: বর্গাকার বর্ডার + মাঝে I-beam কার্সর ও < > নির্দেশক। */
+    private fun drawTextEditIcon(c: Canvas, cx: Float, cy: Float, color: Int, scale: Float = 1f) {
+        val s = 8.4f * d * scale
+        iconPaint.color = color
+        iconPaint.strokeWidth = 1.5f * d
+        iconPaint.style = Paint.Style.STROKE
+        c.drawRoundRect(cx - s, cy - s * 0.88f, cx + s, cy + s * 0.88f, 2.4f * d, 2.4f * d, iconPaint)
+        // Center I-beam cursor
+        c.drawLine(cx, cy - s * 0.48f, cx, cy + s * 0.48f, iconPaint)
+        c.drawLine(cx - s * 0.24f, cy - s * 0.48f, cx + s * 0.24f, cy - s * 0.48f, iconPaint)
+        c.drawLine(cx - s * 0.24f, cy + s * 0.48f, cx + s * 0.24f, cy + s * 0.48f, iconPaint)
+        // Tiny < and > chevrons
+        c.drawLine(cx - s * 0.38f, cy - s * 0.24f, cx - s * 0.66f, cy, iconPaint)
+        c.drawLine(cx - s * 0.66f, cy, cx - s * 0.38f, cy + s * 0.24f, iconPaint)
+        c.drawLine(cx + s * 0.38f, cy - s * 0.24f, cx + s * 0.66f, cy, iconPaint)
+        c.drawLine(cx + s * 0.66f, cy, cx + s * 0.38f, cy + s * 0.24f, iconPaint)
+    }
+
+    /** স্ট্রিপের Number Pad আইকন: গোল বর্ডার পিলের ভেতর "123"। */
+    private fun drawNumPadIcon(c: Canvas, cx: Float, cy: Float, color: Int, scale: Float = 1f) {
+        val w = 9.2f * d * scale
+        val h = 7.4f * d * scale
+        iconPaint.color = color
+        iconPaint.strokeWidth = 1.5f * d
+        iconPaint.style = Paint.Style.STROKE
+        c.drawRoundRect(cx - w, cy - h, cx + w, cy + h, 2.6f * d, 2.6f * d, iconPaint)
+        drawCentered(c, "123", cx, cy, 8.2f * d * scale, color)
+    }
+
+    /** Text Edit তীর আইকন: 0=Left, 1=Right, 2=Up, 3=Down */
+    private fun drawEditChevronIcon(c: Canvas, cx: Float, cy: Float, color: Int, dir: Int, scale: Float = 1f) {
+        val s = 6.2f * d * scale
+        iconPaint.color = color
+        iconPaint.strokeWidth = 2.1f * d
+        iconPaint.style = Paint.Style.STROKE
+        path.reset()
+        when (dir) {
+            0 -> {
+                path.moveTo(cx + s * 0.45f, cy - s)
+                path.lineTo(cx - s * 0.55f, cy)
+                path.lineTo(cx + s * 0.45f, cy + s)
+            }
+            1 -> {
+                path.moveTo(cx - s * 0.45f, cy - s)
+                path.lineTo(cx + s * 0.55f, cy)
+                path.lineTo(cx - s * 0.45f, cy + s)
+            }
+            2 -> {
+                path.moveTo(cx - s, cy + s * 0.45f)
+                path.lineTo(cx, cy - s * 0.55f)
+                path.lineTo(cx + s, cy + s * 0.45f)
+            }
+            else -> {
+                path.moveTo(cx - s, cy - s * 0.45f)
+                path.lineTo(cx, cy + s * 0.55f)
+                path.lineTo(cx + s, cy - s * 0.45f)
+            }
+        }
+        c.drawPath(path, iconPaint)
+    }
+
+    /** Text Edit লাইন শুরু (|<) এবং শেষ (>|) আইকন */
+    private fun drawEditLineEndIcon(c: Canvas, cx: Float, cy: Float, color: Int, toStart: Boolean, scale: Float = 1f) {
+        val s = 6.5f * d * scale
+        iconPaint.color = color
+        iconPaint.strokeWidth = 2.0f * d
+        iconPaint.style = Paint.Style.STROKE
+        if (toStart) {
+            c.drawLine(cx - s * 0.72f, cy - s * 0.85f, cx - s * 0.72f, cy + s * 0.85f, iconPaint)
+            path.reset()
+            path.moveTo(cx + s * 0.65f, cy - s * 0.8f)
+            path.lineTo(cx - s * 0.22f, cy)
+            path.lineTo(cx + s * 0.65f, cy + s * 0.8f)
+            c.drawPath(path, iconPaint)
+        } else {
+            path.reset()
+            path.moveTo(cx - s * 0.65f, cy - s * 0.8f)
+            path.lineTo(cx + s * 0.22f, cy)
+            path.lineTo(cx - s * 0.65f, cy + s * 0.8f)
+            c.drawPath(path, iconPaint)
+            c.drawLine(cx + s * 0.72f, cy - s * 0.85f, cx + s * 0.72f, cy + s * 0.85f, iconPaint)
+        }
+    }
+
+    /** Number Pad Spacebar আইকন (`|___|`) */
+    private fun drawSpacebarIcon(c: Canvas, cx: Float, cy: Float, color: Int, scale: Float = 1f) {
+        val w = 9.5f * d * scale
+        val h = 3.2f * d * scale
+        iconPaint.color = color
+        iconPaint.strokeWidth = 1.9f * d
+        iconPaint.style = Paint.Style.STROKE
+        path.reset()
+        path.moveTo(cx - w, cy - h)
+        path.lineTo(cx - w, cy + h)
+        path.lineTo(cx + w, cy + h)
+        path.lineTo(cx + w, cy - h)
+        c.drawPath(path, iconPaint)
+    }
+
     private fun drawPopups(c: Canvas, now: Long) {
         val sc = fx.popupScale(now)
         for (i in 0 until ptrs.size()) {
@@ -1612,6 +2141,19 @@ class KeyboardView(context: Context) : View(context) {
         if (!emoRecallRect.isEmpty && x in emoRecallRect.left..emoRecallRect.right) {
             return StripHit.EmoRecall
         }
+        if (!aiReplyCancelRect.isEmpty && x in aiReplyCancelRect.left..aiReplyCancelRect.right) {
+            return StripHit.AiReplyCancel
+        }
+        for (i in aiReplyChoiceRects.indices) {
+            val r = aiReplyChoiceRects[i]
+            if (x in r.left..r.right) return StripHit.AiChoice(i)
+        }
+        if (!aiReplyBtnRect.isEmpty && x in aiReplyBtnRect.left..aiReplyBtnRect.right) {
+            return StripHit.AiReplyBtn
+        }
+        if (!afkToggleRect.isEmpty && x in afkToggleRect.left..afkToggleRect.right) {
+            return StripHit.AfkToggle
+        }
         for ((action, rect) in quickActionRects) {
             if (x in rect.left..rect.right) return StripHit.Action(action)
         }
@@ -1624,16 +2166,34 @@ class KeyboardView(context: Context) : View(context) {
 
     private fun findKey(x: Float, y: Float): Box? {
         if (boxRows.isEmpty()) return null
-        val rh = rowH()
-        val ri = ((y - stripH - vPad) / rh).toInt().coerceIn(0, boxRows.size - 1)
+        if (panelMode == PanelMode.KEYS) {
+            val rh = rowH()
+            val ri = ((y - stripH - vPad) / rh).toInt().coerceIn(0, boxRows.size - 1)
+            var best: Box? = null
+            var bestDist = Float.MAX_VALUE
+            for (b in boxRows[ri]) {
+                if (b.key.type == KeyType.SPACER) continue
+                val dist = max(0f, abs(x - b.rect.centerX()) - b.rect.width() / 2f)
+                if (dist < bestDist) {
+                    bestDist = dist
+                    best = b
+                }
+            }
+            return best
+        }
         var best: Box? = null
-        var bestDist = Float.MAX_VALUE
-        for (b in boxRows[ri]) {
-            if (b.key.type == KeyType.SPACER) continue
-            val dist = max(0f, abs(x - b.rect.centerX()) - b.rect.width() / 2f)
-            if (dist < bestDist) {
-                bestDist = dist
-                best = b
+        var bestDist2 = Float.MAX_VALUE
+        for (row in boxRows) {
+            for (b in row) {
+                if (b.key.type == KeyType.SPACER) continue
+                if (b.rect.contains(x, y)) return b
+                val dx = max(0f, max(b.rect.left - x, x - b.rect.right))
+                val dy = max(0f, max(b.rect.top - y, y - b.rect.bottom))
+                val d2 = dx * dx + dy * dy
+                if (d2 < bestDist2) {
+                    bestDist2 = d2
+                    best = b
+                }
             }
         }
         return best
@@ -1655,6 +2215,7 @@ class KeyboardView(context: Context) : View(context) {
         val p = Ptr(b, inStrip = false)
         ptrs.put(id, p)
         if (b != null) {
+            listener?.onKeyInteractionForAfk()
             if (Themes.isEmoThemeId(theme.id) && width > 0 && height > stripH) {
                 val padAreaH = (height - stripH).coerceAtLeast(1f)
                 val nx = ((x - width / 2f) / (width / 2f)).coerceIn(-1f, 1f)
@@ -1674,7 +2235,27 @@ class KeyboardView(context: Context) : View(context) {
                 KeyType.DELETE -> {
                     p.consumed = true
                     listener?.onDelete()
-                    scheduleRepeat(p)
+                    scheduleRepeat(p) { listener?.onDelete() }
+                }
+                KeyType.EDIT_LEFT -> {
+                    p.consumed = true
+                    listener?.onEditLeft()
+                    scheduleRepeat(p) { listener?.onEditLeft() }
+                }
+                KeyType.EDIT_RIGHT -> {
+                    p.consumed = true
+                    listener?.onEditRight()
+                    scheduleRepeat(p) { listener?.onEditRight() }
+                }
+                KeyType.EDIT_UP -> {
+                    p.consumed = true
+                    listener?.onEditUp()
+                    scheduleRepeat(p) { listener?.onEditUp() }
+                }
+                KeyType.EDIT_DOWN -> {
+                    p.consumed = true
+                    listener?.onEditDown()
+                    scheduleRepeat(p) { listener?.onEditDown() }
                 }
                 KeyType.CHAR -> if (b.key.alt != null) scheduleLong(p)
                 KeyType.SPACE -> scheduleLong(p)
@@ -1762,6 +2343,25 @@ class KeyboardView(context: Context) : View(context) {
                         stripDirty = true
                         updateStripRects()
                     }
+                    StripHit.AiReplyBtn -> {
+                        listener?.onFeedback()
+                        listener?.onAiReplyClick()
+                    }
+                    StripHit.AiReplyCancel -> {
+                        listener?.onFeedback()
+                        listener?.onAiReplyDismiss()
+                    }
+                    StripHit.AfkToggle -> {
+                        listener?.onFeedback()
+                        listener?.onAfkToggle()
+                    }
+                    is StripHit.AiChoice -> {
+                        val reply = aiReplies.getOrNull(hit.index)
+                        if (reply != null) {
+                            listener?.onFeedback()
+                            listener?.onAiReplySelect(reply)
+                        }
+                    }
                     is StripHit.Word -> {
                         val word = suggestions.getOrNull(hit.index)
                         if (word != null) {
@@ -1774,6 +2374,8 @@ class KeyboardView(context: Context) : View(context) {
                         when (hit.action) {
                             QuickAction.EMOJI -> listener?.onEmojiToggle()
                             QuickAction.NOTEPAD -> listener?.onNotepad()
+                            QuickAction.TEXT_EDIT -> listener?.onTextEditToggle()
+                            QuickAction.NUMPAD -> listener?.onNumPadToggle()
                             QuickAction.TRANSLATE -> listener?.onTranslate()
                             QuickAction.VOICE -> listener?.onVoice()
                             QuickAction.ASSISTANT -> listener?.onAssistant()
@@ -1804,13 +2406,13 @@ class KeyboardView(context: Context) : View(context) {
         handler.postDelayed(r, 420L)
     }
 
-    private fun scheduleRepeat(p: Ptr) {
+    private fun scheduleRepeat(p: Ptr, onRepeat: () -> Unit) {
         val r = object : Runnable {
             override fun run() {
                 if (Themes.isEmoThemeId(theme.id)) {
                     emoAnimator.onKeyTap(0.8f, 0.5f, isBackspace = true)
                 }
-                listener?.onDelete()
+                onRepeat()
                 handler.postDelayed(this, 45L)
             }
         }
@@ -1931,6 +2533,17 @@ class KeyboardView(context: Context) : View(context) {
             KeyType.MIC -> l.onVoice()
             KeyType.ASSISTANT -> l.onAssistant()
             KeyType.SECRET -> l.onSecretToggle()
+            KeyType.EDIT_LEFT -> l.onEditLeft()
+            KeyType.EDIT_RIGHT -> l.onEditRight()
+            KeyType.EDIT_UP -> l.onEditUp()
+            KeyType.EDIT_DOWN -> l.onEditDown()
+            KeyType.EDIT_SELECT -> l.onEditSelectToggle()
+            KeyType.EDIT_SELECT_ALL -> l.onEditSelectAll()
+            KeyType.EDIT_COPY -> l.onEditCopy()
+            KeyType.EDIT_PASTE -> l.onEditPaste()
+            KeyType.EDIT_HOME -> l.onEditHome()
+            KeyType.EDIT_END -> l.onEditEnd()
+            KeyType.NUMPAD_TOGGLE_DIGITS -> l.onNumPadDigitModeToggle()
             KeyType.SHIFT -> {
                 val now = SystemClock.uptimeMillis()
                 shift = when {

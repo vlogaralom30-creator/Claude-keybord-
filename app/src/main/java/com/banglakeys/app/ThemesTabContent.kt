@@ -33,6 +33,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +61,8 @@ fun ThemesTabContent(
   val ctx = LocalContext.current
   val resolvedTheme = remember(refreshKey, appearance.activeThemeId) { ThemeStore.resolve(ctx) }
   val activeIconVariant = remember(appearance) { LauncherIconController.resolveDesiredVariant(appearance) }
+  val pendingIconKey by LauncherIconController.pendingVariantKey.collectAsState()
+  val hasPendingExitUpdate = pendingIconKey != null || LauncherIconController.hasPendingUpdate(ctx, activeIconVariant)
 
   Column(
     verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -144,15 +148,25 @@ fun ThemesTabContent(
                 fontWeight = FontWeight.Medium,
               )
               Text(
-                text = if (appearance.syncAppIconWithEmo) {
-                  if (isBn) "সক্রিয়: ${activeIconVariant.label(true)} (হোম-স্ক্রিন আইকন অটো বদলায়)"
-                  else "Active: ${activeIconVariant.label(false)} (auto-updates home icon)"
-                } else {
-                  if (isBn) "ম্যানুয়াল আইকন: ${activeIconVariant.label(true)}"
-                  else "Manual icon: ${activeIconVariant.label(false)}"
+                text = when {
+                  hasPendingExitUpdate -> if (isBn) {
+                    "নির্বাচিত: ${activeIconVariant.label(true)} (অ্যাপ থেকে বের হলেই আইকন আপডেট হবে)"
+                  } else {
+                    "Selected: ${activeIconVariant.label(false)} (updates home icon when you exit)"
+                  }
+                  appearance.syncAppIconWithEmo -> if (isBn) {
+                    "সক্রিয়: ${activeIconVariant.label(true)} (বের হলে অটো আপডেট হয়)"
+                  } else {
+                    "Active: ${activeIconVariant.label(false)} (auto-updates on exit)"
+                  }
+                  else -> if (isBn) {
+                    "ম্যানুয়াল আইকন: ${activeIconVariant.label(true)}"
+                  } else {
+                    "Manual icon: ${activeIconVariant.label(false)}"
+                  }
                 },
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (hasPendingExitUpdate) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
               )
             }
           }
@@ -162,8 +176,8 @@ fun ThemesTabContent(
               AppAppearancePrefs.setSyncAppIconWithEmo(ctx, enabled, applyIconNow = true)
               val nextVariant = LauncherIconController.resolveDesiredVariant(AppAppearancePrefs.state.value)
               onShowMessage(
-                if (isBn) "অ্যাপ আইকন আপডেট হয়েছে: ${nextVariant.label(true)}"
-                else "App icon updated to ${nextVariant.label(false)}"
+                if (isBn) "অ্যাপ আইকন সেভ হয়েছে: ${nextVariant.label(true)} — বের হলেই আপডেট হবে"
+                else "Saved ${nextVariant.label(false)} — home icon updates after you leave the app"
               )
               onChanged()
             },
@@ -213,8 +227,8 @@ fun ThemesTabContent(
                   EmoBrainHub.triggerTapHop()
                   Toast.makeText(
                     ctx,
-                    if (isBn) "হোম-স্ক্রিন আইকন: ${variant.label(true)}"
-                    else "Launcher icon: ${variant.label(false)}",
+                    if (isBn) "আইকন সেভ হয়েছে: ${variant.label(true)} — বের হলেই আপডেট হবে"
+                    else "Saved ${variant.label(false)} — home icon will update when you exit",
                     Toast.LENGTH_SHORT
                   ).show()
                   onChanged()
