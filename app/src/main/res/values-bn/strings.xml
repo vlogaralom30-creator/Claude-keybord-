@@ -83,4 +83,9 @@
     <string name="keyboard_info_title">কিবোর্ডের তথ্য ও যাচাইকৃত বিবরণ</string>
     <string name="keyboard_info_badge">নিরাপদ যাচাইকৃত</string>
     <string name="keyboard_info_reviews_title">৪.৯ ★ · ১,৮৫০+ রিভিউ</string>
+    <string name="nav_home">হোম</string>
+    <string name="nav_themes">থিম</string>
+    <string name="nav_size">সাইজ</string>
+    <string name="nav_others">অন্যান্য</string>
+    <string name="tour_button">ট্যুর</string>
 </resources>

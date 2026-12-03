@@ -38,6 +38,8 @@ class CommandExecutor(private val appCtx: Context) {
         is Command.ChromeNavigate,
         is Command.InAppSearch,
         is Command.AppAction,
+        is Command.ScrollAndInspect,
+        Command.PlayMostViewedOnScreen,
         Command.TakePhoto -> true
         else -> false
     }
@@ -75,6 +77,10 @@ class CommandExecutor(private val appCtx: Context) {
             }
             is Command.AppAction ->
                 flowRunner.runAppScreenAction(cmd.appKey, cmd.action, cmd.text, onProgress)
+            is Command.ScrollAndInspect ->
+                flowRunner.runScrollAndInspect(cmd.scrolls, cmd.dir, onProgress)
+            Command.PlayMostViewedOnScreen ->
+                flowRunner.runPlayMostViewedOnScreen(onProgress)
             Command.TakePhoto -> {
                 onProgress(pick("Opening camera…", "ক্যামেরা খোলা হচ্ছে…"))
                 val cam = Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
@@ -171,7 +177,9 @@ class CommandExecutor(private val appCtx: Context) {
             is Command.AppMessage,
             is Command.ChromeNavigate,
             is Command.InAppSearch,
-            is Command.AppAction -> return "⏳ async flow"
+            is Command.AppAction,
+            is Command.ScrollAndInspect,
+            Command.PlayMostViewedOnScreen -> return "⏳ async flow"
         }
         AssistantMemory.shared.recordExecution(cmd, svc?.foregroundPackage().orEmpty())
         return result

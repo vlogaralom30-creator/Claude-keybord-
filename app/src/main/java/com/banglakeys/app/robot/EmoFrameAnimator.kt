@@ -245,6 +245,7 @@ class EmoFrameAnimator(
         externalPetWiggleAtMs: Long = -10_000L,
         emoForm: EmoForm = if (skin == RobotBodySkin.LAVENDER_3D) EmoForm.PURPLE_BODY else EmoForm.BLUE_BODY,
         forcedProp: EmoProp? = null,
+        backdropScale: Float = 1f,
     ) {
         if (areaW <= 0f || areaH <= 0f) return
         val now = nowMs()
@@ -424,13 +425,14 @@ class EmoFrameAnimator(
             else -> areaH * 0.02f
         }
         val hRatio = if (emoForm == EmoForm.PURPLE_BODY || emoForm == EmoForm.BLUE_BODY) 0.90f else 0.88f
+        val safeScale = backdropScale.coerceIn(0.65f, 1.30f)
         EmoCompanionRenderer.draw(
             form = emoForm,
             canvas = canvas,
             cx = drawCx,
             cy = drawCy + cyOffset,
-            maxW = areaW * 0.88f,
-            maxH = areaH * hRatio,
+            maxW = areaW * 0.88f * safeScale,
+            maxH = areaH * hRatio * safeScale,
             pose = curPose,
             hdEyesEnabled = useHdEyes,
             hdStyle = activeHdStyle,

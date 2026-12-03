@@ -59,16 +59,151 @@
         android:theme="@style/Theme.MyApplication">
 
         <activity
-            android:name=".MainActivity"
+            android:name="com.example.MainActivity"
             android:exported="true"
             android:label="@string/app_name"
             android:theme="@style/Theme.EmoOpen"
-            android:windowSoftInputMode="adjustResize">
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity-alias
+            android:name="com.example.LauncherDefault"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_round"
+            android:targetActivity="com.example.MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
+
+        <activity-alias
+            android:name="com.example.LauncherPurple"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_emo_purple"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_emo_purple_round"
+            android:targetActivity="com.example.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name="com.example.LauncherBlue"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_emo_blue"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_emo_blue_round"
+            android:targetActivity="com.example.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name="com.example.LauncherOldRobo"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_emo_robo"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_emo_robo_round"
+            android:targetActivity="com.example.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name="com.example.LauncherSlime"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_emo_slime"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_emo_slime_round"
+            android:targetActivity="com.example.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name="com.example.LauncherNumi"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_emo_numi"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_emo_numi_round"
+            android:targetActivity="com.example.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name="com.example.LauncherEve"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_emo_eve"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_emo_eve_round"
+            android:targetActivity="com.example.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name="com.example.LauncherZuki"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_emo_zuki"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_emo_zuki_round"
+            android:targetActivity="com.example.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name="com.example.LauncherGhostie"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_emo_ghostie"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_emo_ghostie_round"
+            android:targetActivity="com.example.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name="com.example.LauncherCloudie"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_emo_cloudie"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_emo_cloudie_round"
+            android:targetActivity="com.example.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <activity
             android:name="com.banglakeys.app.NotepadActivity"

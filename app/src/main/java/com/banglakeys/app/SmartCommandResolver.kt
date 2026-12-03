@@ -50,6 +50,7 @@ object SmartCommandResolver {
         "photo", "picture", "selfie",
         "alarm", "timer", "minute", "minutes", "second", "seconds", "hour", "hours",
         "navigate", "directions", "google", "song", "music", "note", "save", "email", "sms",
+        "views", "view", "viewed", "highest", "sobcheye", "konta", "sheta", "dekho", "browse",
         // Popular apps
         "tiktok", "facebook", "instagram", "insta", "chrome", "browser", "gmail", "maps",
         "claude", "chatgpt", "gemini", "imo", "whatsapp", "messenger", "telegram"
@@ -111,7 +112,15 @@ object SmartCommandResolver {
         "falo" to "follow",
         "folow" to "follow",
         "koment" to "comment",
-        "tiktak" to "tiktok"
+        "tiktak" to "tiktok",
+        "opan" to "open",
+        "viu" to "views",
+        "vius" to "views",
+        "doreamon" to "doraemon",
+        "shobcheye" to "sobcheye",
+        "sbcheye" to "sobcheye",
+        "deko" to "dekho",
+        "dekaw" to "dekho"
     )
 
     private val BANGLA_SPELLING_MAP: Map<String, String> = mapOf(
@@ -418,7 +427,8 @@ object SmartCommandResolver {
         is Command.CreateFolder, is Command.CreateFile -> 30
         is Command.SetAlarm, is Command.SetTimer, is Command.WriteEmail, is Command.WriteSms -> 25
         is Command.YoutubeSearch, is Command.Navigate, is Command.WebSearch, is Command.PlaySong,
-        is Command.PlayScreenItem, is Command.MediaStep -> 20
+        is Command.PlayScreenItem, is Command.MediaStep, is Command.ScrollAndInspect,
+        Command.PlayMostViewedOnScreen -> 22
         is Command.OpenApp -> if (AppResolver.isKnownAppName(cmd.name)) 350 else 10
         is Command.Call -> 10
         else -> 5
@@ -442,6 +452,16 @@ object SmartCommandResolver {
                 Dir.LEFT -> if (isBangla) "বামে Swipe" else "Swipe left"
                 Dir.RIGHT -> if (isBangla) "ডানে Swipe" else "Swipe right"
             }
+        }
+        is Command.ScrollAndInspect -> if (isBangla) {
+            "স্ক্রল করে ফিড দেখা (${cmd.scrolls}x)"
+        } else {
+            "Scroll & inspect feed (${cmd.scrolls}x)"
+        }
+        Command.PlayMostViewedOnScreen -> if (isBangla) {
+            "সবচেয়ে বেশি ভিউয়ের ভিডিও চালানো"
+        } else {
+            "Play highest-views video"
         }
         is Command.MediaStep -> if (cmd.next) {
             if (isBangla) "পরের ভিডিও" else "Next video"

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Fluffy sky blue cloud body -->
+    <path
+        android:fillColor="#6CC0FF"
+        android:pathData="M54,28 C64,28 72,34 74,42 C82,43 87,50 87,58 C87,67 80,74 70,74 L38,74 C28,74 21,67 21,58 C21,50 26,43 34,42 C36,34 44,28 54,28 z" />
+    <!-- Cream sclera + dark glossy pupils -->
+    <path
+        android:fillColor="#FFFBF4"
+        android:pathData="M43.5,46a5.4,6.4 0,1 1,0 12.8a5.4,6.4 0,1 1,0 -12.8z" />
+    <path
+        android:fillColor="#FFFBF4"
+        android:pathData="M64.5,46a5.4,6.4 0,1 1,0 12.8a5.4,6.4 0,1 1,0 -12.8z" />
+    <path
+        android:fillColor="#1B1618"
+        android:pathData="M44,49a3.2,3.8 0,1 1,0 7.6a3.2,3.8 0,1 1,0 -7.6z" />
+    <path
+        android:fillColor="#1B1618"
+        android:pathData="M64,49a3.2,3.8 0,1 1,0 7.6a3.2,3.8 0,1 1,0 -7.6z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M42.8,50.3a1.2,1.2 0,1 1,0 2.4a1.2,1.2 0,1 1,0 -2.4z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M62.8,50.3a1.2,1.2 0,1 1,0 2.4a1.2,1.2 0,1 1,0 -2.4z" />
+    <!-- Happy smile -->
+    <path
+        android:strokeColor="#1B1618"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:pathData="M49.5,61 Q54,65.5 58.5,61" />
+</vector>

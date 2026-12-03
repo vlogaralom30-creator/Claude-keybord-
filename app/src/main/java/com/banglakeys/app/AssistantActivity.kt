@@ -134,8 +134,19 @@ class AssistantActivity : Activity() {
     private lateinit var timeoutLabel: TextView
     private lateinit var timeoutSeek: SeekBar
 
+    private lateinit var chipLangAuto: LinearLayout
+    private lateinit var chipLangAutoText: TextView
+    private lateinit var chipLangBn: LinearLayout
+    private lateinit var chipLangBnText: TextView
+    private lateinit var chipLangEn: LinearLayout
+    private lateinit var chipLangEnText: TextView
+
     private lateinit var geminiStatusText: TextView
+    private lateinit var geminiHealthBadge: TextView
     private lateinit var geminiKeyInput: EditText
+    private lateinit var geminiChatInput: EditText
+    private lateinit var geminiChatMessagesContainer: LinearLayout
+    private val geminiChatHistory = ArrayList<GeminiCommandInterpreter.ChatTurn>()
 
     private lateinit var switchBodySensors: Switch
     private lateinit var switchBodyAudio: Switch
@@ -957,10 +968,10 @@ class AssistantActivity : Activity() {
         addCardHeader(
             card,
             AssistantIcons.Kind.MIC,
-            tr("EMO Voice Control & Language", "EMO ভয়েস কন্ট্রোল ও ভাষা"),
+            tr("EMO Silent Voice & Bilingual Mic", "EMO সাইলেন্ট ভয়েস ও দ্বিভাষিক মাইক"),
             tr(
-                "Say \"Hey EMO\" or tap the floating side EMO tab",
-                "\"Hey EMO\" বা সাইড EMO ট্যাব থেকে কমান্ড দিন"
+                "Zero-beep listening · Say \"Hey EMO\" or tap the Floating EMO button",
+                "কোনো শব্দ ছাড়াই শুনবে · \"Hey EMO\" বলুন বা ভাসমান EMO বাটন ট্যাপ করুন"
             )
         )
 
@@ -1009,6 +1020,82 @@ class AssistantActivity : Activity() {
             LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { bottomMargin = dp(8) })
 
+        // Bilingual Voice Input Mode Chips
+        card.addView(TextView(this).apply {
+            text = tr("Voice Recognition Language (Silent Mic)", "ভয়েস শোনার ভাষা (সাইলেন্ট মাইক)")
+            textSize = 12.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(pal.subText)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(6) }
+        })
+
+        val voiceLangRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        }
+        val autoChip = buildIconButton(
+            AssistantIcons.Kind.GLOBE,
+            tr("BN + EN", "বাংলা+EN"),
+            pal.primary,
+            pal.primarySoft,
+            testTag = "chip_voice_auto"
+        ) {
+            AssistantPrefs.setVoiceLangMode(this, VoiceLangMode.AUTO_BILINGUAL)
+            AssistantListenerService.notifyConfigChanged(this)
+            refresh()
+        }
+        chipLangAuto = autoChip.first
+        chipLangAutoText = autoChip.third
+        voiceLangRow.addView(chipLangAuto, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.1f).apply {
+            marginEnd = dp(4)
+        })
+
+        val bnChip = buildIconButton(
+            AssistantIcons.Kind.GLOBE,
+            tr("Bangla", "বাংলা"),
+            pal.text,
+            pal.cardAlt,
+            pal.border,
+            testTag = "chip_voice_bn"
+        ) {
+            AssistantPrefs.setVoiceLangMode(this, VoiceLangMode.BANGLA)
+            AssistantSetup.setBangla(this, true)
+            AssistantListenerService.notifyConfigChanged(this)
+            refresh()
+        }
+        chipLangBn = bnChip.first
+        chipLangBnText = bnChip.third
+        voiceLangRow.addView(chipLangBn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginStart = dp(2)
+            marginEnd = dp(2)
+        })
+
+        val enChip = buildIconButton(
+            AssistantIcons.Kind.GLOBE,
+            "English",
+            pal.text,
+            pal.cardAlt,
+            pal.border,
+            testTag = "chip_voice_en"
+        ) {
+            AssistantPrefs.setVoiceLangMode(this, VoiceLangMode.ENGLISH)
+            AssistantSetup.setBangla(this, false)
+            AssistantListenerService.notifyConfigChanged(this)
+            refresh()
+        }
+        chipLangEn = enChip.first
+        chipLangEnText = enChip.third
+        voiceLangRow.addView(chipLangEn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginStart = dp(4)
+        })
+        card.addView(voiceLangRow)
+
         val langTriple = buildIconButton(
             AssistantIcons.Kind.GLOBE,
             tr("Voice Input Language", "ভয়েস শোনার ভাষা"),
@@ -1017,7 +1104,14 @@ class AssistantActivity : Activity() {
             pal.border,
             testTag = "btn_emo_lang",
         ) {
-            AssistantSetup.setBangla(this, !AssistantSetup.isBangla(this))
+            val next = when (AssistantPrefs.voiceLangMode(this)) {
+                VoiceLangMode.AUTO_BILINGUAL -> VoiceLangMode.BANGLA
+                VoiceLangMode.BANGLA -> VoiceLangMode.ENGLISH
+                VoiceLangMode.ENGLISH -> VoiceLangMode.AUTO_BILINGUAL
+            }
+            AssistantPrefs.setVoiceLangMode(this, next)
+            if (next == VoiceLangMode.BANGLA) AssistantSetup.setBangla(this, true)
+            if (next == VoiceLangMode.ENGLISH) AssistantSetup.setBangla(this, false)
             AssistantListenerService.notifyConfigChanged(this)
             refresh()
             toast(tr("Voice input language updated", "ভয়েস শোনার ভাষা আপডেট হয়েছে"))
@@ -1199,19 +1293,19 @@ class AssistantActivity : Activity() {
         addCardHeader(
             card,
             AssistantIcons.Kind.OVERLAY,
-            tr("Floating EMO Overlay & Auto Ad Skipper", "ভাসমান EMO ওভারলে ও Auto Ad Skipper"),
+            tr("Floating EMO Buddy & Auto Ad Skipper", "ভাসমান EMO বাটন ও Auto Ad Skipper"),
             tr(
-                "Draggable side EMO visor + strict ad-only auto skipper",
-                "পাশে ভাসমান লাইভ EMO ফেস + নিরাপদ বিজ্ঞাপন স্কিপার"
+                "Draggable floating EMO orb with expandable live card + ad skipper",
+                "যেকোনো জায়গায় ভাসমান EMO বাটন ও লাইভ কার্ড + নিরাপদ অ্যাড স্কিপার"
             )
         )
 
         switchOverlay = addToggleRow(
             card,
-            tr("Show Floating EMO Side Tab", "ভাসমান EMO সাইড ট্যাব দেখান"),
+            tr("Show Floating EMO Button", "ভাসমান EMO বাটন দেখান"),
             tr(
-                "Drag to either left or right screen edge (tap to talk to EMO)",
-                "বাম বা ডান কিনারায় টেনে নেওয়া যায় (ট্যাপ করলে EMO শোনে)"
+                "Drag anywhere on screen · Tap to speak & see live transcript, tasks, or answers",
+                "স্ক্রিনের যেকোনো জায়গায় সরান · ট্যাপ করলে কথা শুনবে ও লাইভ কার্ড খুলবে"
             ),
             AssistantPrefs.overlayHudEnabled(this)
         ) { checked ->
@@ -1534,10 +1628,10 @@ class AssistantActivity : Activity() {
         addCardHeader(
             card,
             AssistantIcons.Kind.SPARKLE,
-            tr("Gemini Smart Fallback & Gesture Test", "Gemini স্মার্ট Fallback ও টেস্ট"),
+            tr("Gemini AI, Key Tester & Live Chat", "Gemini AI, API Key টেস্ট ও লাইভ চ্যাট"),
             tr(
-                "Uses Gemini when a complex spoken command isn't matched by local rules",
-                "জটিল বাংলা/Banglish কমান্ড স্থানীয় parser না বুঝলে EMO Gemini-র সাহায্য নেবে"
+                "Works with free AI Studio keys · Test your key or chat below to verify live replies",
+                "Free-tier AI Studio API key-ও কাজ করবে · নিচে মেসেজ দিয়ে দেখুন রিপ্লাই আসে কিনা"
             )
         )
 
@@ -1551,8 +1645,24 @@ class AssistantActivity : Activity() {
         }
         card.addView(geminiStatusText)
 
+        geminiHealthBadge = TextView(this).apply {
+            tag = "gemini_health_badge"
+            text = tr("API Status: Untested — tap Test Key or send a chat message", "API স্ট্যাটাস: টেস্ট করা হয়নি — Test Key বা মেসেজ পাঠান")
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(pal.primary)
+            background = roundedBg(pal.primarySoft, 10, pal.border)
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        }
+        card.addView(geminiHealthBadge)
+
         geminiKeyInput = EditText(this).apply {
             hint = tr("Gemini API Key (AIza...)", "Gemini API Key (AIza...)")
+            tag = "gemini_api_key_input"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             setText(GeminiConfig.getUserKey(this@AssistantActivity))
             setTextColor(pal.text)
@@ -1571,16 +1681,18 @@ class AssistantActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(12) }
+            ).apply { bottomMargin = dp(10) }
         }
         val saveKeyBtn = buildIconButton(
             AssistantIcons.Kind.CHECK_CIRCLE,
-            tr("Save Key", "Key সেভ"),
+            tr("Save", "সেভ"),
             0xFF031721.toInt(),
-            pal.primary
+            pal.primary,
+            testTag = "btn_save_gemini_key"
         ) {
             val k = geminiKeyInput.text.toString().trim()
             GeminiConfig.setKey(this, k)
+            GeminiConfig.clearCachedModel(this)
             refresh()
             toast(
                 if (k.isEmpty()) tr("User key cleared", "User key মুছে ফেলা হয়েছে")
@@ -1588,24 +1700,158 @@ class AssistantActivity : Activity() {
             )
         }.first
         keyRow.addView(saveKeyBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-            marginEnd = dp(6)
+            marginEnd = dp(4)
+        })
+
+        val testKeyBtn = buildIconButton(
+            AssistantIcons.Kind.SPARKLE,
+            tr("Test Key", "টেস্ট"),
+            pal.primary,
+            pal.primarySoft,
+            pal.primary,
+            testTag = "btn_test_gemini_key"
+        ) {
+            val raw = geminiKeyInput.text.toString().trim()
+            if (raw.isNotEmpty()) GeminiConfig.setKey(this, raw)
+            geminiHealthBadge.text = tr("Testing Gemini API key…", "Gemini API key চেক করা হচ্ছে…")
+            geminiHealthBadge.setTextColor(pal.warn)
+            geminiHealthBadge.background = roundedBg(pal.warnSoft, 10, pal.warn)
+            GeminiCommandInterpreter.testKeyHealth(this, raw) { health ->
+                if (isFinishing || isDestroyed) return@testKeyHealth
+                if (health.ok) {
+                    geminiHealthBadge.text = tr("Working ✓ · ${health.messageEn}", "কাজ করছে ✓ · ${health.messageBn}")
+                    geminiHealthBadge.setTextColor(pal.ok)
+                    geminiHealthBadge.background = roundedBg(pal.okSoft, 10, pal.ok)
+                } else {
+                    geminiHealthBadge.text = tr("Not working ✕ · ${health.messageEn}", "কাজ করছে না ✕ · ${health.messageBn}")
+                    geminiHealthBadge.setTextColor(pal.danger)
+                    geminiHealthBadge.background = roundedBg(pal.dangerSoft, 10, pal.danger)
+                }
+            }
+        }.first
+        keyRow.addView(testKeyBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginStart = dp(2)
+            marginEnd = dp(2)
         })
 
         val clearKeyBtn = buildIconButton(
             AssistantIcons.Kind.CLOSE,
             tr("Clear", "মুছুন"),
             pal.danger,
-            pal.dangerSoft
+            pal.dangerSoft,
+            testTag = "btn_clear_gemini_key"
         ) {
             geminiKeyInput.setText("")
             GeminiConfig.setKey(this, "")
+            GeminiConfig.clearCachedModel(this)
+            geminiHealthBadge.text = tr("API Status: Cleared", "API স্ট্যাটাস: মুছে ফেলা হয়েছে")
+            geminiHealthBadge.setTextColor(pal.subText)
+            geminiHealthBadge.background = roundedBg(pal.primarySoft, 10, pal.border)
             refresh()
             toast(tr("User key cleared", "User key মুছে ফেলা হয়েছে"))
         }.first
-        keyRow.addView(clearKeyBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-            marginStart = dp(6)
+        keyRow.addView(clearKeyBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.9f).apply {
+            marginStart = dp(4)
         })
         card.addView(keyRow)
+
+        // ---- Live Gemini Chat Tester Panel
+        card.addView(TextView(this).apply {
+            text = tr("💬 Live Gemini Chat Tester", "💬 লাইভ Gemini চ্যাট টেস্টার")
+            textSize = 13.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(pal.text)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(6) }
+        })
+
+        geminiChatMessagesContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            tag = "gemini_chat_messages"
+            background = roundedBg(pal.cardAlt, 14, pal.border)
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        }
+        renderChatMessages()
+        card.addView(geminiChatMessagesContainer)
+
+        // Quick sample test prompts
+        val quickPromptsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        }
+        val samplePrompts = listOf(
+            "কেমন আছো EMO?" to "chip_prompt_bn",
+            "Hello Gemini!" to "chip_prompt_en",
+            "বাংলাদেশের রাজধানী কী?" to "chip_prompt_qa"
+        )
+        for ((idx, pair) in samplePrompts.withIndex()) {
+            val (promptTxt, chipTag) = pair
+            quickPromptsRow.addView(TextView(this).apply {
+                text = promptTxt
+                textSize = 11f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(pal.primary)
+                tag = chipTag
+                gravity = Gravity.CENTER
+                minimumHeight = dp(36)
+                setPadding(dp(8), dp(6), dp(8), dp(6))
+                rippleCard(this, pal.primarySoft, 10, pal.border)
+                setOnClickListener { sendGeminiChatPrompt(promptTxt) }
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (idx < samplePrompts.lastIndex) marginEnd = dp(5)
+                }
+            })
+        }
+        card.addView(quickPromptsRow)
+
+        val chatInputRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(12) }
+        }
+        geminiChatInput = EditText(this).apply {
+            hint = tr("Ask Gemini anything (Bangla or English)…", "যে কোনো প্রশ্ন লিখুন (বাংলা বা English)…")
+            tag = "gemini_chat_input"
+            minimumHeight = dp(48)
+            setTextColor(pal.text)
+            setHintTextColor(pal.subText)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = roundedBg(pal.cardAlt, 12, pal.border)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(6)
+            }
+        }
+        chatInputRow.addView(geminiChatInput)
+
+        val sendChatBtn = buildIconButton(
+            AssistantIcons.Kind.MESSAGE,
+            tr("Send", "পাঠান"),
+            0xFF031721.toInt(),
+            pal.primary,
+            testTag = "gemini_chat_send_btn"
+        ) {
+            val msg = geminiChatInput.text.toString().trim()
+            if (msg.isNotEmpty()) {
+                geminiChatInput.setText("")
+                sendGeminiChatPrompt(msg)
+            } else {
+                toast(tr("Type a message first", "আগে কিছু লিখুন"))
+            }
+        }.first
+        chatInputRow.addView(sendChatBtn)
+        card.addView(chatInputRow)
 
         val testBtn = buildIconButton(
             AssistantIcons.Kind.SWIPE_UP,
@@ -1628,6 +1874,84 @@ class AssistantActivity : Activity() {
         ))
 
         return card
+    }
+
+    private fun renderChatMessages() {
+        geminiChatMessagesContainer.removeAllViews()
+        if (geminiChatHistory.isEmpty()) {
+            geminiChatMessagesContainer.addView(TextView(this).apply {
+                text = tr(
+                    "Send a quick question below — if a reply arrives, your Gemini API key is working!",
+                    "নিচে একটি প্রশ্ন পাঠান — উত্তর এলে বুঝবেন আপনার Gemini API key সঠিকভাবে কাজ করছে!"
+                )
+                textSize = 12f
+                setTextColor(pal.subText)
+            })
+            return
+        }
+        for (turn in geminiChatHistory.takeLast(6)) {
+            val isError = !turn.isUser && turn.text.startsWith("✕")
+            val bubble = TextView(this).apply {
+                text = if (turn.isUser) "You: ${turn.text}" else "EMO: ${turn.text}"
+                textSize = 12.5f
+                setTextColor(if (isError) pal.danger else pal.text)
+                background = roundedBg(
+                    when {
+                        turn.isUser -> pal.primarySoft
+                        isError -> pal.dangerSoft
+                        else -> pal.okSoft
+                    },
+                    10
+                )
+                setPadding(dp(10), dp(7), dp(10), dp(7))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(6) }
+            }
+            geminiChatMessagesContainer.addView(bubble)
+        }
+    }
+
+    private fun sendGeminiChatPrompt(prompt: String) {
+        val rawKey = geminiKeyInput.text.toString().trim()
+        if (rawKey.isNotEmpty()) GeminiConfig.setKey(this, rawKey)
+
+        geminiChatHistory.add(GeminiCommandInterpreter.ChatTurn(isUser = true, text = prompt))
+        renderChatMessages()
+
+        geminiHealthBadge.text = tr("Sending message to Gemini…", "Gemini-তে মেসেজ পাঠানো হচ্ছে…")
+        geminiHealthBadge.setTextColor(pal.warn)
+        geminiHealthBadge.background = roundedBg(pal.warnSoft, 10, pal.warn)
+
+        GeminiCommandInterpreter.chat(
+            ctx = this,
+            history = geminiChatHistory.dropLast(1),
+            userMessage = prompt,
+            rawKeyOverride = rawKey
+        ) { res ->
+            if (isFinishing || isDestroyed) return@chat
+            if (res.ok && !res.replyText.isNullOrBlank()) {
+                geminiChatHistory.add(GeminiCommandInterpreter.ChatTurn(isUser = false, text = res.replyText))
+                geminiHealthBadge.text = tr(
+                    "Working ✓ · ${res.modelUsed ?: "Gemini"} · ${res.latencyMs}ms",
+                    "কাজ করছে ✓ · ${res.modelUsed ?: "Gemini"} · ${res.latencyMs}ms"
+                )
+                geminiHealthBadge.setTextColor(pal.ok)
+                geminiHealthBadge.background = roundedBg(pal.okSoft, 10, pal.ok)
+            } else {
+                val errMsg = if (isAppBn) {
+                    res.errorBn ?: res.errorEn ?: "উত্তর আসেনি"
+                } else {
+                    res.errorEn ?: "No reply received"
+                }
+                geminiChatHistory.add(GeminiCommandInterpreter.ChatTurn(isUser = false, text = "✕ $errMsg"))
+                geminiHealthBadge.text = tr("Not working ✕ · $errMsg", "কাজ করছে না ✕ · $errMsg")
+                geminiHealthBadge.setTextColor(pal.danger)
+                geminiHealthBadge.background = roundedBg(pal.dangerSoft, 10, pal.danger)
+            }
+            renderChatMessages()
+        }
     }
 
     private fun addToggleRow(
@@ -1721,12 +2045,26 @@ class AssistantActivity : Activity() {
             btnServiceText.text = tr("Start EMO Assistant", "EMO চালু করুন")
         }
 
-        val voiceIsBangla = AssistantSetup.isBangla(this)
-        btnLangText.text = if (isAppBn) {
-            "ভয়েস শোনার ভাষা: " + if (voiceIsBangla) "বাংলা (bn-BD)" else "English (en-US)"
-        } else {
-            "Voice Input Language: " + if (voiceIsBangla) "Bangla (bn-BD)" else "English (en-US)"
+        val vLangMode = AssistantPrefs.voiceLangMode(this)
+        btnLangText.text = when (vLangMode) {
+            VoiceLangMode.AUTO_BILINGUAL -> tr("Voice Input: Auto Bilingual (Bangla + English)", "ভয়েস শোনার ভাষা: অটো বাংলা + English")
+            VoiceLangMode.BANGLA -> tr("Voice Input: Bangla (bn-BD)", "ভয়েস শোনার ভাষা: বাংলা (bn-BD)")
+            VoiceLangMode.ENGLISH -> tr("Voice Input: English (en-US)", "ভয়েস শোনার ভাষা: English (en-US)")
         }
+
+        fun styleLangChip(box: LinearLayout, label: TextView, selected: Boolean) {
+            if (selected) {
+                rippleCard(box, pal.primarySoft, 12, pal.primary)
+                label.setTextColor(pal.primary)
+            } else {
+                rippleCard(box, pal.cardAlt, 12, pal.border)
+                label.setTextColor(pal.subText)
+            }
+        }
+        styleLangChip(chipLangAuto, chipLangAutoText, vLangMode == VoiceLangMode.AUTO_BILINGUAL)
+        styleLangChip(chipLangBn, chipLangBnText, vLangMode == VoiceLangMode.BANGLA)
+        styleLangChip(chipLangEn, chipLangEnText, vLangMode == VoiceLangMode.ENGLISH)
+
         btnAppLangText.text = tr(
             "App Language: English (Tap for বাংলা)",
             "অ্যাপের ভাষা: বাংলা (English করতে ট্যাপ করুন)"

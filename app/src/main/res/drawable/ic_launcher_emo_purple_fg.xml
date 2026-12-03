@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Antenna -->
+    <path
+        android:fillColor="#9167DB"
+        android:pathData="M52,22h4v9h-4z" />
+    <path
+        android:fillColor="#7B4DFF"
+        android:pathData="M54,18a4.5,4.5 0,1 1,0 9a4.5,4.5 0,1 1,0 -9z" />
+    <!-- Lavender 3D head cube -->
+    <path
+        android:fillColor="#B994FF"
+        android:pathData="M34,29h40a12,12 0,0 1,12 12v28a12,12 0,0 1,-12 12h-40a12,12 0,0 1,-12 -12v-28a12,12 0,0 1,12 -12z" />
+    <!-- Cream visor -->
+    <path
+        android:fillColor="#FFFBF4"
+        android:pathData="M37,35h34a8,8 0,0 1,8 8v22a8,8 0,0 1,-8 8h-34a8,8 0,0 1,-8 -8v-22a8,8 0,0 1,8 -8z" />
+    <!-- Rosy blushes -->
+    <path
+        android:fillColor="#FF9BB2"
+        android:pathData="M37,61a4.5,2.5 0,1 1,0 5a4.5,2.5 0,1 1,0 -5z" />
+    <path
+        android:fillColor="#FF9BB2"
+        android:pathData="M71,61a4.5,2.5 0,1 1,0 5a4.5,2.5 0,1 1,0 -5z" />
+    <!-- Glossy dark eyes -->
+    <path
+        android:fillColor="#231B2E"
+        android:pathData="M43.5,45a4.2,6.2 0,1 1,0 12.4a4.2,6.2 0,1 1,0 -12.4z" />
+    <path
+        android:fillColor="#231B2E"
+        android:pathData="M64.5,45a4.2,6.2 0,1 1,0 12.4a4.2,6.2 0,1 1,0 -12.4z" />
+    <!-- Eye shine -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M42.2,47.2a1.6,1.6 0,1 1,0 3.2a1.6,1.6 0,1 1,0 -3.2z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M63.2,47.2a1.6,1.6 0,1 1,0 3.2a1.6,1.6 0,1 1,0 -3.2z" />
+    <!-- Happy smile -->
+    <path
+        android:strokeColor="#231B2E"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:pathData="M49,61.5 Q54,66.5 59,61.5" />
+</vector>

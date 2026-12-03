@@ -24,6 +24,10 @@ class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     AppLocale.refresh(this)
+    val appearance = com.banglakeys.app.AppAppearancePrefs.refresh(this)
+    if (appearance.syncAppIconWithEmo) {
+      com.banglakeys.app.LauncherIconController.syncActiveIcon(this, appearance)
+    }
     enableEdgeToEdge()
     setContent {
       BanglaKeysTheme {

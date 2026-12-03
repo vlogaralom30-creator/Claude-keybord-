@@ -66,17 +66,25 @@ object BanglaVocab {
 
     /** "most viewed" বোঝানো শব্দ (বাক্যাংশ)। */
     val MOST_VIEWED = setOf(
-        "most viewed", "most watched", "most view", "top", "highest views",
-        "beshi view", "beshi views", "sobcheye beshi", "shobcheye beshi", "shobcheye beshi view",
-        "বেশি ভিউ", "সবচেয়ে বেশি"
+        "most viewed", "most watched", "most view", "top viewed", "highest views", "highest view",
+        "beshi view", "beshi views", "beshi viu", "sobcheye beshi", "shobcheye beshi",
+        "shobcheye beshi view", "sbcheye beshi view", "sobcheye beshi views", "konta beshi views",
+        "konta beshi view", "jetay beshi view", "jeta beshi views", "top",
+        "বেশি ভিউ", "বেশি ভিউস", "কোনটা বেশি ভিউ", "সবচেয়ে বেশি", "সবচেয়ে বেশি ভিউ"
+    )
+
+    /** "scroll kore dekho" ধরনের browse & inspect বাক্যাংশ। */
+    val INSPECT_WORDS = setOf(
+        "dekho", "dekh", "dekhen", "dekhun", "check", "inspect", "browse", "find", "khujo",
+        "দেখো", "দেখ", "দেখুন", "চেক", "খুঁজো"
     )
 
     /** query থেকে বাদ যাবে এমন অতিরিক্ত শব্দ। */
     val QUERY_DROP = setOf(
         "er", "ar", "r", "for", "by", "most", "viewed", "watched", "views", "view", "top", "highest",
-        "beshi", "sobcheye", "shobcheye", "theke", "porjonto",
+        "beshi", "sobcheye", "shobcheye", "theke", "porjonto", "sheta", "seta", "konta",
         "resume", "again", "abar", "continue", "now",
-        "বেশি", "ভিউ", "সবচেয়ে", "থেকে", "আবার", "দেখা"
+        "বেশি", "ভিউ", "সবচেয়ে", "সবচেয়ে", "থেকে", "আবার", "দেখা", "কোনটা", "সেটা"
     )
 
     // ---------------------------------------------------------------- tap / click / type

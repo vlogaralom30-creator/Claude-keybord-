@@ -15,6 +15,7 @@ class SettingsActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     AppLocale.refresh(this)
+    AppAppearancePrefs.refresh(this)
     enableEdgeToEdge()
     setContent {
       BanglaKeysTheme {

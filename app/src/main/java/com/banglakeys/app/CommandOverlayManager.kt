@@ -2,9 +2,7 @@ package com.banglakeys.app
 
 import android.content.Context
 import android.content.res.ColorStateList
-import android.content.res.Configuration
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Typeface
@@ -18,8 +16,10 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import com.banglakeys.app.robot.BlinkAnimator
 import com.banglakeys.app.robot.EmoBrainHub
@@ -28,13 +28,11 @@ import com.banglakeys.app.robot.FaceRenderer
 import kotlin.math.hypot
 
 /**
- * স্ক্রিনের বাম বা ডান পাশে ভাসমান Draggable Side-Edge Assistant Overlay।
+ * Unified Floating EMO Companion Overlay Button & Expandable Live Card.
  *
- * - Idle / passive Continuous standby অবস্থায় স্ক্রিনের কিনারায় ছোট slim tab হিসেবে থাকে,
- *   ফলে উপরের হেডার, সার্চ বার বা গেম/ভিডিওর কোনো বাটন ঢাকে না।
- * - যেকোনো দিকে টেনে বাম বা ডান কিনারায় ও পছন্দমতো উচ্চতায় সেট করা যায় (মনে রাখে)।
- * - কমান্ড শুনলে, confirm চাইলে, flow চললে বা ফলাফল দেখাতে স্বয়ংক্রিয়ভাবে পাশ থেকে বড় কার্ড খোলে
- *   এবং কাজ শেষে আবার ছোট side tab-এ ফিরে যায়।
+ * Replaces the old side-edge bar with a free-floating draggable EMO buddy orb that listens silently
+ * and expands smoothly to display live Bangla/English transcript, real-time matched command chips,
+ * multi-step task progress checklists, and Gemini Voice Q&A answers.
  */
 class CommandOverlayManager(
     private val ctx: Context,
@@ -42,31 +40,47 @@ class CommandOverlayManager(
     private val onCancelClick: () -> Unit,
     private val onStopFlowClick: () -> Unit,
     private val onPttTriggerClick: () -> Unit,
-    private val onDismissOrSleepClick: () -> Unit
+    private val onDismissOrSleepClick: () -> Unit,
+    private val onSuggestionClick: (LiveCommandSuggester.CommandSuggestion) -> Unit = {},
+    private val onCycleLangClick: () -> Unit = {}
 ) {
 
     sealed class OverlayState {
         data class Dormant(val isBangla: Boolean) : OverlayState()
+
         data class Listening(
             val partialText: String,
             val awakeSec: Int?,
-            val isPtt: Boolean
+            val isPtt: Boolean,
+            val suggestions: List<LiveCommandSuggester.CommandSuggestion> = emptyList(),
+            val langMode: VoiceLangMode = VoiceLangMode.AUTO_BILINGUAL
         ) : OverlayState()
+
         data class AwaitingConfirm(
             val heardText: String,
             val actionSummary: String,
             val question: String
         ) : OverlayState()
+
         data class RunningFlow(
             val appLabel: String,
-            val stepStatus: String
+            val stepStatus: String,
+            val steps: List<TaskPlanner.TaskStep> = emptyList()
         ) : OverlayState()
+
+        data class QaAnswer(
+            val questionText: String,
+            val answerText: String,
+            val modelLabel: String = "Gemini"
+        ) : OverlayState()
+
         data class ResultFeedback(
             val heardText: String?,
             val commandSummary: String?,
             val message: String,
             val isSuccess: Boolean,
-            val canRetry: Boolean
+            val canRetry: Boolean,
+            val suggestions: List<LiveCommandSuggester.CommandSuggestion> = emptyList()
         ) : OverlayState()
     }
 
@@ -78,6 +92,8 @@ class CommandOverlayManager(
         val subText: Int,
         val primary: Int,
         val primarySoft: Int,
+        val violet: Int,
+        val violetSoft: Int,
         val ok: Int,
         val okSoft: Int,
         val warn: Int,
@@ -151,6 +167,22 @@ class CommandOverlayManager(
         handler.postDelayed(r, resetAfterMs)
     }
 
+    fun renderQaWithAutoReset(
+        state: OverlayState.QaAnswer,
+        resetAfterMs: Long = 10_000L,
+        nextStateSupplier: () -> OverlayState?
+    ) {
+        render(state)
+        if (resetAfterMs <= 0L) return
+        val r = Runnable {
+            userExpanded = false
+            val next = nextStateSupplier()
+            if (next != null) render(next) else hide()
+        }
+        autoResetRunnable = r
+        handler.postDelayed(r, resetAfterMs)
+    }
+
     fun refreshPosition() {
         val state = currentState ?: return
         if (attached) syncWindowPosition(state)
@@ -171,6 +203,7 @@ class CommandOverlayManager(
     fun buildViewForState(state: OverlayState): View {
         val box = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
+            tag = "overlay_root"
         }
         bindState(box, state)
         return box
@@ -191,7 +224,7 @@ class CommandOverlayManager(
     }
 
     private fun expandedCardWidth(): Int =
-        minOf(screenW() - dp(28), dp(296)).coerceAtLeast(dp(210))
+        minOf(screenW() - dp(24), dp(312)).coerceAtLeast(dp(220))
 
     private fun computeYForRatio(ratio: Float): Int {
         val (minY, maxY) = verticalBounds()
@@ -207,6 +240,7 @@ class CommandOverlayManager(
 
         val container = rootContainer ?: LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
+            tag = "overlay_root"
         }
         rootContainer = container
 
@@ -239,13 +273,27 @@ class CommandOverlayManager(
     }
 
     private fun populateDockParams(lp: WindowManager.LayoutParams, state: OverlayState) {
-        val edge = AssistantPrefs.overlayEdge(ctx)
+        val sw = screenW()
         val compact = isCompactTab(state)
+        val edge = AssistantPrefs.overlayEdge(ctx)
+        val storedXRatio = AssistantPrefs.overlayXRatio(ctx)
+
         lp.width = if (compact) WindowManager.LayoutParams.WRAP_CONTENT else expandedCardWidth()
         lp.height = WindowManager.LayoutParams.WRAP_CONTENT
-        lp.gravity = Gravity.TOP or if (edge == OverlayEdge.LEFT) Gravity.LEFT else Gravity.RIGHT
-        lp.x = if (compact) 0 else dp(10)
         lp.y = computeYForRatio(AssistantPrefs.overlayYRatio(ctx))
+
+        if (compact && storedXRatio != null) {
+            val orbW = dp(64)
+            val maxX = (sw - orbW - dp(8)).coerceAtLeast(dp(8))
+            lp.gravity = Gravity.TOP or Gravity.LEFT
+            lp.x = (dp(8) + (maxX - dp(8)) * storedXRatio).toInt().coerceIn(dp(8), maxX)
+        } else if (compact) {
+            lp.gravity = Gravity.TOP or if (edge == OverlayEdge.LEFT) Gravity.LEFT else Gravity.RIGHT
+            lp.x = dp(12)
+        } else {
+            lp.gravity = Gravity.TOP or if (edge == OverlayEdge.LEFT) Gravity.LEFT else Gravity.RIGHT
+            lp.x = dp(12)
+        }
     }
 
     private fun syncWindowPosition(state: OverlayState) {
@@ -283,13 +331,15 @@ class CommandOverlayManager(
     private fun dp(v: Int): Int = (v * ctx.resources.displayMetrics.density).toInt().coerceAtLeast(1)
 
     private fun palette(): HudPalette = HudPalette(
-        surface = 0xF5080C12.toInt(),
-        surfaceAlt = 0xFF101824.toInt(),
-        border = 0x5536D1FF,
-        text = 0xFFF1F8FF.toInt(),
-        subText = 0xFF8FB4CE.toInt(),
+        surface = 0xF50B0F19.toInt(),
+        surfaceAlt = 0xFF131B2E.toInt(),
+        border = 0x777C5CFF,
+        text = 0xFFF3F6FF.toInt(),
+        subText = 0xFF9EB4D0.toInt(),
         primary = 0xFF36D1FF.toInt(),
         primarySoft = 0xFF0E2938.toInt(),
+        violet = 0xFF9B7BFF.toInt(),
+        violetSoft = 0xFF211A3D.toInt(),
         ok = 0xFF22E58A.toInt(),
         okSoft = 0xFF0D2E20.toInt(),
         warn = 0xFFFFC857.toInt(),
@@ -298,33 +348,24 @@ class CommandOverlayManager(
         dangerSoft = 0xFF351218.toInt()
     )
 
-    private fun pillBg(fill: Int, radiusDp: Int, stroke: Int? = null): GradientDrawable =
+    private fun pillBg(fill: Int, radiusDp: Int, stroke: Int? = null, strokeDp: Int = 1): GradientDrawable =
         GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(radiusDp).toFloat()
             setColor(fill)
-            if (stroke != null) setStroke(dp(1), stroke)
+            if (stroke != null) setStroke(dp(strokeDp), stroke)
         }
 
-    private fun edgeTabBg(fill: Int, stroke: Int, edge: OverlayEdge): GradientDrawable {
-        val r = dp(18).toFloat()
-        val flat = dp(2).toFloat()
-        val radii = if (edge == OverlayEdge.RIGHT) {
-            floatArrayOf(r, r, flat, flat, flat, flat, r, r)
-        } else {
-            floatArrayOf(flat, flat, r, r, r, r, flat, flat)
-        }
-        return GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadii = radii
+    private fun orbBg(fill: Int, stroke: Int): GradientDrawable =
+        GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
             setColor(fill)
-            setStroke(dp(1), stroke)
+            setStroke(dp(2), stroke)
         }
-    }
 
     private fun rippleView(view: View, fill: Int, radiusDp: Int, stroke: Int? = null) {
         val base = pillBg(fill, radiusDp, stroke)
-        view.background = RippleDrawable(ColorStateList.valueOf(0x3336D1FF), base, null)
+        view.background = RippleDrawable(ColorStateList.valueOf(0x337C5CFF), base, null)
         view.isClickable = true
         view.isFocusable = false
     }
@@ -333,10 +374,10 @@ class CommandOverlayManager(
         face: FaceId,
         accent: Int,
         sleeping: Boolean = false,
-        wDp: Int = 46,
-        hDp: Int = 32,
+        wDp: Int = 44,
+        hDp: Int = 30,
         marginEndDp: Int = 8,
-        followBrain: Boolean = false,
+        followBrain: Boolean = false
     ): EmoHudFaceView = EmoHudFaceView(ctx, face, accent, sleeping, followBrain).apply {
         layoutParams = LinearLayout.LayoutParams(dp(wDp), dp(hDp)).apply {
             marginEnd = dp(marginEndDp)
@@ -348,14 +389,14 @@ class CommandOverlayManager(
         private val face: FaceId,
         accentColor: Int,
         private val sleeping: Boolean = false,
-        private val followBrain: Boolean = false,
+        private val followBrain: Boolean = false
     ) : View(context) {
         private val blink = BlinkAnimator()
         private val platePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFF060A10.toInt()
         }
         private val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = (accentColor and 0x00FFFFFF) or (0x77 shl 24)
+            color = (accentColor and 0x00FFFFFF) or (0x88 shl 24)
             style = Paint.Style.STROKE
             strokeWidth = (1.3f * context.resources.displayMetrics.density).coerceAtLeast(1f)
         }
@@ -383,7 +424,7 @@ class CommandOverlayManager(
                 eyePaint = eyePaint,
                 platePaint = platePaint,
                 plateOutline = outlinePaint,
-                glow = true,
+                glow = true
             )
             if (isAttachedToWindow) {
                 postInvalidateOnAnimation()
@@ -396,13 +437,14 @@ class CommandOverlayManager(
         val p = palette()
 
         if (isCompactTab(state)) {
-            bindEdgeTab(root, p, state)
+            bindFloatingEmoButton(root, p, state)
             return
         }
 
         val borderColor = when (state) {
             is OverlayState.AwaitingConfirm -> p.warn
             is OverlayState.RunningFlow -> p.primary
+            is OverlayState.QaAnswer -> p.violet
             is OverlayState.ResultFeedback -> if (state.isSuccess) p.ok else p.danger
             is OverlayState.Listening -> p.primary
             is OverlayState.Dormant -> p.border
@@ -410,16 +452,18 @@ class CommandOverlayManager(
 
         val card = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            background = pillBg(p.surface, 20, borderColor)
-            elevation = dp(10).toFloat()
-            setPadding(dp(14), dp(10), dp(14), dp(10))
+            tag = "floating_emo_live_card"
+            background = pillBg(p.surface, 22, borderColor)
+            elevation = dp(12).toFloat()
+            setPadding(dp(14), dp(12), dp(14), dp(12))
         }
 
         when (state) {
-            is OverlayState.Dormant -> bindDormantExpanded(card, p, state)
+            is OverlayState.Dormant -> bindDormantExpanded(card, p)
             is OverlayState.Listening -> bindListening(card, p, state)
             is OverlayState.AwaitingConfirm -> bindConfirm(card, p, state)
             is OverlayState.RunningFlow -> bindRunning(card, p, state)
+            is OverlayState.QaAnswer -> bindQaAnswer(card, p, state)
             is OverlayState.ResultFeedback -> bindFeedback(card, p, state)
         }
 
@@ -428,76 +472,74 @@ class CommandOverlayManager(
     }
 
     /**
-     * Idle / standby অবস্থায় স্ক্রিনের কিনারায় থাকা ছোট slim edge tab।
-     * ট্যাপ করলে কমান্ড বা প্যানেল খোলে; টেনে বাম/ডান কিনারায় যেকোনো উচ্চতায় সরানো যায়।
+     * Unified Free-Floating Draggable EMO Companion Button (replaces the old side-edge bar).
+     * Tap to expand/speak, drag anywhere on screen freely.
      */
-    private fun bindEdgeTab(root: LinearLayout, p: HudPalette, state: OverlayState) {
-        val edge = AssistantPrefs.overlayEdge(ctx)
+    private fun bindFloatingEmoButton(root: LinearLayout, p: HudPalette, state: OverlayState) {
         val isListeningStandby = state is OverlayState.Listening
-        val dotColor = if (isListeningStandby) p.ok else p.primary
-        val stroke = if (isListeningStandby) p.primary else p.border
-        val edgeFace = if (isListeningStandby) FaceId.NORMAL else EmoBrainHub.brain.mood
+        val ringColor = if (isListeningStandby) p.ok else p.violet
+        val visorFace = if (isListeningStandby) FaceId.NORMAL else EmoBrainHub.brain.mood
 
-        val tab = LinearLayout(ctx).apply {
+        val orb = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            minimumWidth = dp(44)
-            minimumHeight = dp(64)
-            setPadding(dp(6), dp(8), dp(6), dp(8))
-            background = edgeTabBg(p.surface, stroke, edge)
-            elevation = dp(8).toFloat()
-            contentDescription = if (isListeningStandby) "EMO listening tab" else "Tap to talk to EMO"
+            tag = "floating_emo_buddy_btn"
+            minimumWidth = dp(60)
+            minimumHeight = dp(60)
+            setPadding(dp(8), dp(8), dp(8), dp(6))
+            background = orbBg(p.surface, ringColor)
+            elevation = dp(10).toFloat()
+            contentDescription = if (isListeningStandby) {
+                "Floating EMO assistant listening"
+            } else {
+                "Tap floating EMO buddy to speak"
+            }
         }
 
-        // ছোট ২-ডট গ্রিপ যা বোঝায় এটি ড্র্যাগ করা যাবে
-        val gripRow = LinearLayout(ctx).apply {
+        orb.addView(
+            makeVisor(
+                face = visorFace,
+                accent = p.primary,
+                sleeping = !isListeningStandby && EmoBrainHub.brain.sleeping,
+                wDp = 42,
+                hDp = 28,
+                marginEndDp = 0,
+                followBrain = !isListeningStandby
+            )
+        )
+
+        val statusRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(4) }
+            ).apply { topMargin = dp(2) }
         }
-        repeat(2) { idx ->
-            gripRow.addView(View(ctx).apply {
-                background = pillBg(p.border, 99)
-                layoutParams = LinearLayout.LayoutParams(dp(4), dp(4)).apply {
-                    if (idx == 0) marginEnd = dp(3)
-                }
-            })
-        }
-        tab.addView(gripRow)
-
-        tab.addView(
-            makeVisor(
-                face = edgeFace,
-                accent = p.primary,
-                sleeping = !isListeningStandby && EmoBrainHub.brain.sleeping,
-                wDp = 36,
-                hDp = 24,
-                marginEndDp = 0,
-                followBrain = !isListeningStandby,
-            )
-        )
-
-        // লাইভ স্ট্যাটাস ডট
-        tab.addView(View(ctx).apply {
-            background = pillBg(dotColor, 99)
-            layoutParams = LinearLayout.LayoutParams(dp(6), dp(6)).apply { topMargin = dp(4) }
+        statusRow.addView(View(ctx).apply {
+            background = pillBg(if (isListeningStandby) p.ok else p.primary, 99)
+            layoutParams = LinearLayout.LayoutParams(dp(6), dp(6)).apply { marginEnd = dp(4) }
         })
+        statusRow.addView(TextView(ctx).apply {
+            text = if (isListeningStandby) "EMO" else "MIC"
+            textSize = 9f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(if (isListeningStandby) p.ok else p.subText)
+        })
+        orb.addView(statusRow)
 
-        attachDragSupport(tab) {
+        attachDragSupport(orb) {
+            userExpanded = true
             if (state is OverlayState.Dormant) {
                 onPttTriggerClick()
             } else {
-                userExpanded = true
                 render(state)
             }
         }
-        root.addView(tab)
+        root.addView(orb)
     }
 
-    private fun collapseToEdgeTab() {
+    private fun collapseToFloatingButton() {
         val state = currentState ?: return
         userExpanded = false
         if (state is OverlayState.Listening && (state.isPtt || state.awakeSec != null)) {
@@ -529,7 +571,7 @@ class CommandOverlayManager(
 
             val sw = screenW()
             val (minY, maxY) = verticalBounds()
-            val cw = container.width.coerceAtLeast(v.width).coerceAtLeast(dp(40))
+            val cw = container.width.coerceAtLeast(v.width).coerceAtLeast(dp(56))
 
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -537,11 +579,11 @@ class CommandOverlayManager(
                     downRawY = ev.rawY
                     val currentEdge = AssistantPrefs.overlayEdge(ctx)
                     startX = if ((lp.gravity and Gravity.RIGHT) == Gravity.RIGHT) {
-                        (sw - cw - lp.x).coerceIn(0, (sw - cw).coerceAtLeast(0))
+                        (sw - cw - lp.x).coerceIn(dp(8), (sw - cw - dp(8)).coerceAtLeast(dp(8)))
                     } else if ((lp.gravity and Gravity.LEFT) == Gravity.LEFT) {
-                        lp.x.coerceIn(0, (sw - cw).coerceAtLeast(0))
+                        lp.x.coerceIn(dp(8), (sw - cw - dp(8)).coerceAtLeast(dp(8)))
                     } else {
-                        if (currentEdge == OverlayEdge.RIGHT) (sw - cw) else 0
+                        if (currentEdge == OverlayEdge.RIGHT) (sw - cw - dp(12)) else dp(12)
                     }
                     startY = lp.y.coerceIn(minY, maxY)
                     dragging = false
@@ -556,7 +598,7 @@ class CommandOverlayManager(
                         lp.gravity = Gravity.TOP or Gravity.LEFT
                     }
                     if (dragging) {
-                        lp.x = (startX + dx.toInt()).coerceIn(0, (sw - cw).coerceAtLeast(0))
+                        lp.x = (startX + dx.toInt()).coerceIn(dp(8), (sw - cw - dp(8)).coerceAtLeast(dp(8)))
                         lp.y = (startY + dy.toInt()).coerceIn(minY, maxY)
                         try {
                             manager.updateViewLayout(container, lp)
@@ -569,6 +611,10 @@ class CommandOverlayManager(
 
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     if (dragging) {
+                        val minX = dp(8)
+                        val maxX = (sw - cw - dp(8)).coerceAtLeast(minX + 1)
+                        val xRatio = ((lp.x - minX).toFloat() / (maxX - minX).coerceAtLeast(1).toFloat())
+                            .coerceIn(0.0f, 1.0f)
                         val centerX = lp.x + cw / 2
                         val newEdge = if (centerX < sw / 2) OverlayEdge.LEFT else OverlayEdge.RIGHT
                         val denom = (maxY - minY).coerceAtLeast(1).toFloat()
@@ -576,6 +622,7 @@ class CommandOverlayManager(
                             AssistantPrefs.MIN_OVERLAY_Y_RATIO,
                             AssistantPrefs.MAX_OVERLAY_Y_RATIO
                         )
+                        AssistantPrefs.setOverlayXRatio(ctx, xRatio)
                         AssistantPrefs.setOverlayEdge(ctx, newEdge)
                         AssistantPrefs.setOverlayYRatio(ctx, newRatio)
                         currentState?.let {
@@ -595,7 +642,13 @@ class CommandOverlayManager(
         }
     }
 
-    private fun bindDormantExpanded(card: LinearLayout, p: HudPalette, state: OverlayState.Dormant) {
+    private fun langChipLabel(mode: VoiceLangMode): String = when (mode) {
+        VoiceLangMode.AUTO_BILINGUAL -> "BN+EN"
+        VoiceLangMode.BANGLA -> "বাংলা"
+        VoiceLangMode.ENGLISH -> "EN"
+    }
+
+    private fun bindDormantExpanded(card: LinearLayout, p: HudPalette) {
         val row = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -605,9 +658,10 @@ class CommandOverlayManager(
         val tapArea = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            tag = "overlay_tap_to_talk"
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             rippleView(this, p.surfaceAlt, 14)
-            setPadding(dp(8), dp(6), dp(8), dp(6))
+            setPadding(dp(10), dp(8), dp(10), dp(8))
             setOnClickListener { onPttTriggerClick() }
         }
 
@@ -616,9 +670,9 @@ class CommandOverlayManager(
                 face = EmoBrainHub.brain.mood,
                 accent = p.primary,
                 sleeping = EmoBrainHub.brain.sleeping,
-                wDp = 44,
-                hDp = 30,
-                marginEndDp = 8,
+                wDp = 42,
+                hDp = 28,
+                marginEndDp = 8
             )
         )
         tapArea.addView(TextView(ctx).apply {
@@ -632,8 +686,8 @@ class CommandOverlayManager(
         })
         row.addView(tapArea)
 
-        row.addView(buildMiniIconButton(AssistantIcons.Kind.MINIMIZE, p.subText, p.surfaceAlt, "Minimize to side edge") {
-            collapseToEdgeTab()
+        row.addView(buildMiniIconButton(AssistantIcons.Kind.MINIMIZE, p.subText, p.surfaceAlt, "Collapse floating EMO button") {
+            collapseToFloatingButton()
         })
         card.addView(row)
     }
@@ -649,14 +703,14 @@ class CommandOverlayManager(
         } else {
             FaceId.NORMAL
         }
-        topRow.addView(makeVisor(face = listenFace, accent = p.primary, wDp = 46, hDp = 32, marginEndDp = 8))
+        topRow.addView(makeVisor(face = listenFace, accent = p.primary, wDp = 42, hDp = 28, marginEndDp = 8))
 
         val isBn = AppLocale.isBangla(ctx)
         val statusLabel = when {
-            state.isPtt -> if (isBn) "EMO শুনছে — বলুন" else "EMO listening — speak"
+            state.isPtt -> if (isBn) "শুনছি (Silent Mic)" else "Listening (Silent)"
             state.awakeSec != null && state.awakeSec > 0 ->
-                if (isBn) "EMO সক্রিয় (${state.awakeSec}s) — বলুন" else "EMO awake (${state.awakeSec}s) — speak"
-            else -> if (isBn) "\"Hey EMO\" বলে কমান্ড দিন" else "Say \"Hey EMO\" to command"
+                if (isBn) "EMO সক্রিয় (${state.awakeSec}s)" else "EMO awake (${state.awakeSec}s)"
+            else -> if (isBn) "\"Hey EMO\" বলে বলুন" else "Say \"Hey EMO\""
         }
         topRow.addView(TextView(ctx).apply {
             text = statusLabel
@@ -667,6 +721,26 @@ class CommandOverlayManager(
             ellipsize = TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
+
+        // Interactive bilingual mode toggle chip (BN+EN / বাংলা / EN)
+        val langBtn = TextView(ctx).apply {
+            text = langChipLabel(state.langMode)
+            textSize = 11f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(p.violet)
+            tag = "overlay_lang_toggle"
+            contentDescription = "Switch voice language"
+            gravity = Gravity.CENTER
+            minimumHeight = dp(36)
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            rippleView(this, p.violetSoft, 10, p.border)
+            setOnClickListener { onCycleLangClick() }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(4) }
+        }
+        topRow.addView(langBtn)
 
         if (!state.isPtt && state.awakeSec == null && state.partialText.isBlank()) {
             topRow.addView(
@@ -679,28 +753,91 @@ class CommandOverlayManager(
         }
 
         topRow.addView(
-            buildMiniIconButton(AssistantIcons.Kind.MINIMIZE, p.subText, p.surfaceAlt, "Minimize to side edge") {
-                collapseToEdgeTab()
+            buildMiniIconButton(AssistantIcons.Kind.MINIMIZE, p.subText, p.surfaceAlt, "Collapse floating EMO button") {
+                collapseToFloatingButton()
             }
         )
         card.addView(topRow)
 
-        if (state.partialText.isNotBlank()) {
-            card.addView(TextView(ctx).apply {
-                text = "“${state.partialText}”"
-                textSize = 14f
-                setTypeface(null, Typeface.BOLD)
-                setTextColor(p.text)
-                maxLines = 3
-                ellipsize = TextUtils.TruncateAt.START
-                setPadding(dp(10), dp(6), dp(10), dp(6))
-                background = pillBg(p.surfaceAlt, 12)
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { topMargin = dp(8) }
-            })
+        // Live speech transcript display
+        val transcriptText = state.partialText.trim()
+        card.addView(TextView(ctx).apply {
+            tag = "overlay_live_transcript"
+            text = if (transcriptText.isNotEmpty()) {
+                "“$transcriptText”"
+            } else {
+                if (isBn) "আপনার কথা এখানে লাইভ দেখাবে…" else "Your spoken words will appear live here…"
+            }
+            textSize = if (transcriptText.isNotEmpty()) 14f else 12f
+            setTypeface(null, if (transcriptText.isNotEmpty()) Typeface.BOLD else Typeface.NORMAL)
+            setTextColor(if (transcriptText.isNotEmpty()) p.text else p.subText)
+            maxLines = 4
+            ellipsize = TextUtils.TruncateAt.START
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = pillBg(p.surfaceAlt, 12)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) }
+        })
+
+        // Matched Command Suggestion Chips
+        if (state.suggestions.isNotEmpty()) {
+            addSuggestionChips(card, p, state.suggestions, isBn)
         }
+    }
+
+    private fun addSuggestionChips(
+        card: LinearLayout,
+        p: HudPalette,
+        suggestions: List<LiveCommandSuggester.CommandSuggestion>,
+        isBn: Boolean
+    ) {
+        card.addView(TextView(ctx).apply {
+            text = if (isBn) "মিল পাওয়া কমান্ড (ট্যাপ করুন):" else "Matched commands (tap to run):"
+            textSize = 11f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(p.subText)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) }
+        })
+
+        val scroller = HorizontalScrollView(ctx).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(5) }
+        }
+        val row = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            tag = "overlay_suggestion_row"
+        }
+        for ((idx, item) in suggestions.withIndex()) {
+            val chip = TextView(ctx).apply {
+                text = item.label(isBn)
+                textSize = 12f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(p.primary)
+                tag = "overlay_suggestion_chip_$idx"
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = dp(38)
+                setPadding(dp(10), dp(6), dp(10), dp(6))
+                rippleView(this, p.primarySoft, 14, p.primary)
+                setOnClickListener { onSuggestionClick(item) }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    if (idx < suggestions.lastIndex) marginEnd = dp(6)
+                }
+            }
+            row.addView(chip)
+        }
+        scroller.addView(row)
+        card.addView(scroller)
     }
 
     private fun buildMiniIconButton(
@@ -711,11 +848,14 @@ class CommandOverlayManager(
         onClick: () -> Unit
     ): LinearLayout = LinearLayout(ctx).apply {
         gravity = Gravity.CENTER
-        minimumWidth = dp(38)
-        minimumHeight = dp(38)
+        minimumWidth = dp(40)
+        minimumHeight = dp(40)
         setPadding(dp(6), dp(6), dp(6), dp(6))
         contentDescription = cd
-        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
         rippleView(this, bg, 12)
         setOnClickListener { onClick() }
         addView(ImageView(ctx).apply {
@@ -729,7 +869,7 @@ class CommandOverlayManager(
             gravity = Gravity.CENTER_VERTICAL
         }
         val isBn = AppLocale.isBangla(ctx)
-        header.addView(makeVisor(face = FaceId.STARE, accent = p.warn, wDp = 44, hDp = 30, marginEndDp = 8))
+        header.addView(makeVisor(face = FaceId.STARE, accent = p.warn, wDp = 42, hDp = 28, marginEndDp = 8))
         header.addView(TextView(ctx).apply {
             text = if (isBn) "EMO নিশ্চিত করছে" else "EMO Confirm"
             textSize = 12.5f
@@ -808,11 +948,12 @@ class CommandOverlayManager(
     }
 
     private fun bindRunning(card: LinearLayout, p: HudPalette, state: OverlayState.RunningFlow) {
+        val isBn = AppLocale.isBangla(ctx)
         val row = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        row.addView(makeVisor(face = FaceId.SQUEEZE, accent = p.primary, wDp = 44, hDp = 30, marginEndDp = 8))
+        row.addView(makeVisor(face = FaceId.SQUEEZE, accent = p.primary, wDp = 42, hDp = 28, marginEndDp = 8))
         val textCol = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
@@ -826,7 +967,7 @@ class CommandOverlayManager(
             })
             addView(TextView(ctx).apply {
                 text = state.stepStatus
-                textSize = 12.5f
+                textSize = 12f
                 setTextColor(p.text)
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
@@ -834,7 +975,6 @@ class CommandOverlayManager(
         }
         row.addView(textCol)
 
-        val isBn = AppLocale.isBangla(ctx)
         val stopBtn = buildActionButton(
             kind = AssistantIcons.Kind.STOP,
             label = if (isBn) "থামান" else "Stop",
@@ -843,18 +983,154 @@ class CommandOverlayManager(
         ) { onStopFlowClick() }
         row.addView(stopBtn)
         card.addView(row)
+
+        // Multi-step task checklist
+        if (state.steps.isNotEmpty()) {
+            val listBox = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                tag = "overlay_task_checklist"
+                background = pillBg(p.surfaceAlt, 12)
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(8) }
+            }
+            for (step in state.steps) {
+                val (badge, color) = when (step.status) {
+                    TaskPlanner.StepStatus.COMPLETED -> "✓" to p.ok
+                    TaskPlanner.StepStatus.RUNNING -> "◉" to p.primary
+                    TaskPlanner.StepStatus.FAILED -> "✕" to p.danger
+                    TaskPlanner.StepStatus.SKIPPED -> "–" to p.subText
+                    TaskPlanner.StepStatus.PENDING -> "○" to p.subText
+                }
+                val stepRow = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = dp(4) }
+                }
+                stepRow.addView(TextView(ctx).apply {
+                    text = badge
+                    textSize = 12f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(color)
+                    layoutParams = LinearLayout.LayoutParams(dp(18), LinearLayout.LayoutParams.WRAP_CONTENT)
+                })
+                stepRow.addView(TextView(ctx).apply {
+                    text = "${step.index + 1}. ${step.label(isBn)}"
+                    textSize = 12f
+                    setTypeface(
+                        null,
+                        if (step.status == TaskPlanner.StepStatus.RUNNING) Typeface.BOLD else Typeface.NORMAL
+                    )
+                    setTextColor(if (step.status == TaskPlanner.StepStatus.PENDING) p.subText else p.text)
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                })
+                listBox.addView(stepRow)
+            }
+            card.addView(listBox)
+        }
+    }
+
+    private fun bindQaAnswer(card: LinearLayout, p: HudPalette, state: OverlayState.QaAnswer) {
+        val isBn = AppLocale.isBangla(ctx)
+        val header = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(makeVisor(face = FaceId.JOY, accent = p.violet, wDp = 42, hDp = 28, marginEndDp = 8))
+        header.addView(TextView(ctx).apply {
+            text = if (isBn) "EMO উত্তর (${state.modelLabel})" else "EMO Answer (${state.modelLabel})"
+            textSize = 12.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(p.violet)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        header.addView(
+            buildMiniIconButton(AssistantIcons.Kind.MINIMIZE, p.subText, p.surfaceAlt, "Collapse answer") {
+                collapseToFloatingButton()
+            }
+        )
+        card.addView(header)
+
+        if (state.questionText.isNotBlank()) {
+            card.addView(TextView(ctx).apply {
+                text = "“${state.questionText}”"
+                textSize = 11.5f
+                setTextColor(p.subText)
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(4) }
+            })
+        }
+
+        val answerScroller = ScrollView(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(6) }
+        }
+        answerScroller.addView(TextView(ctx).apply {
+            tag = "overlay_qa_answer_text"
+            text = state.answerText
+            textSize = 13f
+            setTextColor(p.text)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = pillBg(p.violetSoft, 12)
+        })
+        card.addView(answerScroller)
+
+        val btnRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) }
+        }
+        btnRow.addView(
+            buildActionButton(
+                kind = AssistantIcons.Kind.MIC,
+                label = if (isBn) "আবার বলুন" else "Ask Again",
+                fg = p.primary,
+                bg = p.primarySoft
+            ) { onPttTriggerClick() },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(6)
+            }
+        )
+        btnRow.addView(
+            buildActionButton(
+                kind = AssistantIcons.Kind.CLOSE,
+                label = if (isBn) "বন্ধ করুন" else "Close",
+                fg = p.subText,
+                bg = p.surfaceAlt
+            ) { onDismissOrSleepClick() },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = dp(6)
+            }
+        )
+        card.addView(btnRow)
     }
 
     private fun bindFeedback(card: LinearLayout, p: HudPalette, state: OverlayState.ResultFeedback) {
         val accent = if (state.isSuccess) p.ok else p.danger
         val soft = if (state.isSuccess) p.okSoft else p.dangerSoft
         val face = if (state.isSuccess) FaceId.JOY else FaceId.MEH
+        val isBn = AppLocale.isBangla(ctx)
 
         val row = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        row.addView(makeVisor(face = face, accent = accent, wDp = 44, hDp = 30, marginEndDp = 10))
+        row.addView(makeVisor(face = face, accent = accent, wDp = 42, hDp = 28, marginEndDp = 10))
 
         val col = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -865,7 +1141,7 @@ class CommandOverlayManager(
                 text = "“${state.heardText}”"
                 textSize = 12f
                 setTextColor(p.subText)
-                maxLines = 1
+                maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
             })
         }
@@ -890,7 +1166,6 @@ class CommandOverlayManager(
         row.addView(col)
 
         if (state.canRetry) {
-            val isBn = AppLocale.isBangla(ctx)
             val retryBtn = buildActionButton(
                 kind = AssistantIcons.Kind.REFRESH,
                 label = if (isBn) "আবার" else "Retry",
@@ -900,6 +1175,10 @@ class CommandOverlayManager(
             row.addView(retryBtn)
         }
         card.addView(row)
+
+        if (!state.isSuccess && state.suggestions.isNotEmpty()) {
+            addSuggestionChips(card, p, state.suggestions, isBn)
+        }
     }
 
     private fun buildActionButton(
@@ -931,7 +1210,7 @@ class CommandOverlayManager(
     }
 
     private fun cleanFeedbackMessage(raw: String): String =
-        raw.replace(Regex("[\\uD83C-\\uDBFF\\uDC00-\\uDFFF⚠️✅❌⏱⏳⌛▶️⬆️⬇️⬅️➡️❤️👍⏯🔊🔉📞📱👆⌨️↵◀️🏠🗂🔔⚙️🔒📸😴🤖🛑📁📄📷🗺️🔍🎵📝✉️💬]+"), "")
+        raw.replace(Regex("[\\uD83C-\\uDBFF\\uDC00-\\uDFFF⚠️✅❌⏱⏳⌛▶️⬆️⬇️⬅️➡️❤️👍⏯🔊🔉📞📱👆⌨️↵◀️🏠🗂🔔⚙️🔒📸😴🤖🛑📁📄📷🗺️🔍🎵📝✉️💬👀]+"), "")
             .replace(Regex("\\s+"), " ")
             .trim()
 }

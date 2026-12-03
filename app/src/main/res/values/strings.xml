@@ -83,4 +83,9 @@
     <string name="keyboard_info_title">Keyboard Info &amp; Verified Details</string>
     <string name="keyboard_info_badge">Verified Safe</string>
     <string name="keyboard_info_reviews_title">4.9 ★ · 1,850+ Reviews</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_themes">Themes</string>
+    <string name="nav_size">Size</string>
+    <string name="nav_others">Others</string>
+    <string name="tour_button">Tour</string>
 </resources>

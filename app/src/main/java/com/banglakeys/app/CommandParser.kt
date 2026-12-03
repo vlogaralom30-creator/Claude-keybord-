@@ -15,6 +15,8 @@ sealed class Command {
     data class Call(val target: String) : Command()
     data class YoutubeSearch(val query: String, val mostViewed: Boolean) : Command()
     data class Swipe(val dir: Dir, val scale: ScrollScale = ScrollScale.NORMAL) : Command()
+    data class ScrollAndInspect(val scrolls: Int = 2, val dir: Dir = Dir.DOWN) : Command()
+    object PlayMostViewedOnScreen : Command()
     data class MediaStep(val next: Boolean) : Command()
     data class ChromeNavigate(val urlOrQuery: String, val isUrl: Boolean) : Command()
     data class InAppSearch(val appKey: String?, val query: String) : Command()
@@ -253,6 +255,23 @@ object CommandParser {
 
         // ---- 9.5 Ordinal / Demonstrative on-screen video play ("first video play koro", "ei video chalao")
         parseOrdinalScreenPlay(tokens)?.let { return it }
+
+        // ---- 9.6 Highest-views pick on screen ("konta beshi views sheta play koro", "play most viewed video")
+        if (hasAny(V.MOST_VIEWED) &&
+            !hasAny(V.YOUTUBE) &&
+            (hasAny(V.PLAY) || has("pick", "choose", "select", "বেছে", "কোনটা")) &&
+            tokens.none { it in V.SEARCH }
+        ) {
+            return Command.PlayMostViewedOnScreen
+        }
+
+        // ---- 9.7 Scroll & inspect feed ("scroll kore dekho", "browse feed")
+        if ((tokens.any { it in V.SCROLL_NOUN } || has("browse", "ব্রাউজ")) &&
+            tokens.any { it in V.INSPECT_WORDS }
+        ) {
+            val dir = if (hasAny(V.SWIPE_UP) && !hasAny(V.SWIPE_DOWN)) Dir.UP else Dir.DOWN
+            return Command.ScrollAndInspect(scrolls = 2, dir = dir)
+        }
 
         // ---- 10. YouTube search (+ most viewed): "youtube search koro adele hello"
         val yt = hasAny(V.YOUTUBE)

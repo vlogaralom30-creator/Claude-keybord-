@@ -8,6 +8,12 @@ enum class ListeningMode {
     PUSH_TO_TALK
 }
 
+enum class VoiceLangMode {
+    AUTO_BILINGUAL,
+    BANGLA,
+    ENGLISH
+}
+
 enum class OverlayEdge {
     LEFT,
     RIGHT
@@ -44,6 +50,8 @@ object AssistantPrefs {
     private const val KEY_EMO_SCREEN_ROAM_ENABLED = "emo_screen_roam_enabled"
     private const val KEY_EMO_AUTO_PROPS_ENABLED = "emo_auto_props_enabled"
     private const val KEY_APP_LANGUAGE = "app_language"
+    private const val KEY_VOICE_LANG_MODE = "voice_lang_mode"
+    private const val KEY_OVERLAY_X_RATIO = "overlay_x_ratio"
 
     const val MIN_FLOW_TIMEOUT_SEC = 2
     const val MAX_FLOW_TIMEOUT_SEC = 15
@@ -151,6 +159,19 @@ object AssistantPrefs {
         prefs(ctx).edit()
             .putString(KEY_OVERLAY_EDGE, OverlayEdge.RIGHT.name)
             .putFloat(KEY_OVERLAY_Y_RATIO, DEFAULT_OVERLAY_Y_RATIO)
+            .remove(KEY_OVERLAY_X_RATIO)
+            .apply()
+    }
+
+    fun overlayXRatio(ctx: Context): Float? {
+        val p = prefs(ctx)
+        if (!p.contains(KEY_OVERLAY_X_RATIO)) return null
+        return p.getFloat(KEY_OVERLAY_X_RATIO, 0.85f).coerceIn(0.0f, 1.0f)
+    }
+
+    fun setOverlayXRatio(ctx: Context, ratio: Float) {
+        prefs(ctx).edit()
+            .putFloat(KEY_OVERLAY_X_RATIO, ratio.coerceIn(0.0f, 1.0f))
             .apply()
     }
 
@@ -264,6 +285,8 @@ object AssistantPrefs {
         val currentThemeId = ThemeStore.selectedId(ctx)
         if (Themes.isEmoThemeId(currentThemeId)) {
             ThemeStore.setSelectedId(ctx, Themes.themeIdForEmoForm(form))
+        } else {
+            AppAppearancePrefs.onThemeOrEmoChanged(ctx)
         }
     }
 
@@ -298,5 +321,14 @@ object AssistantPrefs {
 
     fun setAppLanguageCode(ctx: Context, code: String) {
         prefs(ctx).edit().putString(KEY_APP_LANGUAGE, code).apply()
+    }
+
+    fun voiceLangMode(ctx: Context): VoiceLangMode {
+        val raw = prefs(ctx).getString(KEY_VOICE_LANG_MODE, VoiceLangMode.AUTO_BILINGUAL.name)
+        return VoiceLangMode.values().firstOrNull { it.name == raw } ?: VoiceLangMode.AUTO_BILINGUAL
+    }
+
+    fun setVoiceLangMode(ctx: Context, mode: VoiceLangMode) {
+        prefs(ctx).edit().putString(KEY_VOICE_LANG_MODE, mode.name).apply()
     }
 }

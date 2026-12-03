@@ -101,6 +101,7 @@ object ThemeAutoSwitcher {
 
     fun setMode(ctx: Context, mode: Mode) {
         prefs(ctx).edit().putString(K_MODE, mode.prefValue).apply()
+        AppAppearancePrefs.onThemeOrEmoChanged(ctx)
     }
 
     fun getCadence(ctx: Context): UsageCadence =
@@ -291,6 +292,7 @@ object ThemeAutoSwitcher {
                 .putInt(K_USAGE_PROGRESS, 0)
                 .putInt(K_ROTATION_IDX, nextIdx)
                 .apply()
+            AppAppearancePrefs.onThemeOrEmoChanged(ctx)
             pool.size > 1
         } else {
             sp.edit().putInt(K_USAGE_PROGRESS, nextProgress).apply()
@@ -326,6 +328,7 @@ object ThemeAutoSwitcher {
                 }
             }
         }
+        AppAppearancePrefs.onThemeOrEmoChanged(ctx)
         return ThemeStore.resolve(ctx)
     }
 

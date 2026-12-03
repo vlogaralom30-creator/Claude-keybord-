@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Wide retro cyber visor -->
+    <path
+        android:fillColor="#0E263D"
+        android:strokeColor="#28E0FF"
+        android:strokeWidth="2.5"
+        android:pathData="M29,34h50a11,11 0,0 1,11 11v20a11,11 0,0 1,-11 11h-50a11,11 0,0 1,-11 -11v-20a11,11 0,0 1,11 -11z" />
+    <path
+        android:fillColor="#05111D"
+        android:pathData="M33,39h42a7,7 0,0 1,7 7v18a7,7 0,0 1,-7 7h-42a7,7 0,0 1,-7 -7v-18a7,7 0,0 1,7 -7z" />
+    <!-- Classic cyber pill bar eyes -->
+    <path
+        android:fillColor="#28E0FF"
+        android:pathData="M41.5,45h5a2.5,2.5 0,0 1,2.5 2.5v13a2.5,2.5 0,0 1,-2.5 2.5h-5a2.5,2.5 0,0 1,-2.5 -2.5v-13a2.5,2.5 0,0 1,2.5 -2.5z" />
+    <path
+        android:fillColor="#28E0FF"
+        android:pathData="M61.5,45h5a2.5,2.5 0,0 1,2.5 2.5v13a2.5,2.5 0,0 1,-2.5 2.5h-5a2.5,2.5 0,0 1,-2.5 -2.5v-13a2.5,2.5 0,0 1,2.5 -2.5z" />
+</vector>

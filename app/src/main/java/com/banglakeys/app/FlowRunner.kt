@@ -704,6 +704,156 @@ class FlowRunner(private val ctx: Context) {
         }
     }
 
+    // ------------------------------------------------------------ Feed Scroll & Highest-Views Picker
+
+    data class ScannedVideoCandidate(
+        val titleOrDesc: String,
+        val views: Long,
+        val nodeId: Int,
+        val centerX: Int,
+        val centerY: Int
+    )
+
+    @Volatile
+    private var lastInspectedTopVideo: ScannedVideoCandidate? = null
+
+    suspend fun runScrollAndInspect(
+        scrolls: Int = 2,
+        dir: Dir = Dir.DOWN,
+        onProgress: (String) -> Unit = {}
+    ): String {
+        val svc = AssistantAccessibilityService.instance ?: return needA11y()
+        if (isBlocked(svc)) return blockedMsg()
+
+        val count = scrolls.coerceIn(1, 5)
+        var bestSeen: ScannedVideoCandidate? = scanBestVideoOnCurrentScreen(svc)
+
+        for (step in 1..count) {
+            onProgress(
+                pick(
+                    "Scrolling & checking videos ($step/$count)…",
+                    "স্ক্রল করে ভিডিও দেখা হচ্ছে ($step/$count)…"
+                )
+            )
+            // In content mode: scrolling "down" to reveal items below swipes UP physically
+            val byContent = AssistantPrefs.scrollByContentDirection(ctx)
+            val gestureDir = if (!byContent) dir else when (dir) {
+                Dir.DOWN -> Dir.UP
+                Dir.UP -> Dir.DOWN
+                else -> dir
+            }
+            svc.swipe(gestureDir, ScrollScale.NORMAL)
+            delay(850L)
+
+            val candidate = scanBestVideoOnCurrentScreen(svc)
+            if (candidate != null && (bestSeen == null || candidate.views > bestSeen.views)) {
+                bestSeen = candidate
+            }
+        }
+
+        lastInspectedTopVideo = bestSeen
+        return if (bestSeen != null) {
+            val formatted = formatViewsShort(bestSeen.views)
+            pick(
+                "👀 Scrolled feed · Top seen: $formatted views",
+                "👀 স্ক্রল শেষ · সর্বোচ্চ ভিউ দেখা গেছে: $formatted"
+            )
+        } else {
+            pick("👀 Scrolled & inspected feed", "👀 স্ক্রল করে দেখা হয়েছে")
+        }
+    }
+
+    suspend fun runPlayMostViewedOnScreen(onProgress: (String) -> Unit = {}): String {
+        val svc = AssistantAccessibilityService.instance ?: return needA11y()
+        if (isBlocked(svc)) return blockedMsg()
+
+        onProgress(pick("Checking highest views on screen…", "সবচেয়ে বেশি ভিউয়ের ভিডিও খোঁজা হচ্ছে…"))
+        var currentBest = scanBestVideoOnCurrentScreen(svc)
+        val remembered = lastInspectedTopVideo
+
+        // If an earlier ScrollAndInspect saw a higher-viewed video higher up, scroll up once to reach it
+        if (remembered != null && (currentBest == null || remembered.views > currentBest.views)) {
+            onProgress(pick("Returning to top viewed video…", "সর্বোচ্চ ভিউয়ের ভিডিওতে ফিরছি…"))
+            val swipeToRevealTop = if (AssistantPrefs.scrollByContentDirection(ctx)) Dir.DOWN else Dir.UP
+            for (attempt in 0 until 2) {
+                svc.swipe(swipeToRevealTop, ScrollScale.NORMAL)
+                delay(750L)
+                val nowBest = scanBestVideoOnCurrentScreen(svc)
+                if (nowBest != null && (currentBest == null || nowBest.views > currentBest.views)) {
+                    currentBest = nowBest
+                }
+                if (nowBest != null && nowBest.views >= remembered.views) {
+                    break
+                }
+            }
+        }
+
+        lastInspectedTopVideo = null
+
+        val directNode = svc.findMostViewedVideo()
+        if (directNode != null && svc.clickNode(directNode)) {
+            val views = currentBest?.views?.let { formatViewsShort(it) }
+            return if (views != null) {
+                pick("▶️ Playing highest views ($views)", "▶️ সর্বোচ্চ ভিউয়ের ভিডিও চলছে ($views)")
+            } else {
+                pick("▶️ Playing most viewed video", "▶️ বেশি ভিউয়ের ভিডিও চালু হয়েছে")
+            }
+        }
+
+        val fallbackCandidate = currentBest
+        if (fallbackCandidate != null) {
+            val nodes = svc.captureUiNodes()
+            val targetInfo = nodes.firstOrNull { it.id == fallbackCandidate.nodeId }
+                ?: nodes.firstOrNull {
+                    it.isVisible && (ScreenInspector.parseViewCount(it.contentDescription) == fallbackCandidate.views ||
+                        ScreenInspector.parseViewCount(it.text) == fallbackCandidate.views)
+                }
+            if (targetInfo != null && svc.clickUiNode(targetInfo)) {
+                return pick(
+                    "▶️ Playing highest views (${formatViewsShort(fallbackCandidate.views)})",
+                    "▶️ সর্বোচ্চ ভিউয়ের ভিডিও চলছে (${formatViewsShort(fallbackCandidate.views)})"
+                )
+            }
+        }
+
+        // Fallback to first video card if view counts were unavailable
+        if (svc.clickOrdinalVideo(0)) {
+            return pick("▶️ Playing top video on screen", "▶️ স্ক্রিনের প্রথম ভিডিও চলছে")
+        }
+
+        return pick("⚠️ No video with view count found", "⚠️ স্ক্রিনে ভিউ-সংখ্যা সহ ভিডিও পাইনি")
+    }
+
+    private fun scanBestVideoOnCurrentScreen(svc: AssistantAccessibilityService): ScannedVideoCandidate? {
+        val nodes = svc.captureUiNodes()
+        var best: ScannedVideoCandidate? = null
+        val sh = svc.screenHeightPx().coerceAtLeast(1000)
+        for (n in nodes) {
+            if (!n.isVisible || !n.isEnabled || n.isEditable) continue
+            if (n.bottom <= (sh * 0.10f) || n.top >= (sh * 0.92f)) continue
+            val desc = n.contentDescription.trim()
+            val txt = n.text.trim()
+            val v = ScreenInspector.parseViewCount(desc) ?: ScreenInspector.parseViewCount(txt) ?: continue
+            if (best == null || v > best.views) {
+                best = ScannedVideoCandidate(
+                    titleOrDesc = desc.ifEmpty { txt },
+                    views = v,
+                    nodeId = n.id,
+                    centerX = n.centerX,
+                    centerY = n.centerY
+                )
+            }
+        }
+        return best
+    }
+
+    private fun formatViewsShort(views: Long): String = when {
+        views >= 1_000_000_000L -> String.format("%.1fB", views / 1_000_000_000.0)
+        views >= 1_000_000L -> String.format("%.1fM", views / 1_000_000.0)
+        views >= 1_000L -> String.format("%.1fK", views / 1_000.0)
+        else -> views.toString()
+    }
+
     // ------------------------------------------------------------ Pack I (Camera shutter)
 
     suspend fun tapShutterIfPresent(): String {

@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -25,15 +26,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * EMO রোবট ২-মোড ভয়েস সার্ভিস:
- *  - CONTINUOUS: "Hey EMO ..." শুনলে জেগে ওঠে + awake window জুড়ে ধারাবাহিক কমান্ড নেয়।
- *  - PUSH_TO_TALK: মাইক চুপ থাকে; EMO সাইড-এজ বাটন বা কিবোর্ড স্ট্রিপ চাপলে একবার শোনে।
- *
- * নোট: SmartCommandResolver দিয়ে N-best + Banglish fuzzy ম্যাচিং করে, প্রয়োজনে
- * GeminiCommandInterpreter fallback চালায়, এবং ঝুঁকিপূর্ণ কল/মেসেজে Confirm নেয়।
+ * EMO Bilingual Voice Companion Service:
+ *  - CONTINUOUS: Silent mic listening (zero beep chime like ChatGPT/Claude/Gemini) + "Hey EMO" wake.
+ *  - PUSH_TO_TALK: Quiet standby on the Floating EMO Buddy Button until tapped.
+ *  - Live speech transcript + real-time matched command suggestions while speaking.
+ *  - Multi-step task planner ("1. Youtube open 2. search 3. scroll 4. play highest views") executed 1-by-1.
+ *  - Free-tier Gemini API fallback for both multi-step tasks and Voice Q&A answers.
  */
 class AssistantListenerService : Service() {
 
@@ -43,6 +45,7 @@ class AssistantListenerService : Service() {
         const val ACTION_REFRESH_CONFIG = "com.banglakeys.app.ASSISTANT_REFRESH_CONFIG"
         private const val CHANNEL_ID = "assistant_listen"
         private const val NOTIF_ID = 4201
+        private const val EXTRA_SUPPORTED_LANGUAGES = "android.speech.extra.SUPPORTED_LANGUAGES"
 
         @Volatile
         var running: Boolean = false
@@ -51,7 +54,6 @@ class AssistantListenerService : Service() {
         private var instance: AssistantListenerService? = null
 
         fun start(ctx: Context) {
-            // Mic permission ছাড়া microphone-type foreground service শুরু করলে Android 14+ এ crash করে
             if (!AssistantSetup.hasMic(ctx)) {
                 Toast.makeText(
                     ctx,
@@ -87,14 +89,68 @@ class AssistantListenerService : Service() {
             if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i) else ctx.startService(i)
         }
 
-        /** Keyboard-এর নিজের voice typing চলার সময় true দিন, শেষ হলে false (mic conflict এড়াতে)। */
         fun setPaused(paused: Boolean) {
             instance?.pauseInternal(paused)
         }
     }
 
+    /**
+     * Suppresses Android's SpeechRecognizer start/stop chime silently without touching STREAM_MUSIC.
+     */
+    private inner class SilentAudioSuppressor {
+        private val audioManager by lazy {
+            getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        }
+        private var suppressed = false
+        private var savedNotifVol = -1
+        private var savedSystemVol = -1
+        private val autoRestore = Runnable { restore() }
+
+        fun muteBeepStreamsBriefly() {
+            val am = audioManager ?: return
+            if (suppressed) return
+            suppressed = true
+            try {
+                savedNotifVol = am.getStreamVolume(AudioManager.STREAM_NOTIFICATION)
+                savedSystemVol = am.getStreamVolume(AudioManager.STREAM_SYSTEM)
+                if (savedNotifVol > 0) {
+                    am.setStreamVolume(AudioManager.STREAM_NOTIFICATION, 0, 0)
+                }
+                if (savedSystemVol > 0) {
+                    am.setStreamVolume(AudioManager.STREAM_SYSTEM, 0, 0)
+                }
+            } catch (_: SecurityException) {
+                // DND policy prevents stream changes on some OS builds; safe no-op
+            } catch (_: Exception) {
+            }
+            handler.removeCallbacks(autoRestore)
+            handler.postDelayed(autoRestore, 1100L)
+        }
+
+        fun restore() {
+            handler.removeCallbacks(autoRestore)
+            if (!suppressed) return
+            suppressed = false
+            val am = audioManager ?: return
+            try {
+                if (savedNotifVol >= 0) {
+                    am.setStreamVolume(AudioManager.STREAM_NOTIFICATION, savedNotifVol, 0)
+                }
+                if (savedSystemVol >= 0) {
+                    am.setStreamVolume(AudioManager.STREAM_SYSTEM, savedSystemVol, 0)
+                }
+            } catch (_: SecurityException) {
+            } catch (_: Exception) {
+            } finally {
+                savedNotifVol = -1
+                savedSystemVol = -1
+            }
+        }
+    }
+
     private val handler = Handler(Looper.getMainLooper())
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val silentAudio by lazy { SilentAudioSuppressor() }
 
     private var recognizer: SpeechRecognizer? = null
     private lateinit var executor: CommandExecutor
@@ -106,8 +162,10 @@ class AssistantListenerService : Service() {
     private var geminiInFlight = false
     private var pendingCommand: Command? = null
     private var pendingSummary: String = ""
+    private var pendingRemainingSteps: List<TaskPlanner.TaskStep>? = null
     private var activeFlowJob: Job? = null
     private var errorStreak = 0
+    private var bilingualFlip = false
 
     private val restart = Runnable { listenOnce() }
 
@@ -150,7 +208,17 @@ class AssistantListenerService : Service() {
                 onCancelClick = { cancelPendingCommand() },
                 onStopFlowClick = { panicStopAll() },
                 onPttTriggerClick = { beginPttListening() },
-                onDismissOrSleepClick = { dismissActiveListening() }
+                onDismissOrSleepClick = { dismissActiveListening() },
+                onSuggestionClick = { suggestion ->
+                    awakeUntil = SystemClock.elapsedRealtime() + AssistantConfig.AWAKE_WINDOW_MS
+                    pttSessionActive = false
+                    dispatchCommand(
+                        suggestion.command,
+                        suggestion.sayPhrase,
+                        suggestion.label(AppLocale.isBangla(this))
+                    )
+                },
+                onCycleLangClick = { cycleVoiceLanguageMode() }
             )
             running = true
             instance = this
@@ -170,6 +238,7 @@ class AssistantListenerService : Service() {
     override fun onDestroy() {
         running = false
         instance = null
+        silentAudio.restore()
         EmoBrainHub.onIdleStandby()
         handler.removeCallbacksAndMessages(null)
         activeFlowJob?.cancel()
@@ -184,18 +253,36 @@ class AssistantListenerService : Service() {
 
     private fun currentMode(): ListeningMode = AssistantPrefs.listeningMode(this)
 
+    private fun currentLangMode(): VoiceLangMode = AssistantPrefs.voiceLangMode(this)
+
+    private fun cycleVoiceLanguageMode() {
+        val next = when (currentLangMode()) {
+            VoiceLangMode.AUTO_BILINGUAL -> VoiceLangMode.BANGLA
+            VoiceLangMode.BANGLA -> VoiceLangMode.ENGLISH
+            VoiceLangMode.ENGLISH -> VoiceLangMode.AUTO_BILINGUAL
+        }
+        AssistantPrefs.setVoiceLangMode(this, next)
+        if (next == VoiceLangMode.BANGLA) AssistantSetup.setBangla(this, true)
+        if (next == VoiceLangMode.ENGLISH) AssistantSetup.setBangla(this, false)
+        renderIdleOverlay()
+        if (currentMode() == ListeningMode.CONTINUOUS || pttSessionActive) {
+            scheduleNext(150)
+        }
+    }
+
     private fun idleOverlayState(): CommandOverlayManager.OverlayState {
         val now = SystemClock.elapsedRealtime()
         val uiBangla = AppLocale.isBangla(this)
+        val langMode = currentLangMode()
         return when {
-            pttSessionActive -> CommandOverlayManager.OverlayState.Listening("", null, isPtt = true)
+            pttSessionActive -> CommandOverlayManager.OverlayState.Listening("", null, isPtt = true, langMode = langMode)
             currentMode() == ListeningMode.PUSH_TO_TALK ->
                 CommandOverlayManager.OverlayState.Dormant(isBangla = uiBangla)
             now < awakeUntil -> {
                 val sec = ((awakeUntil - now) / 1000L).toInt().coerceAtLeast(1)
-                CommandOverlayManager.OverlayState.Listening("", sec, isPtt = false)
+                CommandOverlayManager.OverlayState.Listening("", sec, isPtt = false, langMode = langMode)
             }
-            else -> CommandOverlayManager.OverlayState.Listening("", null, isPtt = false)
+            else -> CommandOverlayManager.OverlayState.Listening("", null, isPtt = false, langMode = langMode)
         }
     }
 
@@ -225,10 +312,18 @@ class AssistantListenerService : Service() {
         if (!running) return
         paused = false
         pendingCommand = null
+        pendingRemainingSteps = null
         pttSessionActive = true
         awakeUntil = SystemClock.elapsedRealtime() + AssistantConfig.AWAKE_WINDOW_MS
         EmoBrainHub.onListeningStarted(isPtt = true)
-        overlay.render(CommandOverlayManager.OverlayState.Listening("", null, isPtt = true))
+        overlay.render(
+            CommandOverlayManager.OverlayState.Listening(
+                partialText = "",
+                awakeSec = null,
+                isPtt = true,
+                langMode = currentLangMode()
+            )
+        )
         handler.removeCallbacks(restart)
         listenOnce()
     }
@@ -237,6 +332,7 @@ class AssistantListenerService : Service() {
         awakeUntil = 0L
         pttSessionActive = false
         pendingCommand = null
+        pendingRemainingSteps = null
         EmoBrainHub.onIdleStandby()
         if (currentMode() == ListeningMode.PUSH_TO_TALK) {
             handler.removeCallbacks(restart)
@@ -264,6 +360,7 @@ class AssistantListenerService : Service() {
     private fun pauseInternal(p: Boolean) {
         paused = p
         if (p) {
+            silentAudio.restore()
             handler.removeCallbacks(restart)
             recognizer?.cancel()
             recognizer?.destroy()
@@ -277,8 +374,35 @@ class AssistantListenerService : Service() {
         }
     }
 
+    private fun buildSpeechIntent(): Intent {
+        val langMode = currentLangMode()
+        val primaryLang = when (langMode) {
+            VoiceLangMode.BANGLA -> "bn-BD"
+            VoiceLangMode.ENGLISH -> "en-US"
+            VoiceLangMode.AUTO_BILINGUAL -> {
+                if (bilingualFlip) "en-US" else if (AssistantSetup.isBangla(this)) "bn-BD" else "bn-BD"
+            }
+        }
+        val secondaryLang = if (primaryLang == "bn-BD") "en-US" else "bn-BD"
+
+        return Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, primaryLang)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, primaryLang)
+            if (langMode == VoiceLangMode.AUTO_BILINGUAL) {
+                putStringArrayListExtra(EXTRA_SUPPORTED_LANGUAGES, arrayListOf(primaryLang, secondaryLang))
+            }
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2600L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2100L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 15000L)
+        }
+    }
+
     private fun listenOnce() {
-        if (!running || paused || geminiInFlight) return
+        if (!running || paused || geminiInFlight || activeFlowJob?.isActive == true) return
         if (currentMode() == ListeningMode.PUSH_TO_TALK && !pttSessionActive && pendingCommand == null) {
             renderIdleOverlay()
             return
@@ -307,15 +431,24 @@ class AssistantListenerService : Service() {
         recognizer = r
         r.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {
+                // Restore beep streams right after recognizer opens audio focus
+                handler.postDelayed({ silentAudio.restore() }, 180L)
                 if (pendingCommand == null && activeFlowJob?.isActive != true) {
                     renderIdleOverlay()
                 }
             }
 
-            override fun onBeginningOfSpeech() {}
+            override fun onBeginningOfSpeech() {
+                silentAudio.restore()
+            }
+
             override fun onRmsChanged(rmsdB: Float) {}
             override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() {}
+
+            override fun onEndOfSpeech() {
+                silentAudio.muteBeepStreamsBriefly()
+            }
+
             override fun onEvent(eventType: Int, params: Bundle?) {}
 
             override fun onPartialResults(partialResults: Bundle?) {
@@ -331,24 +464,29 @@ class AssistantListenerService : Service() {
                 val alreadyAwake = pttSessionActive || now < awakeUntil
                 val (woke, rest) = SmartCommandResolver.splitWakeSmart(text)
                 if (alreadyAwake || woke) {
-                    // কথা বলতে থাকলে awake window বাড়াই, যাতে মাঝে থামলে "ঘুমিয়ে" না যায়
                     awakeUntil = maxOf(awakeUntil, now + AssistantConfig.AWAKE_WINDOW_MS)
                     val sec = if (now < awakeUntil) ((awakeUntil - now) / 1000L).toInt().coerceAtLeast(1) else null
                     val display = if (woke) {
                         rest.ifEmpty { AppLocale.pick(this@AssistantListenerService, "Listening…", "শুনছি…") }
                     } else text
+
+                    val isBn = AppLocale.isBangla(this@AssistantListenerService)
+                    val liveMatches = LiveCommandSuggester.suggest(display, isBn, maxResults = 3)
                     EmoBrainHub.onPartialHeard(display)
                     overlay.render(
                         CommandOverlayManager.OverlayState.Listening(
                             partialText = display,
                             awakeSec = sec,
-                            isPtt = pttSessionActive
+                            isPtt = pttSessionActive,
+                            suggestions = liveMatches,
+                            langMode = currentLangMode()
                         )
                     )
                 }
             }
 
             override fun onError(error: Int) {
+                silentAudio.restore()
                 if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
                     toast(AppLocale.pick(this@AssistantListenerService, "Grant Microphone permission", "মাইক্রোফোন permission দিন"))
                     stopSelf()
@@ -369,9 +507,12 @@ class AssistantListenerService : Service() {
                     }
                     return
                 }
-                // একটানা error হলে ধীরে ধীরে বিরতি বাড়াই — মাইক বারবার on/off হয়ে beep/ব্যাটারি নষ্ট না করতে
+
                 if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
-                    errorStreak = 0 // চুপচাপ থাকা স্বাভাবিক, error নয়
+                    errorStreak = 0
+                    if (currentLangMode() == VoiceLangMode.AUTO_BILINGUAL) {
+                        bilingualFlip = !bilingualFlip
+                    }
                 } else {
                     errorStreak = (errorStreak + 1).coerceAtMost(6)
                 }
@@ -393,6 +534,7 @@ class AssistantListenerService : Service() {
             }
 
             override fun onResults(results: Bundle?) {
+                silentAudio.restore()
                 errorStreak = 0
                 val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
                 val wasPtt = pttSessionActive
@@ -401,81 +543,95 @@ class AssistantListenerService : Service() {
                     showFeedback(
                         null,
                         null,
-                        AppLocale.pick(this@AssistantListenerService, "No speech heard", "কথা শোনা যায়নি"),
+                        AppLocale.pick(this@AssistantListenerService, "No speech heard", "কথা শোনা যায়নি"),
                         isSuccess = false,
                         canRetry = true
                     )
                 }
                 handleResults(list, wasPtt)
-                if (currentMode() == ListeningMode.CONTINUOUS || pendingCommand != null) {
-                    scheduleNext(250)
+                if ((currentMode() == ListeningMode.CONTINUOUS || pendingCommand != null) &&
+                    !geminiInFlight && activeFlowJob?.isActive != true
+                ) {
+                    scheduleNext(260)
                 }
             }
         })
 
-        val lang = if (AssistantSetup.isBangla(this)) "bn-BD" else "en-US"
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
-            // ছোট বিরতিতে ("Hey Bot ... open TikTok") কেটে না দিতে — আগের FIXES.md-এ থাকলেও কোডে হারিয়ে গিয়েছিল
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 15000L)
-        }
+        silentAudio.muteBeepStreamsBriefly()
         try {
-            r.startListening(intent)
+            r.startListening(buildSpeechIntent())
         } catch (e: Exception) {
+            silentAudio.restore()
             AssistantLog.w("startListening failed", e)
             errorStreak = (errorStreak + 1).coerceAtMost(6)
             scheduleNext(1000L * errorStreak)
         }
     }
 
-    // ------------------------------------------------------------- commands & confirmation
+    // ------------------------------------------------------------- commands, multi-step plans & Q&A
 
     private fun handleResults(candidates: List<String>, wasPtt: Boolean) {
         if (candidates.isEmpty()) return
         val now = SystemClock.elapsedRealtime()
+        val isBn = AppLocale.isBangla(this)
 
-        // ১) Pending Confirmation থাকলে আগে হ্যাঁ/না শুনি
+        // 1. Pending confirmation voice check
         if (pendingCommand != null) {
             if (handleConfirmationVoice(candidates)) return
-            // নতুন সরাসরি কমান্ড হলে আগের confirm বাতিল করে নতুনটি প্রসেস করি
             pendingCommand = null
+            pendingRemainingSteps = null
         }
 
         val alreadyAwake = wasPtt || now < awakeUntil
         val fgPkg = AssistantAccessibilityService.instance?.foregroundPackage().orEmpty()
         AssistantMemory.shared.updateScreenContext(fgPkg)
-        val res = SmartCommandResolver.resolveWithMemory(
-            candidates = candidates,
-            alreadyAwake = alreadyAwake,
-            memory = AssistantMemory.shared,
-            foregroundPackage = fgPkg
-        )
+        val activeAppKey = AssistantMemory.appKeyFromPackage(fgPkg)
 
-        if (!res.woke && !alreadyAwake) return
+        // 2. Check wake word across candidates
+        var wokeAny = false
+        var bestTextAfterWake = candidates.first()
+        for (c in candidates) {
+            val (woke, rest) = SmartCommandResolver.splitWakeSmart(c)
+            if (woke) {
+                wokeAny = true
+                bestTextAfterWake = rest
+                break
+            }
+        }
+        if (!wokeAny && !alreadyAwake) return
 
-        // শুধু "Hey EMO" বললে
-        if (res.woke && res.command == null && res.normalizedText.isBlank()) {
+        // Just "Hey EMO" without follow-up words
+        if (wokeAny && bestTextAfterWake.isBlank()) {
             awakeUntil = now + AssistantConfig.AWAKE_WINDOW_MS
             EmoBrainHub.onWakeDetected()
             overlay.render(
                 CommandOverlayManager.OverlayState.Listening(
                     partialText = AppLocale.pick(this, "Speak…", "বলুন…"),
                     awakeSec = (AssistantConfig.AWAKE_WINDOW_MS / 1000L).toInt(),
-                    isPtt = wasPtt
+                    isPtt = wasPtt,
+                    langMode = currentLangMode()
                 )
             )
-            if (!::overlay.isInitialized || !overlay.isOverlayPermittedAndEnabled()) {
-                toast(AppLocale.pick(this, "🤖 EMO listening — speak…", "🤖 EMO শুনছে — বলুন…"))
-            }
             return
         }
+
+        // 3. Check Multi-Step Local Task Plan first (e.g. "1. Youtube opan koro 2. search koro doreamon ...")
+        for (c in candidates) {
+            val steps = TaskPlanner.planLocal(c, activeAppKey)
+            if (steps != null && steps.size >= 2) {
+                awakeUntil = now + AssistantConfig.AWAKE_WINDOW_MS
+                executeTaskPlan(steps, SmartCommandResolver.splitWakeSmart(c).second.ifBlank { c })
+                return
+            }
+        }
+
+        // 4. Single Command local + memory resolver
+        val res = SmartCommandResolver.resolveWithMemory(
+            candidates = candidates,
+            alreadyAwake = alreadyAwake,
+            memory = AssistantMemory.shared,
+            foregroundPackage = fgPkg
+        )
 
         val cmd = res.command
         if (cmd != null) {
@@ -484,45 +640,219 @@ class AssistantListenerService : Service() {
             return
         }
 
-        // ২) স্থানীয় resolver না পারলে Gemini Fallback (যদি key থাকে)
-        val fallbackQuery = res.heardText.ifBlank { candidates.first() }
+        // 5. Gemini AI Fallback: Multi-Step Planner OR Conversational Voice Q&A Answer
+        val fallbackQuery = res.heardText.ifBlank { bestTextAfterWake }.ifBlank { candidates.first() }
+        val liveSuggestions = LiveCommandSuggester.suggest(fallbackQuery, isBn, maxResults = 3)
+
         if (GeminiConfig.hasKey(applicationContext) && fallbackQuery.isNotBlank()) {
             geminiInFlight = true
             overlay.render(
                 CommandOverlayManager.OverlayState.Listening(
                     partialText = AppLocale.pick(this, "Thinking with Gemini…", "Gemini দিয়ে বোঝা হচ্ছে…"),
                     awakeSec = null,
-                    isPtt = false
+                    isPtt = false,
+                    suggestions = liveSuggestions,
+                    langMode = currentLangMode()
                 )
             )
-            GeminiCommandInterpreter.interpret(applicationContext, fallbackQuery) { gCmd ->
+            GeminiCommandInterpreter.interpretPlan(applicationContext, fallbackQuery) { outcome ->
                 geminiInFlight = false
-                if (!running) return@interpret
-                if (gCmd != null) {
-                    awakeUntil = SystemClock.elapsedRealtime() + AssistantConfig.AWAKE_WINDOW_MS
-                    dispatchCommand(gCmd, fallbackQuery, SmartCommandResolver.describe(gCmd, AppLocale.isBangla(this)))
-                } else {
-                    showFeedback(
-                        fallbackQuery,
-                        null,
-                        AppLocale.pick(this, "Did not understand: $fallbackQuery", "বুঝিনি: $fallbackQuery"),
-                        isSuccess = false,
-                        canRetry = true
-                    )
+                if (!running) return@interpretPlan
+                when (outcome) {
+                    is GeminiCommandInterpreter.PlanOutcome.Tasks -> {
+                        awakeUntil = SystemClock.elapsedRealtime() + AssistantConfig.AWAKE_WINDOW_MS
+                        val taskSteps = outcome.steps.mapIndexed { idx, s ->
+                            TaskPlanner.TaskStep(
+                                index = idx,
+                                labelEn = s.labelEn,
+                                labelBn = s.labelBn,
+                                command = s.command
+                            )
+                        }
+                        if (taskSteps.size >= 2) {
+                            executeTaskPlan(taskSteps, fallbackQuery)
+                        } else if (taskSteps.size == 1) {
+                            val single = taskSteps.first()
+                            dispatchCommand(single.command, fallbackQuery, single.label(isBn))
+                        }
+                    }
+                    is GeminiCommandInterpreter.PlanOutcome.Answer -> {
+                        awakeUntil = SystemClock.elapsedRealtime() + AssistantConfig.AWAKE_WINDOW_MS
+                        EmoBrainHub.onCommandSuccess(outcome.text)
+                        overlay.renderQaWithAutoReset(
+                            CommandOverlayManager.OverlayState.QaAnswer(
+                                questionText = fallbackQuery,
+                                answerText = outcome.text,
+                                modelLabel = outcome.modelUsed
+                            ),
+                            resetAfterMs = 11_000L
+                        ) {
+                            if (running && pendingCommand == null && activeFlowJob?.isActive != true) {
+                                EmoBrainHub.onIdleStandby()
+                                idleOverlayState()
+                            } else null
+                        }
+                    }
+                    is GeminiCommandInterpreter.PlanOutcome.Unavailable -> {
+                        showFeedback(
+                            fallbackQuery,
+                            null,
+                            outcome.errorMessage.take(90),
+                            isSuccess = false,
+                            canRetry = true,
+                            suggestions = liveSuggestions,
+                            resetAfterMs = 5200L
+                        )
+                    }
                 }
-                if (currentMode() == ListeningMode.CONTINUOUS) scheduleNext(250)
+                if (currentMode() == ListeningMode.CONTINUOUS && activeFlowJob?.isActive != true) {
+                    scheduleNext(350)
+                }
             }
             return
         }
 
+        // 6. Offline unmatched: show heard text + closest command chips so user knows what to tap or say
         if (fallbackQuery.isNotBlank()) {
             showFeedback(
                 fallbackQuery,
                 null,
-                AppLocale.pick(this, "Did not understand: $fallbackQuery", "বুঝিনি: $fallbackQuery"),
+                AppLocale.pick(this, "Tap a match or repeat clearly", "নিচের কমান্ড চাপুন বা আবার বলুন"),
                 isSuccess = false,
-                canRetry = true
+                canRetry = true,
+                suggestions = liveSuggestions,
+                resetAfterMs = 5000L
             )
+        }
+    }
+
+    // ------------------------------------------------------------- Multi-step sequential execution
+
+    private fun executeTaskPlan(steps: List<TaskPlanner.TaskStep>, heardText: String) {
+        val isBn = AppLocale.isBangla(this)
+        activeFlowJob?.cancel()
+        val mutableSteps = steps.toMutableList()
+
+        // If any step requires confirmation (Call / Messenger send), gate before starting
+        val riskyStep = mutableSteps.firstOrNull { needsConfirmation(it.command) != null }
+        if (riskyStep != null) {
+            val q = needsConfirmation(riskyStep.command)!!
+            pendingCommand = riskyStep.command
+            pendingSummary = riskyStep.label(isBn)
+            pendingRemainingSteps = mutableSteps
+            EmoBrainHub.onAwaitingConfirm()
+            overlay.render(
+                CommandOverlayManager.OverlayState.AwaitingConfirm(
+                    heardText = heardText,
+                    actionSummary = mutableSteps.joinToString(" → ") { it.label(isBn) },
+                    question = q
+                )
+            )
+            return
+        }
+
+        runStepsCoroutine(mutableSteps, heardText)
+    }
+
+    private fun runStepsCoroutine(mutableSteps: MutableList<TaskPlanner.TaskStep>, heardText: String) {
+        val isBn = AppLocale.isBangla(this)
+        val total = mutableSteps.size
+        EmoBrainHub.onFlowRunning("Task 1/$total")
+
+        activeFlowJob = serviceScope.launch {
+            var completedCount = 0
+            var lastMsg = ""
+            try {
+                for (i in mutableSteps.indices) {
+                    val step = mutableSteps[i]
+                    mutableSteps[i] = step.copy(status = TaskPlanner.StepStatus.RUNNING)
+                    val headerLabel = if (isBn) "টাস্ক (${i + 1}/$total)" else "Tasks (${i + 1}/$total)"
+                    overlay.render(
+                        CommandOverlayManager.OverlayState.RunningFlow(
+                            appLabel = headerLabel,
+                            stepStatus = step.label(isBn),
+                            steps = mutableSteps.toList()
+                        )
+                    )
+
+                    val stepResult = if (executor.isAsync(step.command)) {
+                        executor.executeAsync(step.command) { prog ->
+                            overlay.render(
+                                CommandOverlayManager.OverlayState.RunningFlow(
+                                    appLabel = headerLabel,
+                                    stepStatus = prog,
+                                    steps = mutableSteps.toList()
+                                )
+                            )
+                        }
+                    } else {
+                        executor.execute(step.command)
+                    }
+                    lastMsg = stepResult
+
+                    val ok = !isFailureMessage(stepResult)
+                    mutableSteps[i] = step.copy(
+                        status = if (ok) TaskPlanner.StepStatus.COMPLETED else TaskPlanner.StepStatus.FAILED,
+                        detail = stepResult
+                    )
+                    if (ok) completedCount++
+
+                    overlay.render(
+                        CommandOverlayManager.OverlayState.RunningFlow(
+                            appLabel = headerLabel,
+                            stepStatus = stepResult.ifBlank { step.label(isBn) },
+                            steps = mutableSteps.toList()
+                        )
+                    )
+
+                    // Give newly opened apps / searches time to settle before next step
+                    if (i < mutableSteps.lastIndex) {
+                        val settleMs = when (step.command) {
+                            is Command.OpenApp -> 1300L
+                            is Command.InAppSearch, is Command.YoutubeSearch -> 1700L
+                            else -> 650L
+                        }
+                        delay(settleMs)
+                    }
+                }
+
+                val summaryMsg = if (completedCount == total) {
+                    lastMsg.ifBlank {
+                        if (isBn) "✅ সব ${total}টি ধাপ সম্পন্ন!" else "✅ Completed all $total steps!"
+                    }
+                } else {
+                    if (isBn) "⚠️ $completedCount/$total ধাপ সম্পন্ন হয়েছে" else "⚠️ Completed $completedCount/$total steps"
+                }
+                showFeedback(
+                    heardText = heardText,
+                    summary = mutableSteps.lastOrNull()?.label(isBn),
+                    message = summaryMsg,
+                    isSuccess = completedCount == total,
+                    canRetry = completedCount < total,
+                    resetAfterMs = 3600L
+                )
+            } catch (_: CancellationException) {
+                showFeedback(
+                    heardText,
+                    null,
+                    if (isBn) "টাস্ক থামানো হয়েছে" else "Task plan stopped",
+                    isSuccess = false,
+                    canRetry = false
+                )
+            } catch (e: Exception) {
+                AssistantLog.w("Task plan failed", e)
+                showFeedback(
+                    heardText,
+                    null,
+                    if (isBn) "টাস্ক সম্পন্ন হয়নি" else "Task plan failed",
+                    isSuccess = false,
+                    canRetry = true
+                )
+            } finally {
+                if (running && currentMode() == ListeningMode.CONTINUOUS && !paused) {
+                    scheduleNext(450)
+                }
+            }
         }
     }
 
@@ -574,6 +904,7 @@ class AssistantListenerService : Service() {
             Command.Sleep -> {
                 awakeUntil = 0L
                 pendingCommand = null
+                pendingRemainingSteps = null
                 EmoBrainHub.onSleep()
                 showFeedback(
                     heardText,
@@ -586,6 +917,7 @@ class AssistantListenerService : Service() {
             }
             Command.StopAssistant -> {
                 pendingCommand = null
+                pendingRemainingSteps = null
                 EmoBrainHub.onSleep()
                 toast(if (isBn) "🤖 EMO বন্ধ" else "🤖 EMO stopped")
                 stopSelf()
@@ -602,6 +934,7 @@ class AssistantListenerService : Service() {
         if (question != null) {
             pendingCommand = cmd
             pendingSummary = summary ?: SmartCommandResolver.describe(cmd, isBn)
+            pendingRemainingSteps = null
             EmoBrainHub.onAwaitingConfirm()
             overlay.render(
                 CommandOverlayManager.OverlayState.AwaitingConfirm(
@@ -617,16 +950,23 @@ class AssistantListenerService : Service() {
     }
 
     private fun confirmPendingCommand() {
+        val queuedSteps = pendingRemainingSteps
         val cmd = pendingCommand ?: return
         val sum = pendingSummary
         pendingCommand = null
         pendingSummary = ""
-        executeNow(cmd, null, sum)
+        pendingRemainingSteps = null
+        if (queuedSteps != null && queuedSteps.isNotEmpty()) {
+            runStepsCoroutine(queuedSteps.toMutableList(), sum)
+        } else {
+            executeNow(cmd, null, sum)
+        }
     }
 
     private fun cancelPendingCommand() {
         pendingCommand = null
         pendingSummary = ""
+        pendingRemainingSteps = null
         showFeedback(
             null,
             null,
@@ -640,6 +980,7 @@ class AssistantListenerService : Service() {
         val isBn = AppLocale.isBangla(this)
         pendingCommand = null
         pendingSummary = ""
+        pendingRemainingSteps = null
         activeFlowJob?.cancel()
         activeFlowJob = null
         awakeUntil = 0L
@@ -653,6 +994,12 @@ class AssistantListenerService : Service() {
         )
     }
 
+    private fun isFailureMessage(result: String): Boolean =
+        result.startsWith("⚠️") || result.startsWith("❌") || result.startsWith("⏱") ||
+            result.contains("পাইনি") || result.contains("পারলাম না") ||
+            result.contains("not found", ignoreCase = true) ||
+            result.contains("could not", ignoreCase = true)
+
     private fun executeNow(cmd: Command, heardText: String?, summary: String) {
         val isBn = AppLocale.isBangla(this)
         if (executor.isAsync(cmd)) {
@@ -664,6 +1011,8 @@ class AssistantListenerService : Service() {
                 is Command.ChromeNavigate -> "Chrome"
                 is Command.InAppSearch -> cmd.appKey ?: "Search"
                 is Command.AppAction -> cmd.appKey ?: "Action"
+                is Command.ScrollAndInspect -> "Feed"
+                Command.PlayMostViewedOnScreen -> "YouTube"
                 else -> "EMO"
             }
             EmoBrainHub.onFlowRunning(label)
@@ -678,7 +1027,7 @@ class AssistantListenerService : Service() {
                     val result = executor.executeAsync(cmd) { progress ->
                         overlay.render(CommandOverlayManager.OverlayState.RunningFlow(label, progress))
                     }
-                    val ok = !result.startsWith("❌") && !result.startsWith("⚠️") && !result.startsWith("⏱")
+                    val ok = !isFailureMessage(result)
                     showFeedback(heardText, summary, result, isSuccess = ok, canRetry = !ok)
                 } catch (_: CancellationException) {
                     showFeedback(
@@ -697,15 +1046,16 @@ class AssistantListenerService : Service() {
                         isSuccess = false,
                         canRetry = true
                     )
+                } finally {
+                    if (running && currentMode() == ListeningMode.CONTINUOUS && !paused) {
+                        scheduleNext(350)
+                    }
                 }
             }
         } else {
             val result = executor.execute(cmd)
             if (result.isNotBlank()) {
-                val ok = !result.startsWith("⚠️") && !result.startsWith("❌") && !result.startsWith("⏱") &&
-                    !result.contains("পাইনি") && !result.contains("পারলাম না") &&
-                    !result.contains("not found", ignoreCase = true) &&
-                    !result.contains("could not", ignoreCase = true)
+                val ok = !isFailureMessage(result)
                 showFeedback(heardText, summary, result, isSuccess = ok, canRetry = !ok)
             } else {
                 EmoBrainHub.onCommandSuccess(summary)
@@ -719,7 +1069,9 @@ class AssistantListenerService : Service() {
         summary: String?,
         message: String,
         isSuccess: Boolean,
-        canRetry: Boolean
+        canRetry: Boolean,
+        suggestions: List<LiveCommandSuggester.CommandSuggestion> = emptyList(),
+        resetAfterMs: Long = 2800L
     ) {
         if (isSuccess) {
             EmoBrainHub.onCommandSuccess(summary ?: message)
@@ -733,9 +1085,10 @@ class AssistantListenerService : Service() {
                     commandSummary = summary,
                     message = message,
                     isSuccess = isSuccess,
-                    canRetry = canRetry
+                    canRetry = canRetry,
+                    suggestions = suggestions
                 ),
-                resetAfterMs = 2600L,
+                resetAfterMs = resetAfterMs,
                 nextStateSupplier = {
                     if (running && pendingCommand == null && activeFlowJob?.isActive != true) {
                         EmoBrainHub.onIdleStandby()
@@ -780,11 +1133,11 @@ class AssistantListenerService : Service() {
         val isBn = AppLocale.isBangla(this)
         val isPtt = currentMode() == ListeningMode.PUSH_TO_TALK
         val contentText = if (isPtt) {
-            if (isBn) "Quiet Push-to-Talk চালু — EMO ট্যাব বা 'বলুন' চাপুন"
-            else "Quiet Push-to-Talk active — tap EMO tab or 'Speak'"
+            if (isBn) "Quiet Push-to-Talk চালু — ভাসমান EMO বাটন বা 'বলুন' চাপুন"
+            else "Quiet Push-to-Talk active — tap floating EMO or 'Speak'"
         } else {
-            if (isBn) "\"Hey EMO\" বলে কমান্ড দিন"
-            else "Say \"Hey EMO\" to command"
+            if (isBn) "Silent Mic (বাংলা + English) চালু — \"Hey EMO\" বলুন"
+            else "Silent Mic (Bangla + English) active — say \"Hey EMO\""
         }
 
         val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL_ID)

@@ -126,6 +126,10 @@ class KeyboardView(context: Context) : View(context) {
     private var spaceLabel = ""
     private var enterLabel: String? = null
     private var rowScale = 1f
+    private var keyIconScale = 1f
+    private var keyLabelScale = 1f
+    private var emoBackdropScale = 1f
+    private var gapScale = 1f
 
     private var shift = SHIFT_OFF
     private var lastShiftTap = 0L
@@ -203,7 +207,7 @@ class KeyboardView(context: Context) : View(context) {
     private val stripH: Float get() = 48f * d
     private val vPad: Float get() = 4f * d
     private val hPad: Float get() = 3f * d
-    private val gap: Float get() = 3.2f * d
+    private val gap: Float get() = 3.2f * d * gapScale
     private val radius: Float get() = theme.radiusDp * d
     private val pillRadius: Float get() = 12f * d
 
@@ -218,11 +222,20 @@ class KeyboardView(context: Context) : View(context) {
         rows = newRows
         spaceLabel = space
         rowScale = scale
+        refreshSizingPrefs()
         cancelAll()
         requestLayout()
         layoutKeys()
         updateStripRects()
         invalidate()
+    }
+
+    private fun refreshSizingPrefs() {
+        val sizing = AppAppearancePrefs.sizing(context)
+        keyIconScale = sizing.keyIconScalePct / 100f
+        keyLabelScale = sizing.keyLabelScalePct / 100f
+        emoBackdropScale = sizing.emoScalePct / 100f
+        gapScale = sizing.spacingMode.gapScale
     }
 
     fun setComposing(text: String) {
@@ -346,6 +359,7 @@ class KeyboardView(context: Context) : View(context) {
     }
 
     private fun applyTheme() {
+        refreshSizingPrefs()
         val t = ThemeStore.resolve(context)
         theme = t
         fx.kind = KeyEffects.kindFor(t)
@@ -741,6 +755,7 @@ class KeyboardView(context: Context) : View(context) {
                     externalPetWiggleAtMs = EmoBrainHub.lastKeyboardPetAtMs,
                     emoForm = emoForm,
                     forcedProp = EmoBrainHub.activeForcedProp(nowMs),
+                    backdropScale = emoBackdropScale,
                 )
             }
         }
@@ -890,13 +905,14 @@ class KeyboardView(context: Context) : View(context) {
             val cx = rect.centerX()
             val cy = rect.centerY()
             val fg = if (action == QuickAction.ASSISTANT || action == QuickAction.SECRET) accentC else textC
+            val stripScale = (0.88f * keyIconScale).coerceIn(0.72f, 1.08f)
             when (action) {
-                QuickAction.EMOJI -> drawEmojiIcon(c, cx, cy, fg, 0.88f)
-                QuickAction.NOTEPAD -> drawNotepadIcon(c, cx, cy, fg, 0.88f)
-                QuickAction.TRANSLATE -> drawTranslateIcon(c, cx, cy, fg)
-                QuickAction.VOICE -> drawMicIcon(c, cx, cy, fg, 0.88f)
-                QuickAction.ASSISTANT -> drawAssistantIcon(c, cx, cy, fg, 0.88f)
-                QuickAction.SECRET -> drawLockIcon(c, cx, cy, fg, 0.88f)
+                QuickAction.EMOJI -> drawEmojiIcon(c, cx, cy, fg, stripScale)
+                QuickAction.NOTEPAD -> drawNotepadIcon(c, cx, cy, fg, stripScale)
+                QuickAction.TRANSLATE -> drawTranslateIcon(c, cx, cy, fg, stripScale)
+                QuickAction.VOICE -> drawMicIcon(c, cx, cy, fg, stripScale)
+                QuickAction.ASSISTANT -> drawAssistantIcon(c, cx, cy, fg, stripScale)
+                QuickAction.SECRET -> drawLockIcon(c, cx, cy, fg, stripScale)
             }
         }
 
@@ -1013,19 +1029,19 @@ class KeyboardView(context: Context) : View(context) {
         val fg = if (onAccent) theme.onAccent else textC
 
         when (k.type) {
-            KeyType.SHIFT -> drawShiftIcon(c, cx, cy, fg, shift != SHIFT_OFF, shift == SHIFT_CAPS)
-            KeyType.DELETE -> drawBackspaceIcon(c, cx, cy, fg)
+            KeyType.SHIFT -> drawShiftIcon(c, cx, cy, fg, shift != SHIFT_OFF, shift == SHIFT_CAPS, keyIconScale)
+            KeyType.DELETE -> drawBackspaceIcon(c, cx, cy, fg, keyIconScale)
             KeyType.ENTER -> {
                 val el = enterLabel
                 when {
-                    el == null -> drawEnterIcon(c, cx, cy, fg)
-                    el == "SEARCH" -> drawSearchIcon(c, cx, cy, fg)
-                    else -> drawCentered(c, el, cx, cy, rh * 0.32f, fg)
+                    el == null -> drawEnterIcon(c, cx, cy, fg, keyIconScale)
+                    el == "SEARCH" -> drawSearchIcon(c, cx, cy, fg, keyIconScale)
+                    else -> drawCentered(c, el, cx, cy, rh * 0.32f * keyLabelScale, fg)
                 }
             }
             KeyType.SPACE -> {
                 val maxW = (b.rect.width() - 10f * d).coerceAtLeast(12f * d)
-                var size = min(rh * 0.30f, 14f * d)
+                var size = min(rh * 0.30f * keyLabelScale, 14f * d * keyLabelScale)
                 val minSize = 9.5f * d
                 textPaint.textSize = size
                 while (size > minSize && textPaint.measureText(spaceLabel) > maxW) {
@@ -1042,7 +1058,7 @@ class KeyboardView(context: Context) : View(context) {
                 val maxW = (rw - 5.5f * d).coerceAtLeast(8f * d)
                 if (alt != null) {
                     val maxHintW = (rw * 0.48f).coerceAtLeast(6f * d)
-                    var hintSize = min(rh * 0.22f, rw * 0.27f)
+                    var hintSize = min(rh * 0.22f * keyLabelScale, rw * 0.27f * keyLabelScale)
                     val minHintSize = 6.5f * d
                     textPaint.textSize = hintSize
                     while (hintSize > minHintSize && textPaint.measureText(alt) > maxHintW) {
@@ -1054,7 +1070,7 @@ class KeyboardView(context: Context) : View(context) {
                     val hfm = textPaint.fontMetrics
                     c.drawText(alt, b.rect.right - 3.2f * d, b.rect.top + 2.2f * d - hfm.ascent, textPaint)
 
-                    var mainSize = min(rh * 0.43f, rw * 0.62f)
+                    var mainSize = min(rh * 0.43f * keyLabelScale, rw * 0.62f * keyLabelScale)
                     val minMainSize = 10.5f * d
                     textPaint.textSize = mainSize
                     while (mainSize > minMainSize && textPaint.measureText(label) > maxW) {
@@ -1063,7 +1079,7 @@ class KeyboardView(context: Context) : View(context) {
                     }
                     drawCentered(c, label, cx, cy + rh * 0.11f, mainSize, textC)
                 } else {
-                    var mainSize = min(rh * 0.46f, rw * 0.66f)
+                    var mainSize = min(rh * 0.46f * keyLabelScale, rw * 0.66f * keyLabelScale)
                     val minMainSize = 10.5f * d
                     textPaint.textSize = mainSize
                     while (mainSize > minMainSize && textPaint.measureText(label) > maxW) {
@@ -1073,13 +1089,13 @@ class KeyboardView(context: Context) : View(context) {
                     drawCentered(c, label, cx, cy, mainSize, textC)
                 }
             }
-            KeyType.LANG -> drawGlobeIcon(c, cx, cy, textC)
-            KeyType.EMOJI -> drawEmojiIcon(c, cx, cy, textC)
-            KeyType.NOTEPAD -> drawNotepadIcon(c, cx, cy, textC)
-            KeyType.MIC -> drawMicIcon(c, cx, cy, textC)
-            KeyType.ASSISTANT -> drawAssistantIcon(c, cx, cy, accentC)
-            KeyType.SECRET -> drawLockIcon(c, cx, cy, accentC)
-            else -> drawCentered(c, k.label, cx, cy, rh * 0.30f, textC)
+            KeyType.LANG -> drawGlobeIcon(c, cx, cy, textC, keyIconScale)
+            KeyType.EMOJI -> drawEmojiIcon(c, cx, cy, textC, keyIconScale)
+            KeyType.NOTEPAD -> drawNotepadIcon(c, cx, cy, textC, keyIconScale)
+            KeyType.MIC -> drawMicIcon(c, cx, cy, textC, keyIconScale)
+            KeyType.ASSISTANT -> drawAssistantIcon(c, cx, cy, accentC, keyIconScale)
+            KeyType.SECRET -> drawLockIcon(c, cx, cy, accentC, keyIconScale)
+            else -> drawCentered(c, k.label, cx, cy, rh * 0.30f * keyLabelScale, textC)
         }
     }
 
@@ -1284,8 +1300,8 @@ class KeyboardView(context: Context) : View(context) {
         c.drawText(text, cx, cy - (fm.ascent + fm.descent) / 2f, textPaint)
     }
 
-    private fun drawShiftIcon(c: Canvas, cx: Float, cy: Float, color: Int, filled: Boolean, caps: Boolean) {
-        val s = 9f * d
+    private fun drawShiftIcon(c: Canvas, cx: Float, cy: Float, color: Int, filled: Boolean, caps: Boolean, scale: Float = 1f) {
+        val s = 9f * d * scale
         path.reset()
         path.moveTo(cx, cy - s)
         path.lineTo(cx + s, cy)
@@ -1305,8 +1321,8 @@ class KeyboardView(context: Context) : View(context) {
         }
     }
 
-    private fun drawBackspaceIcon(c: Canvas, cx: Float, cy: Float, color: Int) {
-        val s = 9f * d
+    private fun drawBackspaceIcon(c: Canvas, cx: Float, cy: Float, color: Int, scale: Float = 1f) {
+        val s = 9f * d * scale
         path.reset()
         path.moveTo(cx - s * 1.1f, cy)
         path.lineTo(cx - s * 0.45f, cy - s * 0.8f)
@@ -1322,8 +1338,8 @@ class KeyboardView(context: Context) : View(context) {
         c.drawLine(cx + s * 0.6f, cy - s * 0.35f, cx - s * 0.1f, cy + s * 0.35f, iconPaint)
     }
 
-    private fun drawEnterIcon(c: Canvas, cx: Float, cy: Float, color: Int) {
-        val s = 9f * d
+    private fun drawEnterIcon(c: Canvas, cx: Float, cy: Float, color: Int, scale: Float = 1f) {
+        val s = 9f * d * scale
         iconPaint.color = color
         iconPaint.strokeWidth = 2f * d
         iconPaint.style = Paint.Style.STROKE
@@ -1336,8 +1352,8 @@ class KeyboardView(context: Context) : View(context) {
         c.drawLine(cx - s * 0.9f, cy + s * 0.2f, cx - s * 0.25f, cy + s * 0.8f, iconPaint)
     }
 
-    private fun drawGlobeIcon(c: Canvas, cx: Float, cy: Float, color: Int) {
-        val r = 8.5f * d
+    private fun drawGlobeIcon(c: Canvas, cx: Float, cy: Float, color: Int, scale: Float = 1f) {
+        val r = 8.5f * d * scale
         iconPaint.color = color
         iconPaint.strokeWidth = 1.6f * d
         iconPaint.style = Paint.Style.STROKE
@@ -1375,8 +1391,8 @@ class KeyboardView(context: Context) : View(context) {
         c.drawLine(cx - w * 0.55f, cy + h * 0.35f, cx + w * 0.2f, cy + h * 0.35f, iconPaint)
     }
 
-    private fun drawTranslateIcon(c: Canvas, cx: Float, cy: Float, color: Int) {
-        val s = 7.4f * d
+    private fun drawTranslateIcon(c: Canvas, cx: Float, cy: Float, color: Int, scale: Float = 1f) {
+        val s = 7.4f * d * scale
         iconPaint.color = color
         iconPaint.strokeWidth = 1.6f * d
         iconPaint.style = Paint.Style.STROKE
@@ -1437,13 +1453,13 @@ class KeyboardView(context: Context) : View(context) {
         c.drawLine(bx, by, bx, by - s * 0.38f, iconPaint)
     }
 
-    private fun drawSearchIcon(c: Canvas, cx: Float, cy: Float, color: Int) {
-        val r = 5.8f * d
+    private fun drawSearchIcon(c: Canvas, cx: Float, cy: Float, color: Int, scale: Float = 1f) {
+        val r = 5.8f * d * scale
         iconPaint.color = color
         iconPaint.strokeWidth = 2f * d
         iconPaint.style = Paint.Style.STROKE
-        c.drawCircle(cx - 1.5f * d, cy - 1.5f * d, r, iconPaint)
-        c.drawLine(cx + 2.6f * d, cy + 2.6f * d, cx + 7.2f * d, cy + 7.2f * d, iconPaint)
+        c.drawCircle(cx - 1.5f * d * scale, cy - 1.5f * d * scale, r, iconPaint)
+        c.drawLine(cx + 2.6f * d * scale, cy + 2.6f * d * scale, cx + 7.2f * d * scale, cy + 7.2f * d * scale, iconPaint)
     }
 
     private fun drawLockIcon(c: Canvas, cx: Float, cy: Float, color: Int, scale: Float = 1f) {

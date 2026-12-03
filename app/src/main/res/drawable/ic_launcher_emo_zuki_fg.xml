@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Fox ears -->
+    <path
+        android:fillColor="#FF7A26"
+        android:pathData="M30,45 L26,22 L46,35 z" />
+    <path
+        android:fillColor="#FF7A26"
+        android:pathData="M78,45 L82,22 L62,35 z" />
+    <path
+        android:fillColor="#261B1A"
+        android:pathData="M29,34 L27,23 L37,30 z" />
+    <path
+        android:fillColor="#261B1A"
+        android:pathData="M79,34 L81,23 L71,30 z" />
+    <!-- Tangerine fox hood -->
+    <path
+        android:fillColor="#FF7A26"
+        android:pathData="M54,31 C72,31 84,42 84,56 C84,71 72,79 54,79 C36,79 24,71 24,56 C24,42 36,31 54,31 z" />
+    <!-- Dark visor -->
+    <path
+        android:fillColor="#110E10"
+        android:pathData="M54,40 C67,40 76,46 76,57 C76,68 67,73 54,73 C41,73 32,68 32,57 C32,46 41,40 54,40 z" />
+    <!-- Glowing amber ^_^ happy eyes -->
+    <path
+        android:strokeColor="#FFAD42"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:pathData="M38,57 Q43.5,50 49,57" />
+    <path
+        android:strokeColor="#FFAD42"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:pathData="M59,57 Q64.5,50 70,57" />
+    <!-- Cute glowing nose dot -->
+    <path
+        android:fillColor="#FFAD42"
+        android:pathData="M54,60a2.2,1.6 0,1 1,0 3.2a2.2,1.6 0,1 1,0 -3.2z" />
+</vector>

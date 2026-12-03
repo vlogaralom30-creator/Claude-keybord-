@@ -227,11 +227,37 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
+            var themeFilter by remember { mutableIntStateOf(0) } // 0 = All, 1 = EMO, 2 = Classic
+            val visibleThemes = remember(themeFilter) {
+                when (themeFilter) {
+                    1 -> Themes.all.filter { Themes.isEmoThemeId(it.id) }
+                    2 -> Themes.all.filter { !Themes.isEmoThemeId(it.id) }
+                    else -> Themes.all
+                }
+            }
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val labels = if (isBn) listOf("সবগুলো (${Themes.all.size})", "🤖 ইমো (৯)", "🎨 ক্লাসিক")
+                else listOf("All (${Themes.all.size})", "🤖 EMO (9)", "🎨 Classic")
+                labels.forEachIndexed { idx, label ->
+                    FilterChip(
+                        selected = themeFilter == idx,
+                        onClick = { themeFilter = idx },
+                        label = { Text(label, maxLines = 1) },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("theme_filter_$idx"),
+                    )
+                }
+            }
+
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Themes.all.forEach { t ->
+                visibleThemes.forEach { t ->
                     val isSelected = if (autoMode != ThemeAutoSwitcher.Mode.OFF) {
                         resolvedNow.id == t.id
                     } else {

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Pearl white sleek oval head -->
+    <path
+        android:fillColor="#F4FAFF"
+        android:pathData="M54,28 C72,28 84,38 84,54 C84,70 72,79 54,79 C36,79 24,70 24,54 C24,38 36,28 54,28 z" />
+    <!-- Glossy dark curved visor -->
+    <path
+        android:fillColor="#070C14"
+        android:pathData="M54,37 C68,37 77,43 77,55 C77,66 68,72 54,72 C40,72 31,66 31,55 C31,43 40,37 54,37 z" />
+    <!-- Happy cyan LED eyes -->
+    <path
+        android:fillColor="#38E8FF"
+        android:pathData="M38.5,52 C41.5,48.5 47.5,48.5 49.5,52 C49.5,55.5 46,57.5 43.5,57.5 C41,57.5 38.5,55.5 38.5,52 z" />
+    <path
+        android:fillColor="#38E8FF"
+        android:pathData="M58.5,52 C60.5,48.5 66.5,48.5 69.5,52 C69.5,55.5 67,57.5 64.5,57.5 C62,57.5 58.5,55.5 58.5,52 z" />
+</vector>

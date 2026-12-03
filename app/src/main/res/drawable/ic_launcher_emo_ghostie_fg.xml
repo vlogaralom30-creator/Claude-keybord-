@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Pastel violet chubby ghost body -->
+    <path
+        android:fillColor="#B39DFF"
+        android:pathData="M54,26 C70,26 81,38 81,55 L81,73 C77,77 71,77 67,73 C63,78 57,78 54,73 C51,78 45,78 41,73 C37,77 31,77 27,73 L27,55 C27,38 38,26 54,26 z" />
+    <!-- Cute little nub arms -->
+    <path
+        android:fillColor="#C6B4FF"
+        android:pathData="M29,56a5.5,4.2 0,1 1,0 8.4a5.5,4.2 0,1 1,0 -8.4z" />
+    <path
+        android:fillColor="#C6B4FF"
+        android:pathData="M79,56a5.5,4.2 0,1 1,0 8.4a5.5,4.2 0,1 1,0 -8.4z" />
+    <!-- Big dark glossy eyes -->
+    <path
+        android:fillColor="#281920"
+        android:pathData="M43.5,46a4.8,5.4 0,1 1,0 10.8a4.8,5.4 0,1 1,0 -10.8z" />
+    <path
+        android:fillColor="#281920"
+        android:pathData="M64.5,46a4.8,5.4 0,1 1,0 10.8a4.8,5.4 0,1 1,0 -10.8z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M42,48a1.7,1.7 0,1 1,0 3.4a1.7,1.7 0,1 1,0 -3.4z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M63,48a1.7,1.7 0,1 1,0 3.4a1.7,1.7 0,1 1,0 -3.4z" />
+    <!-- Rosy smile -->
+    <path
+        android:strokeColor="#281920"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:pathData="M49.5,58 Q54,62.5 58.5,58" />
+</vector>

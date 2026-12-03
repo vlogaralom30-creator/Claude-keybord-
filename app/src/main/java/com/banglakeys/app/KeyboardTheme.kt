@@ -511,6 +511,7 @@ object ThemeStore {
         Themes.emoFormForTheme(normalized)?.let { form ->
             AssistantPrefs.syncEmoFormFromTheme(ctx, form)
         }
+        AppAppearancePrefs.onThemeOrEmoChanged(ctx)
     }
 
     /** Key-র opacity (%) — শুধু My Photo theme-এ কাজ করে */
