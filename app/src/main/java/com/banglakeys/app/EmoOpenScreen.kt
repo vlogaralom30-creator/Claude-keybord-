@@ -101,7 +101,9 @@ fun EmoAppOpenScreen(
     var tapHopAtMs by remember { mutableLongStateOf(-10_000L) }
     var bootStage by remember { mutableIntStateOf(0) }
 
-    var blendedPose by remember { mutableStateOf(RobotBodyMotionEngine.samplePose(RobotBodyMove.BELLY_FLOP, 0L)) }
+    var blendedPose by remember {
+        mutableStateOf(RobotBodyMotionEngine.samplePose(RobotBodyMove.BELLY_FLOP, 0L, personality = emoForm.personality))
+    }
 
     val stageAlpha by animateFloatAsState(
         targetValue = 1f,
@@ -156,6 +158,8 @@ fun EmoAppOpenScreen(
                 move = activeMove,
                 nowMs = elapsed + 1_200L,
                 tapHopElapsedMs = if (tapHopAtMs > 0L) (elapsed - tapHopAtMs) else -1L,
+                personality = emoForm.personality,
+                abilityGlow = if (bootStage >= 3) 0.72f else 0f,
             )
             blendedPose = RobotBodyMotionEngine.lerpPose(blendedPose, targetPose, 0.24f)
             delay(stepMs)

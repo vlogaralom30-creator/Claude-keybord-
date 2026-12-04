@@ -354,6 +354,9 @@ fun OthersTabContent(
       }
     }
 
+    // 4.5 Smart Human-Like Auto-Reply Studio Card
+    AutoReplyStudioCard(isBn = isBn)
+
     // 5. Phonetic Tips Card
     ElevatedCard(
       modifier = Modifier.fillMaxWidth(),

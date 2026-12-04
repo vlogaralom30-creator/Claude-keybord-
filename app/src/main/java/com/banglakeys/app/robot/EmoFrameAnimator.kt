@@ -49,6 +49,8 @@ class EmoFrameAnimator(
     private var lastParticleAtMs: Long = -10_000L
     private var typingCombo: Int = 0
     private var lastComboKeyMs: Long = 0L
+    private var lastBlankTapMs: Long = -10_000L
+    private var lastEmoForm: EmoForm = EmoForm.PURPLE_BODY
     private var lastFrameMs: Long = nowMs()
     var currentRoamNormX: Float = 0f
         private set
@@ -118,14 +120,25 @@ class EmoFrameAnimator(
             }
         }
 
+        val comboStep = brain.personality.comboThreshold.coerceAtLeast(3)
+        if (!isBackspace && typingCombo > 0 && typingCombo % comboStep == 0) {
+            celebrationAtMs = now
+            lastParticleEffect = lastEmoForm.ability.abilityEffect
+            lastParticleAtMs = now
+        }
+
         typingMood.onKeyTap(isBackspace, now)?.let { ev ->
             brain.handle(ev)
             if (ev == RobotEvent.TypingFast) {
                 celebrationAtMs = now
-                lastParticleEffect = BodyEffect.SPARKLES
+                lastParticleEffect = lastEmoForm.ability.abilityEffect
                 lastParticleAtMs = now
             } else if (ev == RobotEvent.BackspaceBurst) {
-                lastParticleEffect = BodyEffect.ANGER_SPARK
+                lastParticleEffect = if (brain.personality == EmoPersonality.COZY_GHOSTIE) {
+                    BodyEffect.MIST_HEARTS
+                } else {
+                    BodyEffect.ANGER_SPARK
+                }
                 lastParticleAtMs = now
             }
         }
@@ -133,14 +146,23 @@ class EmoFrameAnimator(
 
     fun onBlankTap() {
         val now = nowMs()
+        val isDoubleTap = (now - lastBlankTapMs) in 1L..450L
+        lastBlankTapMs = now
         lastInteractionMs = now
         localTapHopAtMs = now
         localPetWiggleAtMs = now
         if (privacyMode) return
-        brain.handle(RobotEvent.Tap)
-        celebrationAtMs = now
-        lastParticleEffect = BodyEffect.HEARTS
-        lastParticleAtMs = now
+        if (isDoubleTap) {
+            brain.applyCharacterAbility(lastEmoForm, now)
+            celebrationAtMs = now
+            lastParticleEffect = lastEmoForm.ability.abilityEffect
+            lastParticleAtMs = now
+        } else {
+            brain.handle(RobotEvent.Tap)
+            celebrationAtMs = now
+            lastParticleEffect = BodyEffect.HEARTS
+            lastParticleAtMs = now
+        }
     }
 
     fun onWordCommitted(word: String, isPassword: Boolean) {
@@ -252,6 +274,7 @@ class EmoFrameAnimator(
         val dt = ((now - lastFrameMs).coerceIn(1L, 64L)) / 1000f
         lastFrameMs = now
 
+        lastEmoForm = emoForm
         brain.personality = emoForm.personality
         if (!privacyMode) {
             brain.tick()
@@ -337,6 +360,7 @@ class EmoFrameAnimator(
         val tapElapsed = if (tapHopAt > 0L && now >= tapHopAt) now - tapHopAt else -1L
         val petElapsed = if (petWiggleAt > 0L && now >= petWiggleAt) now - petWiggleAt else -1L
 
+        val abilityGlow = if (privacyMode) 0f else EmoBrainHub.activeAbilityFactor(emoForm, now)
         val rawTargetPose = RobotBodyMotionEngine.samplePose(
             move = targetMove,
             nowMs = now,
@@ -344,6 +368,8 @@ class EmoFrameAnimator(
             tiltPitchDeg = bodyState.pitchDeg,
             tapHopElapsedMs = tapElapsed,
             petWiggleElapsedMs = petElapsed,
+            personality = emoForm.personality,
+            abilityGlow = abilityGlow,
         )
         val brainProp = brain.effectiveProp(now).takeIf { it != EmoProp.NONE }
         val activeProp = forcedProp
@@ -408,6 +434,7 @@ class EmoFrameAnimator(
         }
         val (activeEffect, finalEffectAge) = when {
             privacyMode -> BodyEffect.NONE to 0L
+            abilityGlow > 0f -> emoForm.ability.abilityEffect to 0L
             lastParticleEffect != BodyEffect.NONE && localEffectAge in 0L..2500L ->
                 lastParticleEffect to localEffectAge
             bodyState.lastEffect != BodyEffect.NONE && bodyEffectAge <= 2600L ->

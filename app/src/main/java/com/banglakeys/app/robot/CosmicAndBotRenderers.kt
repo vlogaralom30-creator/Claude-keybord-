@@ -37,6 +37,8 @@ object NumiOrbRenderer {
         maxW: Float,
         maxH: Float,
         pose: RobotBodyPose,
+        hdEyesEnabled: Boolean = true,
+        hdStyle: HdEyeStyle = HdEyeStyle.SPARKLE,
         face: FaceId,
         blink: Float = 0f,
         gazeNormX: Float = 0f,
@@ -73,6 +75,17 @@ object NumiOrbRenderer {
         canvas.save()
         canvas.rotate(pose.bodyTiltDeg, cx, bodyBottomY)
 
+        if (pose.abilityGlow > 0.05f) {
+            fill.shader = RadialGradient(
+                cx, bodyCy, maxOf(rx, ry) * 1.55f,
+                intArrayOf((0x66CBB2FF and 0x00FFFFFF) or (((pose.abilityGlow * 130).toInt().coerceIn(0, 145)) shl 24), 0x00CBB2FF),
+                floatArrayOf(0.45f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+            canvas.drawCircle(cx, bodyCy, maxOf(rx, ry) * 1.52f, fill)
+            fill.shader = null
+        }
+
         // Tiny oval matte-black feet
         if (pose.legsTuckedNorm < 0.88f) {
             val fw = unit * 0.135f
@@ -106,50 +119,65 @@ object NumiOrbRenderer {
             canvas.restore()
         }
 
-        // Matte-3D Sphere Orb
+        // Matte-3D Sphere Orb with iridescent Fresnel rim
         fill.shader = RadialGradient(
             cx - rx * 0.28f,
             bodyCy - ry * 0.34f,
             maxOf(rx, ry) * 1.48f,
-            intArrayOf(0xFFB394FF.toInt(), 0xFF8153EE.toInt(), 0xFF4F28B8.toInt()),
-            floatArrayOf(0f, 0.55f, 1f),
+            intArrayOf(0xFFCBB2FF.toInt(), 0xFF8C5FF5.toInt(), 0xFF562DC4.toInt(), 0xFF3E1D99.toInt()),
+            floatArrayOf(0f, 0.42f, 0.78f, 1f),
             Shader.TileMode.CLAMP,
         )
         rect.set(cx - rx, bodyCy - ry, cx + rx, bodyCy + ry)
         canvas.drawOval(rect, fill)
         fill.shader = null
 
+        stroke.color = if (pose.abilityGlow > 0.1f) 0xCCFFD86F.toInt() else 0x88D9C6FF.toInt()
+        stroke.strokeWidth = (unit * 0.015f).coerceAtLeast(1.4f)
+        canvas.drawOval(rect, stroke)
+
         // Subtle soft dome sheen
-        fill.color = 0x26FFFFFF
+        fill.color = 0x36FFFFFF
         rect.set(cx - rx * 0.55f, bodyCy - ry * 0.78f, cx + rx * 0.15f, bodyCy - ry * 0.24f)
         canvas.drawOval(rect, fill)
 
-        // Orbiting 5-point floating star above top-right shoulder
-        val starBob = sin(t * 3.2f) * unit * 0.045f
-        val starCx = cx + rx * 0.88f + cos(t * 1.6f) * unit * 0.03f
-        val starCy = bodyCy - ry * 0.94f + starBob
-        val starR = (unit * 0.105f).coerceAtLeast(7f)
+        // Orbiting 5-point floating star + moonlet driven by secondaryMotionPhase
+        val orbitPhase = t * 1.8f + pose.secondaryMotionPhase
+        val starBob = sin(orbitPhase * 1.4f) * unit * 0.045f
+        val starCx = cx + rx * 0.90f + cos(orbitPhase) * unit * 0.045f
+        val starCy = bodyCy - ry * 0.92f + starBob
+        val starR = (unit * 0.108f).coerceAtLeast(7f)
         canvas.save()
-        canvas.rotate(sin(t * 2.1f) * 18f + pose.antennaAngleDeg * 0.5f, starCx, starCy)
-        fill.shader = RadialGradient(starCx - starR * 0.25f, starCy - starR * 0.25f, starR * 1.4f, intArrayOf(0xFFCBB2FF.toInt(), 0xFF7B4AE8.toInt()), floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
+        canvas.rotate(sin(orbitPhase) * 20f + pose.antennaAngleDeg * 0.5f, starCx, starCy)
+        fill.shader = RadialGradient(starCx - starR * 0.25f, starCy - starR * 0.25f, starR * 1.4f, intArrayOf(0xFFFFEA94.toInt(), 0xFFAA7DFF.toInt()), floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
         buildFivePointStar(path, starCx, starCy, starR, starR * 0.46f)
         canvas.drawPath(path, fill)
         fill.shader = null
-        stroke.color = 0xAAFFFFFF.toInt()
+        stroke.color = 0xCCFFFFFF.toInt()
         stroke.strokeWidth = (unit * 0.011f).coerceAtLeast(1.2f)
         canvas.drawPath(path, stroke)
         canvas.restore()
 
-        // Signature Numi Face: tall pill glossy black eyes with crisp white bottom shine pills
+        // Secondary opposite pastel moonlet
+        val moonCx = cx - rx * 0.92f + sin(orbitPhase) * unit * 0.04f
+        val moonCy = bodyCy - ry * 0.78f + cos(orbitPhase * 1.3f) * unit * 0.035f
+        val moonR = (unit * 0.048f).coerceAtLeast(3.5f)
+        fill.color = 0xFFD9C7FF.toInt()
+        canvas.drawCircle(moonCx, moonCy, moonR, fill)
+        fill.color = 0xFFFFFFFF.toInt()
+        canvas.drawCircle(moonCx - moonR * 0.3f, moonCy - moonR * 0.3f, moonR * 0.32f, fill)
+
+        // Signature Numi Face: tall pill glossy black eyes with iridescent shine + HD eye variants
         val faceCx = cx + gazeNormX * rx * 0.12f
         val faceCy = bodyCy - ry * 0.06f + gazeNormY * ry * 0.09f
         val eyeGap = rx * 0.30f
         val eyeW = (rx * 0.23f).coerceAtLeast(5.5f)
         val eyeH = (ry * 0.54f).coerceAtLeast(11f)
-        val isSleep = face == FaceId.REST || face == FaceId.HALF_LID || blink >= 0.78f
+        val isSleep = face == FaceId.REST || face == FaceId.HALF_LID || blink >= 0.78f || (hdEyesEnabled && hdStyle == HdEyeStyle.CHILL && blink > 0.45f)
         val isHappy = face in listOf(FaceId.SMILE, FaceId.JOY, FaceId.BEAMING, FaceId.GIGGLE, FaceId.UWU, FaceId.DJ_VIBE)
-        val isDizzy = face == FaceId.DIZZY || face == FaceId.SWIRL
-        val isWink = face == FaceId.WINK || face == FaceId.WINK_KISS || face == FaceId.PIE_WINK
+        val isDizzy = face == FaceId.DIZZY || face == FaceId.SWIRL || (hdEyesEnabled && hdStyle == HdEyeStyle.GOOGLY)
+        val isWink = face == FaceId.WINK || face == FaceId.WINK_KISS || face == FaceId.PIE_WINK || (hdEyesEnabled && hdStyle == HdEyeStyle.TOON_PIE)
+        val isStarPop = hdEyesEnabled && (hdStyle == HdEyeStyle.STAR_POP || hdStyle == HdEyeStyle.SPARKLE || pose.abilityGlow > 0.2f)
 
         when {
             isSleep -> {
@@ -176,7 +204,7 @@ object NumiOrbRenderer {
                 }
             }
             else -> {
-                val blinkScale = (1f - blink * 0.85f).coerceIn(0.15f, 1f)
+                val blinkScale = (1f - blink * 0.85f).coerceIn(0.15f, 1f) * (if (hdEyesEnabled && hdStyle == HdEyeStyle.PEEK) 1.08f else 1f)
                 for (isRight in listOf(false, true)) {
                     val ex = faceCx + (if (isRight) eyeGap else -eyeGap)
                     if (isRight && isWink) {
@@ -187,11 +215,12 @@ object NumiOrbRenderer {
                     } else {
                         val eh = eyeH * blinkScale * if (isHappy) 0.88f else 1f
                         rect.set(ex - eyeW * 0.5f, faceCy - eh * 0.5f, ex + eyeW * 0.5f, faceCy + eh * 0.5f)
-                        fill.color = 0xFF14111D.toInt()
+                        fill.shader = LinearGradient(ex, faceCy - eh * 0.5f, ex, faceCy + eh * 0.5f, 0xFF13101E.toInt(), 0xFF2E224C.toInt(), Shader.TileMode.CLAMP)
                         canvas.drawRoundRect(rect, eyeW * 0.5f, eyeW * 0.5f, fill)
+                        fill.shader = null
                         if (eh >= 8f) {
-                            fill.color = 0xFFFFFFFF.toInt()
-                            val shineH = eh * 0.44f
+                            fill.color = if (isStarPop) 0xFFFFF4C2.toInt() else 0xFFFFFFFF.toInt()
+                            val shineH = eh * 0.40f
                             rect.set(
                                 ex - eyeW * 0.36f,
                                 faceCy + eh * 0.04f,
@@ -199,6 +228,8 @@ object NumiOrbRenderer {
                                 faceCy + eh * 0.04f + shineH,
                             )
                             canvas.drawRoundRect(rect, eyeW * 0.36f, eyeW * 0.36f, fill)
+                            fill.color = 0xFFFFFFFF.toInt()
+                            canvas.drawCircle(ex - eyeW * 0.16f, faceCy - eh * 0.24f, (eyeW * 0.20f).coerceAtLeast(1.1f), fill)
                         }
                     }
                 }
@@ -296,6 +327,8 @@ object EvePearlRenderer {
         maxW: Float,
         maxH: Float,
         pose: RobotBodyPose,
+        hdEyesEnabled: Boolean = true,
+        hdStyle: HdEyeStyle = HdEyeStyle.SPARKLE,
         face: FaceId,
         blink: Float = 0f,
         gazeNormX: Float = 0f,
@@ -331,10 +364,35 @@ object EvePearlRenderer {
         val torsoBotY = floorY - unit * 0.09f - lift
         val torsoTopY = torsoBotY - torsoH
         val headCy = torsoTopY - headH * 0.48f
-        val torsoCy = (torsoTopY + torsoBotY) * 0.5f
 
         canvas.save()
         canvas.rotate(pose.bodyTiltDeg * 0.8f, cx, torsoBotY)
+
+        if (pose.abilityGlow > 0.05f) {
+            fill.shader = RadialGradient(
+                cx, torsoTopY, unit * 0.72f,
+                intArrayOf((0x6638E8FF and 0x00FFFFFF) or (((pose.abilityGlow * 125).toInt().coerceIn(0, 140)) shl 24), 0x0038E8FF),
+                floatArrayOf(0.45f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+            canvas.drawCircle(cx, torsoTopY, unit * 0.70f, fill)
+            fill.shader = null
+        }
+
+        // Cyan plasma thruster jet beneath tapered torso
+        val flamePulse = 0.78f + 0.22f * sin(t * 14f)
+        val flameScale = (0.65f + pose.jumpLiftNorm * 1.15f + pose.abilityGlow * 0.75f).coerceIn(0.6f, 1.85f) * flamePulse
+        val flameH = unit * 0.095f * flameScale
+        val flameW = torsoW * 0.26f
+        fill.shader = RadialGradient(
+            cx, torsoBotY + flameH * 0.28f, maxOf(flameW, flameH) * 1.1f,
+            intArrayOf(0xFFE0FFFF.toInt(), 0xFF38E8FF.toInt(), 0x0038E8FF),
+            floatArrayOf(0f, 0.5f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        rect.set(cx - flameW * 0.5f, torsoBotY - flameH * 0.1f, cx + flameW * 0.5f, torsoBotY + flameH)
+        canvas.drawOval(rect, fill)
+        fill.shader = null
 
         // Tapered Pearl Hover Torso
         path.rewind()
@@ -353,12 +411,15 @@ object EvePearlRenderer {
         path.close()
         fill.shader = LinearGradient(
             cx - torsoW * 0.45f, torsoTopY, cx + torsoW * 0.45f, torsoBotY,
-            intArrayOf(0xFFFFFFFF.toInt(), 0xFFEAF1F7.toInt(), 0xFFB8C7D6.toInt()),
-            floatArrayOf(0f, 0.55f, 1f),
+            intArrayOf(0xFFFFFFFF.toInt(), 0xFFEAF3FA.toInt(), 0xFFB2C6D8.toInt()),
+            floatArrayOf(0f, 0.52f, 1f),
             Shader.TileMode.CLAMP,
         )
         canvas.drawPath(path, fill)
         fill.shader = null
+        stroke.color = if (pose.abilityGlow > 0.1f) 0xAA38E8FF.toInt() else 0x88FFFFFF.toInt()
+        stroke.strokeWidth = (unit * 0.012f).coerceAtLeast(1.2f)
+        canvas.drawPath(path, stroke)
 
         // Subtle neck collar shadow ring
         fill.color = 0x336C859E
@@ -382,18 +443,21 @@ object EvePearlRenderer {
             canvas.restore()
         }
 
-        // Rounded Pearlescent Egg-Head
+        // Rounded Pearlescent Egg-Head + Chrome Rim
         fill.shader = RadialGradient(
             cx - headW * 0.25f, headCy - headH * 0.30f, headW * 0.95f,
-            intArrayOf(0xFFFFFFFF.toInt(), 0xFFF2F7FC.toInt(), 0xFFC5D3E0.toInt()),
-            floatArrayOf(0f, 0.55f, 1f),
+            intArrayOf(0xFFFFFFFF.toInt(), 0xFFF2F7FC.toInt(), 0xFFC0D0E0.toInt()),
+            floatArrayOf(0f, 0.52f, 1f),
             Shader.TileMode.CLAMP,
         )
         rect.set(cx - headW * 0.5f, headCy - headH * 0.5f, cx + headW * 0.5f, headCy + headH * 0.5f)
         canvas.drawOval(rect, fill)
         fill.shader = null
+        stroke.color = if (pose.abilityGlow > 0.1f) 0xCC38E8FF.toInt() else 0xAAFFFFFF.toInt()
+        stroke.strokeWidth = (unit * 0.013f).coerceAtLeast(1.3f)
+        canvas.drawOval(rect, stroke)
 
-        // Recessed Glossy Black Visor Plate
+        // Recessed Glossy Black Visor Plate + Holographic Scanline
         val vw = headW * 0.74f
         val vh = headH * 0.62f
         val vcx = cx + gazeNormX * headW * 0.04f
@@ -403,8 +467,15 @@ object EvePearlRenderer {
         canvas.drawOval(rect, fill)
         fill.shader = null
 
-        // Segmented Cyan LED Scan Eyes
-        drawCyanLedEyes(canvas, vcx, vcy, vw, vh, face, blink, nowMs)
+        // Moving cyan holographic scanline across visor
+        val scanCycle = ((nowMs % 1800L) / 1800f)
+        val scanY = vcy - vh * 0.34f + scanCycle * vh * 0.68f
+        stroke.color = if (pose.abilityGlow > 0.1f) 0x8838E8FF.toInt() else 0x3838E8FF
+        stroke.strokeWidth = (vh * 0.04f).coerceAtLeast(1.1f)
+        canvas.drawLine(vcx - vw * 0.34f, scanY, vcx + vw * 0.34f, scanY, stroke)
+
+        // Segmented Cyan LED Scan Eyes (HD style aware)
+        drawCyanLedEyes(canvas, vcx, vcy, vw, vh, hdEyesEnabled, hdStyle, face, blink, nowMs)
 
         if (pose.prop != EmoProp.NONE) {
             EmoPropRenderer.draw(
@@ -444,20 +515,23 @@ object EvePearlRenderer {
         cy: Float,
         vw: Float,
         vh: Float,
+        hdEyesEnabled: Boolean,
+        hdStyle: HdEyeStyle,
         face: FaceId,
         blink: Float,
         nowMs: Long,
     ) {
         val eyeGap = vw * 0.22f
         val ew = vw * 0.25f
-        val eh = vh * 0.26f * (1f - blink * 0.85f).coerceIn(0.16f, 1f)
+        val eh = vh * 0.26f * (1f - blink * 0.85f).coerceIn(0.16f, 1f) * (if (hdEyesEnabled && hdStyle == HdEyeStyle.PEEK) 1.14f else 1f)
         val cyan = 0xFF38E8FF.toInt()
         val glow = 0x6638E8FF
 
         val isHappy = face in listOf(FaceId.SMILE, FaceId.JOY, FaceId.BEAMING, FaceId.GIGGLE, FaceId.UWU, FaceId.DJ_VIBE)
-        val isSleep = face == FaceId.REST || face == FaceId.HALF_LID || blink >= 0.78f
-        val isAngry = face == FaceId.ANGRY || face == FaceId.FURIOUS
-        val isWink = face == FaceId.WINK || face == FaceId.WINK_KISS || face == FaceId.PIE_WINK
+        val isSleep = face == FaceId.REST || face == FaceId.HALF_LID || blink >= 0.78f || (hdEyesEnabled && hdStyle == HdEyeStyle.CHILL && blink > 0.45f)
+        val isAngry = face == FaceId.ANGRY || face == FaceId.FURIOUS || (hdEyesEnabled && hdStyle == HdEyeStyle.FIERCE)
+        val isWink = face == FaceId.WINK || face == FaceId.WINK_KISS || face == FaceId.PIE_WINK || (hdEyesEnabled && hdStyle == HdEyeStyle.TOON_PIE)
+        val isGoogly = hdEyesEnabled && hdStyle == HdEyeStyle.GOOGLY
 
         // Ambient LED glow
         fill.color = glow
@@ -483,6 +557,15 @@ object EvePearlRenderer {
                     val ex = cx + s * eyeGap
                     rect.set(ex - ew * 0.55f, cy - eh * 0.7f, ex + ew * 0.55f, cy + eh * 0.9f)
                     canvas.drawArc(rect, 200f, 140f, false, stroke)
+                }
+            }
+            isGoogly -> {
+                stroke.strokeWidth = (vh * 0.09f).coerceAtLeast(1.8f)
+                for ((idx, s) in listOf(-1f, 1f).withIndex()) {
+                    val ex = cx + s * eyeGap
+                    val r = ew * (if (idx == 0) 0.42f else 0.55f)
+                    canvas.drawCircle(ex, cy, r, stroke)
+                    canvas.drawCircle(ex + s * r * 0.25f, cy, r * 0.38f, fill)
                 }
             }
             else -> {
@@ -539,6 +622,8 @@ object ZukiFoxRenderer {
         maxW: Float,
         maxH: Float,
         pose: RobotBodyPose,
+        hdEyesEnabled: Boolean = true,
+        hdStyle: HdEyeStyle = HdEyeStyle.SPARKLE,
         face: FaceId,
         blink: Float = 0f,
         gazeNormX: Float = 0f,
@@ -577,8 +662,19 @@ object ZukiFoxRenderer {
         canvas.save()
         canvas.rotate(pose.bodyTiltDeg, cx, bodyBottomY)
 
-        // Wagging Fluffy Fox Tail behind left hip
-        val wag = sin(t * 5.2f) * 14f + pose.antennaAngleDeg * 0.4f
+        if (pose.abilityGlow > 0.05f) {
+            fill.shader = RadialGradient(
+                cx, torsoCy, unit * 0.72f,
+                intArrayOf((0x66FF9142 and 0x00FFFFFF) or (((pose.abilityGlow * 130).toInt().coerceIn(0, 145)) shl 24), 0x00FF9142),
+                floatArrayOf(0.45f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+            canvas.drawCircle(cx, torsoCy, unit * 0.70f, fill)
+            fill.shader = null
+        }
+
+        // Wagging Fluffy Fox Tail synced to secondaryMotionPhase
+        val wag = sin(t * 5.2f + pose.secondaryMotionPhase) * (14f + pose.abilityGlow * 10f) + pose.antennaAngleDeg * 0.4f
         canvas.save()
         canvas.rotate(wag, cx - torsoW * 0.35f, bodyBottomY - torsoH * 0.25f)
         val tailTipX = cx - torsoW * 0.92f
@@ -588,10 +684,11 @@ object ZukiFoxRenderer {
         path.cubicTo(cx - torsoW * 0.95f, bodyBottomY - torsoH * 0.10f, tailTipX - torsoW * 0.18f, tailTipY + torsoH * 0.15f, tailTipX, tailTipY - torsoH * 0.22f)
         path.cubicTo(tailTipX + torsoW * 0.36f, tailTipY - torsoH * 0.32f, cx - torsoW * 0.40f, torsoCy, cx - torsoW * 0.24f, bodyBottomY - torsoH * 0.24f)
         path.close()
-        fill.color = 0xFFFF6E1A.toInt()
+        fill.shader = LinearGradient(tailTipX, tailTipY, cx - torsoW * 0.2f, bodyBottomY, 0xFFFF984A.toInt(), 0xFFE6530A.toInt(), Shader.TileMode.CLAMP)
         canvas.drawPath(path, fill)
+        fill.shader = null
         // White tail tip
-        fill.color = 0xFFFFEFE6.toInt()
+        fill.color = 0xFFFFF4EC.toInt()
         rect.set(tailTipX - torsoW * 0.08f, tailTipY - torsoH * 0.24f, tailTipX + torsoW * 0.20f, tailTipY + torsoH * 0.02f)
         canvas.drawOval(rect, fill)
         canvas.restore()
@@ -630,8 +727,8 @@ object ZukiFoxRenderer {
             canvas.restore()
         }
 
-        // Tangerine Torso + Zig-Zag Charcoal Tunic Bottom
-        fill.shader = LinearGradient(cx, torsoCy - torsoH * 0.5f, cx, bodyBottomY, 0xFFFF842E.toInt(), 0xFFEA580E.toInt(), Shader.TileMode.CLAMP)
+        // Tangerine Torso + Zig-Zag Charcoal Tunic + Golden Collar Crest
+        fill.shader = LinearGradient(cx, torsoCy - torsoH * 0.5f, cx, bodyBottomY, 0xFFFF8C3A.toInt(), 0xFFEA580E.toInt(), Shader.TileMode.CLAMP)
         rect.set(cx - torsoW * 0.5f, torsoCy - torsoH * 0.5f, cx + torsoW * 0.5f, bodyBottomY)
         canvas.drawRoundRect(rect, torsoW * 0.42f, torsoW * 0.42f, fill)
         fill.shader = null
@@ -653,7 +750,11 @@ object ZukiFoxRenderer {
         canvas.drawPath(path, fill)
         canvas.restore()
 
-        // Pointed Black-Tipped Fox Ears
+        // Tiny metallic amber collar tag
+        fill.color = 0xFFFFC14D.toInt()
+        canvas.drawCircle(cx, torsoCy + torsoH * 0.04f, (unit * 0.032f).coerceAtLeast(2.5f), fill)
+
+        // Pointed Black-Tipped Fox Ears with warm inner peach depth
         for (isRight in listOf(false, true)) {
             val side = if (isRight) 1f else -1f
             val baseX = cx + side * headW * 0.24f
@@ -667,6 +768,15 @@ object ZukiFoxRenderer {
             path.lineTo(outerX, baseY + headH * 0.15f)
             path.close()
             fill.color = 0xFFFF7A26.toInt()
+            canvas.drawPath(path, fill)
+
+            // Warm inner-ear peach tuft
+            path.rewind()
+            path.moveTo(baseX + side * headW * 0.04f, baseY + headH * 0.02f)
+            path.lineTo((baseX + tipX + outerX) / 3f, (baseY + tipY) * 0.52f)
+            path.lineTo(outerX - side * headW * 0.05f, baseY + headH * 0.12f)
+            path.close()
+            fill.color = 0xFFFFBF94.toInt()
             canvas.drawPath(path, fill)
 
             // Charcoal ear tip
@@ -683,11 +793,21 @@ object ZukiFoxRenderer {
             canvas.drawPath(path, fill)
         }
 
-        // Round Fuzzy Tangerine Hood Head
-        fill.shader = RadialGradient(cx - headW * 0.2f, headCy - headH * 0.28f, headW * 0.9f, intArrayOf(0xFFFF984A.toInt(), 0xFFFF6D19.toInt(), 0xFFD94C08.toInt()), floatArrayOf(0f, 0.58f, 1f), Shader.TileMode.CLAMP)
+        // Round Fuzzy Tangerine Hood Head + Cheek Fur Tufts + Rim
+        fill.shader = RadialGradient(cx - headW * 0.2f, headCy - headH * 0.28f, headW * 0.9f, intArrayOf(0xFFFFA052.toInt(), 0xFFFF6D19.toInt(), 0xFFD94C08.toInt()), floatArrayOf(0f, 0.56f, 1f), Shader.TileMode.CLAMP)
         rect.set(cx - headW * 0.5f, headCy - headH * 0.5f, cx + headW * 0.5f, headCy + headH * 0.5f)
         canvas.drawRoundRect(rect, headH * 0.48f, headH * 0.48f, fill)
         fill.shader = null
+
+        stroke.color = if (pose.abilityGlow > 0.1f) 0xCCFFD166.toInt() else 0x66FFC28E.toInt()
+        stroke.strokeWidth = (unit * 0.013f).coerceAtLeast(1.3f)
+        canvas.drawRoundRect(rect, headH * 0.48f, headH * 0.48f, stroke)
+
+        // Layered cheek fur tufts
+        fill.color = 0xFFFF8838.toInt()
+        for (side in listOf(-1f, 1f)) {
+            canvas.drawCircle(cx + side * headW * 0.49f, headCy + headH * 0.14f, headW * 0.075f, fill)
+        }
 
         // Glossy Dark Visor inside Hood
         val vw = headW * 0.78f
@@ -700,12 +820,12 @@ object ZukiFoxRenderer {
         fill.shader = null
 
         // Top glass glare on Zuki visor
-        fill.color = 0x26FFFFFF
+        fill.color = 0x2EFFFFFF
         rect.set(vcx - vw * 0.34f, vcy - vh * 0.42f, vcx + vw * 0.34f, vcy - vh * 0.14f)
         canvas.drawOval(rect, fill)
 
-        // Glowing Amber LED Happy Eyes + Cute Dot Nose
-        drawZukiAmberEyes(canvas, vcx, vcy, vw, vh, face, blink)
+        // Glowing Amber LED Eyes + Cute Dot Nose (HD style aware)
+        drawZukiAmberEyes(canvas, vcx, vcy, vw, vh, hdEyesEnabled, hdStyle, face, blink)
 
         if (pose.prop != EmoProp.NONE) {
             EmoPropRenderer.draw(
@@ -745,6 +865,8 @@ object ZukiFoxRenderer {
         cy: Float,
         vw: Float,
         vh: Float,
+        hdEyesEnabled: Boolean,
+        hdStyle: HdEyeStyle,
         face: FaceId,
         blink: Float,
     ) {
@@ -753,8 +875,10 @@ object ZukiFoxRenderer {
         val eyeGap = vw * 0.24f
         val ew = vw * 0.19f
         val eh = vh * 0.24f * (1f - blink * 0.85f).coerceIn(0.18f, 1f)
-        val isSleep = face == FaceId.REST || face == FaceId.HALF_LID || blink >= 0.78f
-        val isCuriousOrShock = face in listOf(FaceId.CURIOUS, FaceId.STARE, FaceId.SHOCKED, FaceId.TALL_TOON)
+        val isSleep = face == FaceId.REST || face == FaceId.HALF_LID || blink >= 0.78f || (hdEyesEnabled && hdStyle == HdEyeStyle.CHILL && blink > 0.45f)
+        val isCuriousOrShock = face in listOf(FaceId.CURIOUS, FaceId.STARE, FaceId.SHOCKED, FaceId.TALL_TOON) ||
+            (hdEyesEnabled && hdStyle in listOf(HdEyeStyle.PEEK, HdEyeStyle.GOOGLY, HdEyeStyle.GLANCE, HdEyeStyle.PINPOINT))
+        val isFierce = face in listOf(FaceId.ANGRY, FaceId.FURIOUS) || (hdEyesEnabled && hdStyle == HdEyeStyle.FIERCE)
 
         fill.color = glow
         for (s in listOf(-1f, 1f)) {
@@ -774,20 +898,38 @@ object ZukiFoxRenderer {
                     canvas.drawArc(rect, 15f, 150f, false, stroke)
                 }
             }
+            isFierce -> {
+                for (s in listOf(-1f, 1f)) {
+                    val ex = cx + s * eyeGap
+                    canvas.drawLine(ex - s * ew * 0.6f, cy - eh * 0.55f, ex + s * ew * 0.55f, cy + eh * 0.25f, stroke)
+                    canvas.drawOval(RectF(ex - ew * 0.35f, cy - eh * 0.15f, ex + ew * 0.35f, cy + eh * 0.55f), fill)
+                }
+            }
             isCuriousOrShock -> {
                 for (s in listOf(-1f, 1f)) {
                     val ex = cx + s * eyeGap
-                    rect.set(ex - ew * 0.45f, cy - eh * 0.65f, ex + ew * 0.45f, cy + eh * 0.65f)
+                    val rx = ew * if (hdStyle == HdEyeStyle.PINPOINT) 0.28f else 0.46f
+                    val ry = eh * if (hdStyle == HdEyeStyle.PINPOINT) 0.42f else 0.68f
+                    rect.set(ex - rx, cy - ry, ex + rx, cy + ry)
                     canvas.drawOval(rect, fill)
+                    fill.color = 0xFFFFFFFF.toInt()
+                    canvas.drawCircle(ex - rx * 0.25f, cy - ry * 0.25f, (rx * 0.32f).coerceAtLeast(1f), fill)
+                    fill.color = amber
                 }
             }
             else -> {
-                // Iconic warm amber crescent ^ ^ fox smile eyes
+                // Iconic warm amber crescent ^ ^ fox smile eyes (or wink)
+                val isWink = face in listOf(FaceId.WINK, FaceId.WINK_KISS, FaceId.PIE_WINK) || (hdEyesEnabled && hdStyle == HdEyeStyle.TOON_PIE)
                 for (isRight in listOf(false, true)) {
                     val s = if (isRight) 1f else -1f
                     val ex = cx + s * eyeGap
-                    rect.set(ex - ew * 0.7f, cy - eh * 0.55f, ex + ew * 0.7f, cy + eh * 0.95f)
-                    canvas.drawArc(rect, 196f, 148f, false, stroke)
+                    if (isRight && isWink) {
+                        rect.set(ex - ew * 0.52f, cy - eh * 0.32f, ex + ew * 0.52f, cy + eh * 0.65f)
+                        canvas.drawOval(rect, fill)
+                    } else {
+                        rect.set(ex - ew * 0.7f, cy - eh * 0.55f, ex + ew * 0.7f, cy + eh * 0.95f)
+                        canvas.drawArc(rect, 196f, 148f, false, stroke)
+                    }
                 }
             }
         }

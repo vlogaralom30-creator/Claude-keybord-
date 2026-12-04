@@ -15,6 +15,8 @@ enum class BodyEffect {
     FOX_EMBERS,
     MIST_HEARTS,
     CLOUD_PUFFS,
+    RAINBOW_ARC,
+    SLIME_DROPLETS,
 }
 
 /**

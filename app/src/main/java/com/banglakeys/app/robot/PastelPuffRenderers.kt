@@ -36,6 +36,8 @@ object GhostiePuffRenderer {
         maxW: Float,
         maxH: Float,
         pose: RobotBodyPose,
+        hdEyesEnabled: Boolean = true,
+        hdStyle: HdEyeStyle = HdEyeStyle.SPARKLE,
         face: FaceId,
         blink: Float = 0f,
         gazeNormX: Float = 0f,
@@ -50,14 +52,14 @@ object GhostiePuffRenderer {
         if (maxW <= 0f || maxH <= 0f) return RectF()
         val unit = min(maxW * 0.88f, maxH * 0.88f).coerceAtLeast(54f)
         val t = (nowMs % 60_000L) / 1000f
-        val floatBob = sin(t * 2.2f) * unit * 0.032f
+        val floatBob = sin(t * 2.2f + pose.secondaryMotionPhase * 0.35f) * unit * 0.032f
         val lift = pose.jumpLiftNorm * unit * 0.50f + floatBob
         val floorY = cy + maxH * 0.41f
 
         // Soft lavender ground hover shadow
         val shRx = unit * 0.30f * pose.shadowScaleX
         val shRy = (unit * 0.055f).coerceAtLeast(4f)
-        fill.color = 0x503A7A or (((85 * pose.shadowAlpha).toInt().coerceIn(24, 120)) shl 24)
+        fill.color = 0x503A7A or (((85 * pose.shadowAlpha * pose.phaseAlpha).toInt().coerceIn(20, 120)) shl 24)
         rect.set(cx - shRx, floorY - shRy, cx + shRx, floorY + shRy)
         canvas.drawOval(rect, fill)
 
@@ -72,6 +74,23 @@ object GhostiePuffRenderer {
         canvas.save()
         canvas.rotate(pose.bodyTiltDeg * 0.8f, cx, bottomY)
 
+        if (pose.abilityGlow > 0.05f) {
+            fill.shader = RadialGradient(
+                cx, bodyCy, maxOf(gw, gh) * 0.92f,
+                intArrayOf((0x66D1B8FF and 0x00FFFFFF) or (((pose.abilityGlow * 125).toInt().coerceIn(0, 140)) shl 24), 0x00D1B8FF),
+                floatArrayOf(0.4f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+            canvas.drawCircle(cx, bodyCy, maxOf(gw, gh) * 0.90f, fill)
+            fill.shader = null
+        }
+
+        val phaseAlphaInt = (pose.phaseAlpha.coerceIn(0.62f, 1f) * 255f).toInt()
+        val hasLayer = phaseAlphaInt < 252
+        val layerSave = if (hasLayer) {
+            canvas.saveLayerAlpha(cx - gw * 0.95f, topY - gh * 0.25f, cx + gw * 0.95f, bottomY + gh * 0.25f, phaseAlphaInt)
+        } else -1
+
         // Back hugging/waving chubby pastel arm (left side behind/side)
         val armR = unit * 0.095f
         val leftRaise = pose.leftArmRaise
@@ -85,20 +104,24 @@ object GhostiePuffRenderer {
         fill.shader = null
         canvas.restore()
 
-        // Scalloped 3-lobe Ghost Silhouette
+        // Scalloped 3-lobe Ghost Silhouette with subsurface 3D radial shading & rim highlight
         buildGhostPath(path, cx, topY, bottomY, gw, gh, t)
         fill.shader = RadialGradient(
-            cx - gw * 0.18f, topY + gh * 0.28f, maxOf(gw, gh) * 0.95f,
-            intArrayOf(0xFFEBDFFF.toInt(), 0xFFCDB4FF.toInt(), 0xFFA17DF5.toInt()),
-            floatArrayOf(0f, 0.55f, 1f),
+            cx - gw * 0.18f, topY + gh * 0.24f, maxOf(gw, gh) * 0.98f,
+            intArrayOf(0xFFF6EFFF.toInt(), 0xFFD5BEFF.toInt(), 0xFFA27DF6.toInt(), 0xFF7E58D6.toInt()),
+            floatArrayOf(0f, 0.42f, 0.80f, 1f),
             Shader.TileMode.CLAMP,
         )
         canvas.drawPath(path, fill)
         fill.shader = null
 
+        stroke.color = if (pose.abilityGlow > 0.1f) 0xCCFFFFFF.toInt() else 0x88F5EEFF.toInt()
+        stroke.strokeWidth = (unit * 0.015f).coerceAtLeast(1.5f)
+        canvas.drawPath(path, stroke)
+
         // Soft glossy forehead puff sheen
-        fill.color = 0x3CFFFFFF
-        rect.set(cx - gw * 0.26f, topY + gh * 0.08f, cx + gw * 0.10f, topY + gh * 0.28f)
+        fill.color = 0x4CFFFFFF
+        rect.set(cx - gw * 0.27f, topY + gh * 0.07f, cx + gw * 0.11f, topY + gh * 0.28f)
         canvas.drawOval(rect, fill)
 
         // Right waving chubby puff arm
@@ -107,27 +130,30 @@ object GhostiePuffRenderer {
         val ray = bodyCy + gh * 0.08f - rightRaise * gh * 0.24f
         canvas.save()
         canvas.rotate(-rightRaise * 115f, rax, ray)
-        fill.shader = RadialGradient(rax - armR * 0.2f, ray - armR * 0.2f, armR * 1.4f, intArrayOf(0xFFEBDFFF.toInt(), 0xFFAE8AFF.toInt()), floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
+        fill.shader = RadialGradient(rax - armR * 0.2f, ray - armR * 0.2f, armR * 1.4f, intArrayOf(0xFFF2E8FF.toInt(), 0xFFAE8AFF.toInt()), floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
         rect.set(rax - armR, ray - armR * 0.72f, rax + armR, ray + armR * 0.72f)
         canvas.drawOval(rect, fill)
         fill.shader = null
         canvas.restore()
 
-        // Expressive Oversized Glossy Espresso Eyes + Smile
+        // Expressive Oversized Glossy HD Espresso/Violet Eyes + Smile
         val fcx = cx + gazeNormX * gw * 0.08f
         val fcy = topY + gh * 0.45f + gazeNormY * gh * 0.06f
         val eyeGap = gw * 0.20f
-        val ew = (gw * 0.105f).coerceAtLeast(4.5f)
-        val eh = (gh * 0.125f).coerceAtLeast(5.5f)
+        val ew = (gw * 0.108f).coerceAtLeast(4.5f)
+        val eh = (gh * 0.128f).coerceAtLeast(5.5f)
 
-        val isSleep = face == FaceId.REST || face == FaceId.HALF_LID || blink >= 0.78f
-        val isHappy = face in listOf(FaceId.SMILE, FaceId.JOY, FaceId.BEAMING, FaceId.GIGGLE, FaceId.UWU, FaceId.KISS_SHY)
-        val isWink = face == FaceId.WINK || face == FaceId.WINK_KISS || face == FaceId.PIE_WINK
+        val isSleep = face == FaceId.REST || face == FaceId.HALF_LID || blink >= 0.78f || (hdEyesEnabled && hdStyle == HdEyeStyle.CHILL && blink > 0.45f)
+        val isWink = face == FaceId.WINK || face == FaceId.WINK_KISS || face == FaceId.PIE_WINK || (hdEyesEnabled && hdStyle == HdEyeStyle.TOON_PIE)
+        val isFierce = face in listOf(FaceId.ANGRY, FaceId.FURIOUS) || (hdEyesEnabled && hdStyle == HdEyeStyle.FIERCE)
+        val isGoogly = hdEyesEnabled && hdStyle == HdEyeStyle.GOOGLY
+        val isStarPop = hdEyesEnabled && (hdStyle == HdEyeStyle.STAR_POP || hdStyle == HdEyeStyle.SPARKLE || pose.abilityGlow > 0.2f)
+        val isPeekWide = hdEyesEnabled && hdStyle == HdEyeStyle.PEEK
 
         // Soft rosy cheek blush
-        fill.color = 0x66FF92BA
+        fill.color = 0x70FF92BA
         for (s in listOf(-1f, 1f)) {
-            rect.set(fcx + s * eyeGap * 1.42f - ew * 0.7f, fcy + eh * 0.9f, fcx + s * eyeGap * 1.42f + ew * 0.7f, fcy + eh * 1.45f)
+            rect.set(fcx + s * eyeGap * 1.42f - ew * 0.72f, fcy + eh * 0.9f, fcx + s * eyeGap * 1.42f + ew * 0.72f, fcy + eh * 1.45f)
             canvas.drawOval(rect, fill)
         }
 
@@ -140,23 +166,41 @@ object GhostiePuffRenderer {
                 canvas.drawArc(rect, 15f, 150f, false, stroke)
             }
         } else {
-            val blinkScale = (1f - blink * 0.85f).coerceIn(0.16f, 1f)
+            val blinkScale = (1f - blink * 0.85f).coerceIn(0.16f, 1f) * (if (isPeekWide) 1.12f else 1f)
             for (isRight in listOf(false, true)) {
-                val ex = fcx + (if (isRight) eyeGap else -eyeGap)
+                val s = if (isRight) 1f else -1f
+                val ex = fcx + s * eyeGap
                 if (isRight && isWink) {
                     stroke.color = 0xFF281B33.toInt()
                     stroke.strokeWidth = (ew * 0.38f).coerceAtLeast(2.0f)
                     rect.set(ex - ew * 0.9f, fcy - eh * 0.3f, ex + ew * 0.9f, fcy + eh * 0.75f)
                     canvas.drawArc(rect, 200f, 140f, false, stroke)
                 } else {
-                    val curEh = eh * blinkScale
-                    fill.color = 0xFF281B33.toInt()
-                    rect.set(ex - ew, fcy - curEh, ex + ew, fcy + curEh)
+                    val curEw = ew * if (isGoogly && isRight) 1.16f else if (isGoogly) 0.88f else 1f
+                    val curEh = eh * blinkScale * if (isGoogly && isRight) 1.16f else if (isGoogly) 0.90f else 1f
+                    fill.shader = RadialGradient(
+                        ex - curEw * 0.2f, fcy - curEh * 0.2f, maxOf(curEw, curEh) * 1.3f,
+                        intArrayOf(0xFF432A5C.toInt(), 0xFF221430.toInt(), 0xFF140C1D.toInt()),
+                        floatArrayOf(0f, 0.65f, 1f),
+                        Shader.TileMode.CLAMP,
+                    )
+                    rect.set(ex - curEw, fcy - curEh, ex + curEw, fcy + curEh)
                     canvas.drawOval(rect, fill)
+                    fill.shader = null
                     if (curEh >= 4f) {
+                        val lookDx = if (isGoogly) sin(t * 9f + s) * curEw * 0.22f else gazeNormX * curEw * 0.14f
+                        val lookDy = if (isGoogly) cos(t * 7f) * curEh * 0.18f else gazeNormY * curEh * 0.12f
+                        fill.color = 0x55B98EFF
+                        canvas.drawCircle(ex + lookDx, fcy + curEh * 0.32f + lookDy, (curEw * 0.44f).coerceAtLeast(1.5f), fill)
+                        fill.color = if (isStarPop) 0xFFFFF4C4.toInt() else 0xFFFFFFFF.toInt()
+                        canvas.drawCircle(ex - curEw * 0.28f + lookDx * 0.4f, fcy - curEh * 0.30f + lookDy * 0.4f, (curEw * 0.35f).coerceAtLeast(1.4f), fill)
                         fill.color = 0xFFFFFFFF.toInt()
-                        canvas.drawCircle(ex - ew * 0.28f, fcy - curEh * 0.30f, (ew * 0.34f).coerceAtLeast(1.4f), fill)
-                        canvas.drawCircle(ex + ew * 0.30f, fcy + curEh * 0.28f, (ew * 0.16f).coerceAtLeast(0.8f), fill)
+                        canvas.drawCircle(ex + curEw * 0.30f, fcy + curEh * 0.28f, (curEw * 0.17f).coerceAtLeast(0.8f), fill)
+                    }
+                    if (isFierce) {
+                        stroke.color = 0xFF281B33.toInt()
+                        stroke.strokeWidth = (ew * 0.34f).coerceAtLeast(1.8f)
+                        canvas.drawLine(ex - s * ew * 0.8f, fcy - eh * 0.9f, ex + s * ew * 0.8f, fcy - eh * 1.25f, stroke)
                     }
                 }
             }
@@ -178,6 +222,10 @@ object GhostiePuffRenderer {
             val sweep = if (face in listOf(FaceId.ANGRY, FaceId.FURIOUS, FaceId.CRY_RIVER)) -125f else 145f
             val start = if (sweep < 0f) 28f else 18f
             canvas.drawArc(rect, start, sweep, false, stroke)
+        }
+
+        if (hasLayer && layerSave >= 0) {
+            canvas.restoreToCount(layerSave)
         }
 
         if (pose.prop != EmoProp.NONE) {
@@ -250,6 +298,8 @@ object CloudieSkyRenderer {
         maxW: Float,
         maxH: Float,
         pose: RobotBodyPose,
+        hdEyesEnabled: Boolean = true,
+        hdStyle: HdEyeStyle = HdEyeStyle.SPARKLE,
         face: FaceId,
         blink: Float = 0f,
         gazeNormX: Float = 0f,
@@ -285,6 +335,17 @@ object CloudieSkyRenderer {
         canvas.save()
         canvas.rotate(pose.bodyTiltDeg * 0.85f, cx, bodyBottomY)
 
+        if (pose.abilityGlow > 0.05f) {
+            fill.shader = RadialGradient(
+                cx, cloudCy, cw * 0.90f,
+                intArrayOf((0x66FFE28A and 0x00FFFFFF) or (((pose.abilityGlow * 120).toInt().coerceIn(0, 130)) shl 24), 0x00FFE28A),
+                floatArrayOf(0.45f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+            canvas.drawCircle(cx, cloudCy, cw * 0.88f, fill)
+            fill.shader = null
+        }
+
         // Tiny Sky-Blue Rounded Feet
         if (pose.legsTuckedNorm < 0.88f) {
             val fw = unit * 0.145f
@@ -301,7 +362,7 @@ object CloudieSkyRenderer {
             }
         }
 
-        // Fluffy Scalloped Cloud Lobes
+        // Fluffy Scalloped Cloud Lobes with 3D sunlit rim lighting
         path.rewind()
         path.addOval(RectF(cx - cw * 0.30f, cloudCy - ch * 0.54f, cx + cw * 0.24f, cloudCy + ch * 0.22f), Path.Direction.CW) // top puff
         path.addOval(RectF(cx - cw * 0.52f, cloudCy - ch * 0.20f, cx - cw * 0.06f, cloudCy + ch * 0.36f), Path.Direction.CW) // left puff
@@ -309,16 +370,24 @@ object CloudieSkyRenderer {
         path.addRoundRect(RectF(cx - cw * 0.38f, cloudCy - ch * 0.18f, cx + cw * 0.38f, bodyBottomY), ch * 0.38f, ch * 0.38f, Path.Direction.CW)
 
         fill.shader = RadialGradient(
-            cx - cw * 0.14f, cloudCy - ch * 0.28f, cw * 0.85f,
-            intArrayOf(0xFFC5EBFF.toInt(), 0xFF81C7FF.toInt(), 0xFF4C99E6.toInt()),
-            floatArrayOf(0f, 0.56f, 1f),
+            cx - cw * 0.14f, cloudCy - ch * 0.28f, cw * 0.88f,
+            intArrayOf(0xFFE0F4FF.toInt(), 0xFF9AD6FF.toInt(), 0xFF5CAEF2.toInt(), 0xFF3E89D4.toInt()),
+            floatArrayOf(0f, 0.42f, 0.78f, 1f),
             Shader.TileMode.CLAMP,
         )
         canvas.drawPath(path, fill)
         fill.shader = null
 
+        // Sunlit warm-white rim stroke along top cumulus curve
+        stroke.color = if (pose.abilityGlow > 0.1f) 0xCCFFF2B2.toInt() else 0x88FFFFFF.toInt()
+        stroke.strokeWidth = (unit * 0.014f).coerceAtLeast(1.4f)
+        canvas.drawArc(
+            RectF(cx - cw * 0.29f, cloudCy - ch * 0.53f, cx + cw * 0.23f, cloudCy + ch * 0.16f),
+            195f, 130f, false, stroke,
+        )
+
         // Soft cotton highlight
-        fill.color = 0x48FFFFFF
+        fill.color = 0x52FFFFFF
         rect.set(cx - cw * 0.22f, cloudCy - ch * 0.46f, cx + cw * 0.10f, cloudCy - ch * 0.20f)
         canvas.drawOval(rect, fill)
 
@@ -332,23 +401,25 @@ object CloudieSkyRenderer {
             val ay = cloudCy + ch * 0.14f - raise * ch * 0.26f
             canvas.save()
             canvas.rotate(side * (-raise * 95f), ax, ay)
-            fill.shader = RadialGradient(ax, ay, armW, intArrayOf(0xFFAADFFF.toInt(), 0xFF5FAEF0.toInt()), floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
+            fill.shader = RadialGradient(ax, ay, armW, intArrayOf(0xFFC2EAFF.toInt(), 0xFF5FAEF0.toInt()), floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
             rect.set(ax - armW * 0.5f, ay - armH * 0.5f, ax + armW * 0.5f, ay + armH * 0.5f)
             canvas.drawOval(rect, fill)
             fill.shader = null
             canvas.restore()
         }
 
-        // Big Expressive Cream-White Sclera Cartoon Eyes + Floating Eyebrows
+        // Big Expressive Cream-White Sclera HD Cartoon Eyes + Floating Eyebrows
         val fcx = cx + gazeNormX * cw * 0.08f
         val fcy = cloudCy - ch * 0.02f + gazeNormY * ch * 0.06f
         val eyeGap = cw * 0.165f
         val eyeRx = (cw * 0.115f).coerceAtLeast(5.5f)
         val eyeRy = (ch * 0.185f).coerceAtLeast(6.5f)
 
-        val isSleep = face == FaceId.REST || face == FaceId.HALF_LID || blink >= 0.78f
-        val isAngry = face == FaceId.ANGRY || face == FaceId.FURIOUS
-        val isWink = face == FaceId.WINK || face == FaceId.WINK_KISS || face == FaceId.PIE_WINK
+        val isSleep = face == FaceId.REST || face == FaceId.HALF_LID || blink >= 0.78f || (hdEyesEnabled && hdStyle == HdEyeStyle.CHILL && blink > 0.45f)
+        val isAngry = face == FaceId.ANGRY || face == FaceId.FURIOUS || (hdEyesEnabled && hdStyle == HdEyeStyle.FIERCE)
+        val isWink = face == FaceId.WINK || face == FaceId.WINK_KISS || face == FaceId.PIE_WINK || (hdEyesEnabled && hdStyle == HdEyeStyle.TOON_PIE)
+        val isGoogly = hdEyesEnabled && hdStyle == HdEyeStyle.GOOGLY
+        val isStarPop = hdEyesEnabled && (hdStyle == HdEyeStyle.STAR_POP || hdStyle == HdEyeStyle.SPARKLE || pose.abilityGlow > 0.2f)
 
         // Tiny arched brows
         stroke.color = 0xFF1A2536.toInt()
@@ -373,9 +444,10 @@ object CloudieSkyRenderer {
                 canvas.drawArc(rect, 15f, 150f, false, stroke)
             }
         } else {
-            val blinkScale = (1f - blink * 0.85f).coerceIn(0.15f, 1f)
+            val blinkScale = (1f - blink * 0.85f).coerceIn(0.15f, 1f) * (if (hdEyesEnabled && hdStyle == HdEyeStyle.PEEK) 1.1f else 1f)
             for (isRight in listOf(false, true)) {
-                val ex = fcx + (if (isRight) eyeGap else -eyeGap)
+                val s = if (isRight) 1f else -1f
+                val ex = fcx + s * eyeGap
                 if (isRight && isWink) {
                     stroke.color = 0xFF1A2536.toInt()
                     stroke.strokeWidth = (eyeRx * 0.30f).coerceAtLeast(2.0f)
@@ -387,17 +459,27 @@ object CloudieSkyRenderer {
                     fill.color = 0xFFFFFBF4.toInt()
                     rect.set(ex - eyeRx, fcy - ry, ex + eyeRx, fcy + ry)
                     canvas.drawOval(rect, fill)
-                    // Dark espresso pupil tracking gaze
+                    // Sapphire-to-espresso iris & pupil tracking gaze
                     if (ry >= 4f) {
-                        val px = ex + gazeNormX * eyeRx * 0.28f
-                        val py = fcy + gazeNormY * ry * 0.24f
-                        val pRx = eyeRx * 0.58f
-                        val pRy = ry * 0.62f
-                        fill.color = 0xFF1B1618.toInt()
+                        val lookDx = if (isGoogly) sin(t * 8.5f + s) * eyeRx * 0.28f else gazeNormX * eyeRx * 0.28f
+                        val lookDy = if (isGoogly) cos(t * 7.0f) * ry * 0.22f else gazeNormY * ry * 0.24f
+                        val px = ex + lookDx
+                        val py = fcy + lookDy
+                        val pRx = eyeRx * 0.60f
+                        val pRy = ry * 0.64f
+                        fill.shader = RadialGradient(
+                            px, py, maxOf(pRx, pRy),
+                            intArrayOf(0xFF1A1419.toInt(), 0xFF2874C8.toInt()),
+                            floatArrayOf(0.55f, 1f),
+                            Shader.TileMode.CLAMP,
+                        )
                         rect.set(px - pRx, py - pRy, px + pRx, py + pRy)
                         canvas.drawOval(rect, fill)
-                        fill.color = 0xFFFFFFFF.toInt()
+                        fill.shader = null
+                        fill.color = if (isStarPop) 0xFFFFF4BD.toInt() else 0xFFFFFFFF.toInt()
                         canvas.drawCircle(px - pRx * 0.30f, py - pRy * 0.30f, (pRx * 0.34f).coerceAtLeast(1.2f), fill)
+                        fill.color = 0xFFFFFFFF.toInt()
+                        canvas.drawCircle(px + pRx * 0.28f, py + pRy * 0.28f, (pRx * 0.16f).coerceAtLeast(0.8f), fill)
                     }
                 }
             }
@@ -550,6 +632,8 @@ object EmoCompanionRenderer {
             maxW = maxW,
             maxH = maxH,
             pose = pose,
+            hdEyesEnabled = hdEyesEnabled,
+            hdStyle = hdStyle,
             face = face,
             blink = blink,
             gazeNormX = gazeNormX,
@@ -568,6 +652,8 @@ object EmoCompanionRenderer {
             maxW = maxW,
             maxH = maxH,
             pose = pose,
+            hdEyesEnabled = hdEyesEnabled,
+            hdStyle = hdStyle,
             face = face,
             blink = blink,
             gazeNormX = gazeNormX,
@@ -586,6 +672,8 @@ object EmoCompanionRenderer {
             maxW = maxW,
             maxH = maxH,
             pose = pose,
+            hdEyesEnabled = hdEyesEnabled,
+            hdStyle = hdStyle,
             face = face,
             blink = blink,
             gazeNormX = gazeNormX,
@@ -604,6 +692,8 @@ object EmoCompanionRenderer {
             maxW = maxW,
             maxH = maxH,
             pose = pose,
+            hdEyesEnabled = hdEyesEnabled,
+            hdStyle = hdStyle,
             face = face,
             blink = blink,
             gazeNormX = gazeNormX,
@@ -622,6 +712,8 @@ object EmoCompanionRenderer {
             maxW = maxW,
             maxH = maxH,
             pose = pose,
+            hdEyesEnabled = hdEyesEnabled,
+            hdStyle = hdStyle,
             face = face,
             blink = blink,
             gazeNormX = gazeNormX,

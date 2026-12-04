@@ -151,7 +151,9 @@ fun LiveEmoCompanionAvatar(
   var nowMs by remember { mutableLongStateOf(0L) }
   var tapHopAtMs by remember { mutableLongStateOf(-10_000L) }
   var blink by remember { mutableFloatStateOf(0f) }
-  var pose by remember(move) { mutableStateOf(RobotBodyMotionEngine.samplePose(move, 0L)) }
+  var pose by remember(emoForm, move) {
+    mutableStateOf(RobotBodyMotionEngine.samplePose(move, 0L, personality = emoForm.personality))
+  }
 
   LaunchedEffect(emoForm, move) {
     var elapsed = 0L
@@ -159,10 +161,13 @@ fun LiveEmoCompanionAvatar(
       nowMs = elapsed
       val blinkCycle = elapsed % 3600L
       blink = if (blinkCycle in 3380L..3500L) 0.85f else 0f
+      val abilityGlow = com.banglakeys.app.robot.EmoBrainHub.activeAbilityFactor(emoForm, System.currentTimeMillis())
       val target = RobotBodyMotionEngine.samplePose(
         move = move,
         nowMs = elapsed + 600L,
         tapHopElapsedMs = if (tapHopAtMs >= 0L) (elapsed - tapHopAtMs) else -1L,
+        personality = emoForm.personality,
+        abilityGlow = abilityGlow,
       )
       pose = RobotBodyMotionEngine.lerpPose(pose, target, 0.25f)
       delay(32L)
@@ -182,6 +187,7 @@ fun LiveEmoCompanionAvatar(
 
   Canvas(modifier = tapModifier) {
     drawIntoCanvas { canvas ->
+      val activeEffect = if (pose.abilityGlow > 0f) emoForm.ability.abilityEffect else emoForm.personality.signatureEffect
       EmoCompanionRenderer.draw(
         form = emoForm,
         canvas = canvas.nativeCanvas,
@@ -196,7 +202,7 @@ fun LiveEmoCompanionAvatar(
         blink = blink,
         gazeNormX = 0f,
         gazeNormY = -0.05f,
-        effect = emoForm.personality.signatureEffect,
+        effect = activeEffect,
         effectAgeMs = nowMs,
         nowMs = nowMs + 900L,
         visorBounceX = 1f,

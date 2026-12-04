@@ -360,7 +360,7 @@ class RobotBodyAnimationTest {
         assertEquals(12, HdEyeStyle.entries.size)
         assertEquals(16, RobotBodyMove.entries.size)
         assertEquals(4, EmoProp.entries.size)
-        assertEquals(14, EmoTone.entries.size)
+        assertEquals(16, EmoTone.entries.size)
 
         // All 12 HD & Toon eye styles draw cleanly on both dark and cream visors
         for (style in HdEyeStyle.entries) {

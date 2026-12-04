@@ -328,7 +328,13 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
         afkCollectorJob?.cancel()
         afkCollectorJob = serviceScope.launch {
             AfkAutoChatAgent.state.collectLatest { afk ->
-                kv?.setAfkStatus(afk.enabled, afk.reasonDisplay(AppLocale.isBangla(this@BanglaIME)))
+                val isBn = AppLocale.isBangla(this@BanglaIME)
+                val pillLabel = if (afk.enabled) {
+                    "${afk.detectedMood.emoji}${afk.reasonDisplay(isBn)}"
+                } else {
+                    afk.reasonDisplay(isBn)
+                }
+                kv?.setAfkStatus(afk.enabled, pillLabel)
             }
         }
         loadPrefs()

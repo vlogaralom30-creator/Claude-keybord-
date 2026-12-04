@@ -352,7 +352,8 @@ class AssistantAccessibilityService : AccessibilityService() {
             packageName = pkg,
             nodes = ScreenInspector.capture(root),
             screenWidth = screenW(),
-            screenHeight = screenH()
+            screenHeight = screenH(),
+            allowUniversalDetection = AfkAutoChatAgent.state.value.allChatAppsEnabled
         )
     }
 
@@ -520,6 +521,44 @@ class AssistantAccessibilityService : AccessibilityService() {
 
     fun dismissCurrentCard(): Boolean {
         return swipe(Dir.DOWN)
+    }
+
+    /**
+     * চ্যাট থ্রেডের পুরোনো মেসেজ পড়তে ১ ধাপ উপরে স্ক্রল করে (কন্টেইনার না পেলে নিরাপদ সোয়াইপ)।
+     */
+    fun scrollChatUpStep(scrollableNode: ScreenInspector.UiNodeInfo?): Boolean {
+        val live = scrollableNode?.let { ScreenInspector.resolveLiveNode(rootInActiveWindow, it.id) }
+        if (live != null && live.isScrollable) {
+            if (live.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) return true
+        }
+        val box = scrollableNode?.takeIf { it.width > 120 && it.height > 160 }
+        return if (box != null) {
+            val x = box.centerX.toFloat()
+            val yStart = (box.top + box.height * 0.25f)
+            val yEnd = (box.top + box.height * 0.78f)
+            swipe(x, yStart, x, yEnd, 240L)
+        } else {
+            swipe(Dir.DOWN, ScrollScale.NORMAL)
+        }
+    }
+
+    /**
+     * পুরোনো মেসেজ পড়ার পর আবার নিচের নতুন মেসেজ ও ইনপুট বক্সে ফিরে আসতে নিচে স্ক্রল করে।
+     */
+    fun scrollChatDownStep(scrollableNode: ScreenInspector.UiNodeInfo?): Boolean {
+        val live = scrollableNode?.let { ScreenInspector.resolveLiveNode(rootInActiveWindow, it.id) }
+        if (live != null && live.isScrollable) {
+            if (live.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) return true
+        }
+        val box = scrollableNode?.takeIf { it.width > 120 && it.height > 160 }
+        return if (box != null) {
+            val x = box.centerX.toFloat()
+            val yStart = (box.top + box.height * 0.78f)
+            val yEnd = (box.top + box.height * 0.25f)
+            swipe(x, yStart, x, yEnd, 240L)
+        } else {
+            swipe(Dir.UP, ScrollScale.NORMAL)
+        }
     }
 
     private fun screenW(): Int = resources.displayMetrics.widthPixels

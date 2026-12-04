@@ -244,6 +244,18 @@ class AssistantListenerService : Service() {
                 onAfkStopClick = {
                     AfkAutoChatAgent.disarm(applicationContext, showToast = true)
                     renderIdleOverlay()
+                },
+                onAfkToneCycleClick = {
+                    val tones = AfkAutoChatAgent.AfkTone.values()
+                    val curIdx = tones.indexOf(AfkAutoChatAgent.state.value.tone).coerceAtLeast(0)
+                    AfkAutoChatAgent.selectTone(applicationContext, tones[(curIdx + 1) % tones.size])
+                    renderIdleOverlay()
+                },
+                onAfkMoodCycleClick = {
+                    val moods = AutoReplyIntelligence.MoodPreference.values()
+                    val curIdx = moods.indexOf(AfkAutoChatAgent.state.value.moodPreference).coerceAtLeast(0)
+                    AfkAutoChatAgent.selectMoodPreference(applicationContext, moods[(curIdx + 1) % moods.size])
+                    renderIdleOverlay()
                 }
             )
             running = true

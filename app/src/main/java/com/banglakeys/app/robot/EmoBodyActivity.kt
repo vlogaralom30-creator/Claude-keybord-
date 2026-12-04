@@ -1584,6 +1584,7 @@ class EmoBodyActivity : ComponentActivity() {
                     ?: activeMove.defaultProp.takeIf { it != EmoProp.NONE }
                     ?: body.activeProp
             }
+            val abilityGlow = EmoBrainHub.activeAbilityFactor(emoForm, nowMs)
             val targetPose = RobotBodyMotionEngine.samplePose(
                 move = activeMove,
                 nowMs = nowMs,
@@ -1591,6 +1592,8 @@ class EmoBodyActivity : ComponentActivity() {
                 tiltPitchDeg = body.pitchDeg,
                 tapHopElapsedMs = nowMs - tapHopAtMs,
                 petWiggleElapsedMs = nowMs - petWiggleAtMs,
+                personality = emoForm.personality,
+                abilityGlow = abilityGlow,
             )
             val dtMs = if (lastPoseFrameMs == 0L) 16L else (nowMs - lastPoseFrameMs).coerceIn(4L, 64L)
             lastPoseFrameMs = nowMs
@@ -1599,10 +1602,10 @@ class EmoBodyActivity : ComponentActivity() {
                 .copy(prop = resolvedProp)
             blendedPose = pose
 
-            val activeEffect = if (body.lastEffect == BodyEffect.NONE) {
-                emoForm.personality.signatureEffect
-            } else {
-                body.lastEffect
+            val activeEffect = when {
+                abilityGlow > 0f -> emoForm.ability.abilityEffect
+                body.lastEffect != BodyEffect.NONE -> body.lastEffect
+                else -> emoForm.personality.signatureEffect
             }
             val robotBounds = EmoCompanionRenderer.draw(
                 form = emoForm,

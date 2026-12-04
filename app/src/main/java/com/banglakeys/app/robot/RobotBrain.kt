@@ -80,8 +80,12 @@ class RobotBrain(
     var currentAppCategory: ForegroundAppCategory = ForegroundAppCategory.UNKNOWN
         private set
 
-    private var cryingSinceMs = 0L
+    var cryingSinceMs = 0L
     private var forcedSleep = false
+    var starlightFocusUntilMs: Long = 0L
+        private set
+
+    fun isStarlightFocusActive(now: Long = nowMs()): Boolean = now < starlightFocusUntilMs
 
     private var lastEventAt = 0L
     private var lastSpeechAt = -SPEECH_RATE_LIMIT_MS
@@ -176,18 +180,19 @@ class RobotBrain(
     }
 
     private fun decayNeeds(now: Long) {
+        val focusMult = if (isStarlightFocusActive(now)) 2.5f else 1f
         if (sleeping) {
             if (now - lastEnergyDecayAt >= SLEEP_REGEN_MS) {
                 needs.energy += 1; lastEnergyDecayAt = now
             }
         } else {
-            if (now - lastEnergyDecayAt >= ENERGY_DECAY_MS) {
+            if (now - lastEnergyDecayAt >= (ENERGY_DECAY_MS * focusMult).toLong()) {
                 needs.energy -= 1; lastEnergyDecayAt = now
             }
-            if (now - lastFunDecayAt >= FUN_DECAY_MS) {
+            if (now - lastFunDecayAt >= (FUN_DECAY_MS * focusMult).toLong()) {
                 needs.funLevel -= 1; lastFunDecayAt = now
             }
-            if (now - lastBondDecayAt >= BOND_DECAY_MS) {
+            if (now - lastBondDecayAt >= (BOND_DECAY_MS * focusMult).toLong()) {
                 needs.bond -= 1; lastBondDecayAt = now
             }
         }
@@ -565,8 +570,23 @@ class RobotBrain(
             }
             RobotEvent.TypingSlow -> setMood(FaceId.BORED, AppLocale.pickCurrent("Thinking of something?", "কিছু ভাবছো?"), now)
             RobotEvent.BackspaceBurst -> {
-                val face = if (mood == FaceId.NERVOUS) FaceId.SWEAT else FaceId.NERVOUS
-                setMood(face, AppLocale.pickCurrent("It's okay, don't stress 😅", "ঠিক আছে, নার্ভাস হয়ো না 😅"), now)
+                when (personality) {
+                    EmoPersonality.COZY_GHOSTIE -> {
+                        needs.bond += 1
+                        setMood(FaceId.CALM, AppLocale.pickCurrent("Take it easy~ mist hug 💜", "ধীরে ধীরে লেখো~ মিস্ট আলিঙ্গন 💜"), now)
+                    }
+                    EmoPersonality.FUTURISTIC_EVE -> {
+                        curiosity = (curiosity + 2).coerceIn(0, 100)
+                        setMood(FaceId.CURIOUS, AppLocale.pickCurrent("Scanning typo fix… 🔍", "সংশোধন স্ক্যান করছি… 🔍"), now)
+                    }
+                    EmoPersonality.CHEERFUL_CLOUDIE -> {
+                        setMood(FaceId.SMILE, AppLocale.pickCurrent("No worries, sunny skies! ☁️", "চিন্তা নেই, রোদ উঠবে! ☁️"), now)
+                    }
+                    else -> {
+                        val face = if (mood == FaceId.NERVOUS) FaceId.SWEAT else FaceId.NERVOUS
+                        setMood(face, AppLocale.pickCurrent("It's okay, don't stress 😅", "ঠিক আছে, নার্ভাস হয়ো না 😅"), now)
+                    }
+                }
             }
             RobotEvent.KeywordLove -> { needs.bond += 6; setMood(FaceId.JOY, "❤️", now) }
             RobotEvent.KeywordAnger -> { needs.bond -= 3; setMood(FaceId.FURIOUS, AppLocale.pickCurrent("Don't be mad, take a breath 💢", "রাগ কোরো না, শান্ত হও 💢"), now) }
@@ -770,10 +790,38 @@ class RobotBrain(
         lastSpeechAt = now
     }
 
+    fun applyCharacterAbility(form: EmoForm, now: Long = nowMs()) {
+        val ab = form.ability
+        lastEventAt = now
+        sleeping = false
+        forcedSleep = false
+        if (ab.clearsStress) {
+            isCrying = false
+            isFreeFalling = false
+        }
+        if (ab.slowsDecay) {
+            starlightFocusUntilMs = now + 25_000L
+        }
+        needs.energy += ab.buffEnergyDelta
+        needs.bond += ab.buffBondDelta
+        needs.funLevel += ab.buffFunDelta
+        needs.clamp()
+        curiosity = (curiosity + ab.buffCuriosityDelta).coerceIn(0, 100)
+        restlessness = (restlessness - 8).coerceIn(0, 100)
+        lifeActivity = when (ab.abilityMove) {
+            RobotBodyMove.DJ_HEADPHONES -> EmoLifeActivity.HEADPHONE_VIBING
+            RobotBodyMove.GUITAR_ROCK -> EmoLifeActivity.GUITAR_JAMMING
+            RobotBodyMove.MIC_KARAOKE -> EmoLifeActivity.KARAOKE_SINGING
+            else -> EmoLifeActivity.PLAYFUL_BOUNCE
+        }
+        setMoodForceSpeech(ab.abilityFace, ab.speech(), now)
+    }
+
     fun resetMemory() {
         val now = nowMs()
         needs.energy = 80; needs.bond = 50; needs.funLevel = 60
         curiosity = 55; restlessness = 18
+        starlightFocusUntilMs = 0L
         lifeActivity = EmoLifeActivity.RELAXING
         activePropInternal = EmoProp.NONE
         propSource = PropSource.NONE

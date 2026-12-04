@@ -118,7 +118,18 @@ object SlimeRenderer {
         val isTallJump = sy > sx * 1.08f
         val slimePath = buildSlimeDomePath(cx, slimeTopY, slimeBottomY, baseW, baseH, isTallJump)
 
-        // 3. Glossy Sky-Blue Cel Shading + Inner Lower-Right Shadow Crescent
+        // 3. Ability gel aura + Glossy Sky-Blue Cel Shading + Inner Lower-Right Shadow Crescent
+        if (pose.abilityGlow > 0.05f) {
+            bodyPaint.shader = RadialGradient(
+                cx, slimeCy, maxOf(baseW, baseH) * 0.92f,
+                intArrayOf((0x667AD1FF and 0x00FFFFFF) or (((pose.abilityGlow * 130).toInt().coerceIn(0, 145)) shl 24), 0x007AD1FF),
+                floatArrayOf(0.45f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+            canvas.drawCircle(cx, slimeCy, maxOf(baseW, baseH) * 0.88f, bodyPaint)
+            bodyPaint.shader = null
+        }
+
         bodyPaint.shader = RadialGradient(
             cx - baseW * 0.20f,
             slimeTopY + baseH * 0.28f,
@@ -170,6 +181,19 @@ object SlimeRenderer {
         )
         canvas.drawOval(innerRimGlow, innerShadePaint)
         innerShadePaint.shader = null
+
+        // Internal rising translucent gel micro-bubbles synced to secondaryMotionPhase
+        val bubPhaseBase = ((t * 0.42f + pose.secondaryMotionPhase * 0.1f) % 1f + 1f) % 1f
+        for (bi in 0..2) {
+            val bp = (bubPhaseBase + bi * 0.33f) % 1f
+            val bx = cx + (bi - 1) * baseW * 0.23f + sin(bp * PI.toFloat() * 2f + bi) * baseW * 0.03f
+            val by = slimeBottomY - baseH * (0.12f + bp * 0.65f)
+            val br = (min(baseW, baseH) * (0.032f + bi * 0.008f)).coerceAtLeast(2f)
+            highlightPaint.color = 0xFFFFFFFF.toInt()
+            highlightPaint.alpha = (sin(bp * PI.toFloat()) * 115).toInt().coerceIn(0, 130)
+            canvas.drawCircle(bx, by, br, highlightPaint)
+        }
+        highlightPaint.alpha = 255
 
         // Iconic upper-left large oval glossy glare + small sparkle dot (just like sprite sheet)
         highlightPaint.color = 0xF2FFFFFF.toInt()
@@ -436,10 +460,12 @@ object SlimeRenderer {
                 val sizeScale = when {
                     face == FaceId.SHOCKED || face == FaceId.SHOUT -> 1.18f
                     isCrying -> 1.14f
+                    hdEyesEnabled && hdStyle == HdEyeStyle.PEEK -> 1.14f
+                    hdEyesEnabled && hdStyle == HdEyeStyle.PINPOINT -> 0.72f
                     face == FaceId.CURIOUS -> 1.04f
                     else -> 1f
                 }
-                val leftScaleY = if (face == FaceId.CURIOUS) 1.12f else 1f
+                val leftScaleY = if (face == FaceId.CURIOUS || (hdEyesEnabled && hdStyle == HdEyeStyle.GLANCE)) 1.12f else 1f
                 val rightScaleY = if (face == FaceId.CURIOUS) 0.90f else 1f
 
                 drawGlossySlimeEye(canvas, cx - eyeGap, cy, eyeW * sizeScale, eyeH * sizeScale * blinkScale * leftScaleY)

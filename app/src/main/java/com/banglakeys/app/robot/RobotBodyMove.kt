@@ -180,6 +180,9 @@ data class RobotBodyPose(
     val roamNormX: Float = 0f,
     val roamNormY: Float = 0f,
     val prop: EmoProp = EmoProp.NONE,
+    val abilityGlow: Float = 0f,
+    val phaseAlpha: Float = 1f,
+    val secondaryMotionPhase: Float = 0f,
 )
 
 /**
@@ -309,26 +312,19 @@ object RobotBodyMotionEngine {
                 else -> RobotBodyMove.JUMP_WAVE
             }
         }
-        if (typingCombo >= 14 && nowMs - lastInteractionMs <= 1800L) {
+        val p = brain.personality
+        if (typingCombo >= p.comboThreshold + 5 && nowMs - lastInteractionMs <= 1800L) {
             return RobotBodyMove.PARTY_BOUNCE
         }
-        if (typingCombo >= 9 && nowMs - lastInteractionMs <= 1600L) {
-            return RobotBodyMove.BOOGIE_DANCE
+        if (typingCombo >= p.comboThreshold && nowMs - lastInteractionMs <= 1650L) {
+            return p.signatureMove
         }
         val base = resolveAutoMove(brain, body)
-        // Idle থাকা অবস্থায় রোবট পুরো কিবোর্ড জুড়ে ঘুরে, নাচে ও মজার মুভ করে
+        // Idle থাকা অবস্থায় প্রতিটি চরিত্র তার নিজস্ব স্বভাব অনুযায়ী কিবোর্ডে ঘুরে ও নাচে
         if (base == RobotBodyMove.IDLE && brain.mood == FaceId.NORMAL && nowMs - lastInteractionMs > 2400L) {
-            return when (((nowMs / 3800L) % 9L).toInt()) {
-                0 -> RobotBodyMove.IDLE
-                1 -> RobotBodyMove.WALK_SHUFFLE
-                2 -> RobotBodyMove.MOONWALK_ROAM
-                3 -> RobotBodyMove.HEAD_TILT
-                4 -> RobotBodyMove.DJ_HEADPHONES
-                5 -> RobotBodyMove.JUMP_WAVE
-                6 -> RobotBodyMove.GUITAR_ROCK
-                7 -> RobotBodyMove.MIC_KARAOKE
-                else -> RobotBodyMove.BOOGIE_DANCE
-            }
+            val pool = p.preferredIdleMoves.ifEmpty { listOf(RobotBodyMove.IDLE) }
+            val slot = ((nowMs / 3600L) % pool.size.toLong()).toInt()
+            return pool[slot]
         }
         return base
     }
@@ -345,6 +341,8 @@ object RobotBodyMotionEngine {
         wallBounceDirX: Float = 0f,
         wallBounceDirY: Float = 0f,
         isEdgeParked: Boolean = false,
+        personality: EmoPersonality? = null,
+        abilityGlow: Float = 0f,
     ): RobotBodyPose {
         val t = (nowMs % 120_000L) / 1000f
         val rollBias = (tiltRollDeg * 0.42f).coerceIn(-12f, 12f)
@@ -645,7 +643,8 @@ object RobotBodyMotionEngine {
                     showCheekBlush = true,
                     shadowScaleX = 1f - beat * 0.12f,
                     shadowAlpha = 0.90f,
-                    roamNormX = sin(t * 0.52f) * 0.26f,
+                    roamNormX = sin(t * 0.85f) * 0.36f,
+                    roamNormY = cos(t * 1.35f) * 0.07f,
                     prop = EmoProp.HEADPHONES,
                 )
             }
@@ -824,7 +823,83 @@ object RobotBodyMotionEngine {
                 waveLinesAlpha = 0f,
             )
         }
-        return out
+
+        // Apply per-character elasticity, float physics, and signature ability pulse
+        val safeAbility = abilityGlow.coerceIn(0f, 1f)
+        val elast = personality?.elasticityMult ?: 1f
+        val extraSquashX = 1f + (out.squashX - 1f) * elast
+        val extraSquashY = 1f + (out.squashY - 1f) * elast
+
+        var charLift = out.jumpLiftNorm
+        var charTilt = out.bodyTiltDeg
+        var charPhaseAlpha = 1f
+        var secPhase = t * (1f + safeAbility * 2.2f)
+
+        when (personality) {
+            EmoPersonality.COZY_GHOSTIE -> {
+                charLift += 0.030f + sin(t * 2.2f) * 0.024f
+                val pulse = abs(sin(t * 5.2f))
+                charPhaseAlpha = if (safeAbility > 0.04f) {
+                    (1f - safeAbility * (1f - personality.overlayPhysics.phaseAlphaMin) * pulse).coerceIn(0.50f, 1f)
+                } else {
+                    (0.92f + 0.08f * sin(t * 1.9f)).coerceIn(0.84f, 1f)
+                }
+            }
+            EmoPersonality.CHEERFUL_CLOUDIE -> {
+                charLift += 0.025f + sin(t * 2.7f) * 0.022f + safeAbility * abs(sin(t * 7.5f)) * 0.14f
+                charTilt += sin(t * 1.9f) * 3.5f
+            }
+            EmoPersonality.PLAYFUL_ZUKI -> {
+                secPhase = t * (1.55f + safeAbility * 2.6f)
+                charLift += safeAbility * abs(sin(t * 9.5f)) * 0.16f
+                charTilt += safeAbility * sin(t * 6.5f) * 8f
+            }
+            EmoPersonality.BOUNCY_SLIME -> {
+                val springWave = abs(sin(t * 6.8f))
+                charLift += safeAbility * springWave * 0.24f
+                if (safeAbility > 0.05f) {
+                    val stretch = (springWave - 0.35f) * 0.18f * safeAbility
+                    out = out.copy(
+                        squashX = (extraSquashX - stretch).coerceIn(0.68f, 1.44f),
+                        squashY = (extraSquashY + stretch * 1.1f).coerceIn(0.60f, 1.46f),
+                    )
+                }
+            }
+            EmoPersonality.COSMIC_NUMI -> {
+                secPhase = t * (1.35f + safeAbility * 2.9f)
+                charLift += 0.028f + sin(t * 2.3f) * 0.020f + safeAbility * 0.08f
+                charTilt += cos(t * 1.6f) * 4.5f
+            }
+            EmoPersonality.FUTURISTIC_EVE -> {
+                secPhase = t * (1.25f + safeAbility * 2.4f)
+                charLift += 0.032f + sin(t * 2.6f) * 0.014f + safeAbility * 0.06f
+                charTilt *= 0.72f
+            }
+            else -> Unit
+        }
+
+        val finalSquashX = if (personality == EmoPersonality.BOUNCY_SLIME && safeAbility > 0.05f) {
+            out.squashX
+        } else {
+            extraSquashX.coerceIn(0.70f, 1.42f)
+        }
+        val finalSquashY = if (personality == EmoPersonality.BOUNCY_SLIME && safeAbility > 0.05f) {
+            out.squashY
+        } else {
+            extraSquashY.coerceIn(0.56f, 1.42f)
+        }
+
+        return out.copy(
+            jumpLiftNorm = charLift.coerceIn(-0.18f, 0.72f),
+            squashX = finalSquashX,
+            squashY = finalSquashY,
+            bodyTiltDeg = charTilt,
+            waveLinesAlpha = max(out.waveLinesAlpha, safeAbility * 0.90f),
+            showCheekBlush = out.showCheekBlush || safeAbility > 0.2f,
+            abilityGlow = safeAbility,
+            phaseAlpha = charPhaseAlpha,
+            secondaryMotionPhase = secPhase,
+        )
     }
 
     fun lerpPose(a: RobotBodyPose, b: RobotBodyPose, t: Float): RobotBodyPose {
@@ -851,6 +926,9 @@ object RobotBodyMotionEngine {
             roamNormX = mix(a.roamNormX, b.roamNormX),
             roamNormY = mix(a.roamNormY, b.roamNormY),
             prop = if (k < 0.5f) a.prop else b.prop,
+            abilityGlow = mix(a.abilityGlow, b.abilityGlow),
+            phaseAlpha = mix(a.phaseAlpha, b.phaseAlpha),
+            secondaryMotionPhase = b.secondaryMotionPhase,
         )
     }
 }

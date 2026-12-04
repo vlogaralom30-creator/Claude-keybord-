@@ -397,8 +397,8 @@ object EmoRoamingOverlayController {
                     nextWaypointAtMs = now + (2_500L..4_900L).random()
                 }
                 val activeForm = ThemeStore.resolveActiveEmoForm(ctx)
-                val lively = activeForm.isSlime || activeForm == EmoForm.ZUKI_FOX || activeForm == EmoForm.CLOUDIE_SKY
-                val baseSpeedPx = (if (lively) 136f else 112f) * dm.density
+                val phys = activeForm.personality.overlayPhysics
+                val baseSpeedPx = 112f * phys.cruiseSpeedMult * dm.density
                 val stepRes = EmoOverlayPhysics.stepBouncePhysics(
                     posX = posX,
                     posY = posY,
@@ -410,11 +410,14 @@ object EmoRoamingOverlayController {
                     dtSec = dt,
                     bounds = bounds,
                     dampingPerFrame = if (isDashing) 0.965f else 0.91f,
-                    restitution = if (isDashing) 0.88f else 0.78f,
+                    restitution = if (isDashing) max(0.88f, phys.restitution) else phys.restitution,
                     minBouncePushPx = (if (isDashing) 260f else 135f) * dm.density,
                 )
+                val floatWaveDy = if (!isDashing && phys.hoverWaveAmp > 0f) {
+                    sin((now % 60_000L) / 1000f * phys.hoverWaveHz) * phys.hoverWaveAmp * 20f * dm.density * dt
+                } else 0f
                 posX = stepRes.posX
-                posY = stepRes.posY
+                posY = (stepRes.posY + floatWaveDy).coerceIn(bounds.minY, bounds.maxY)
                 velX = stepRes.velX
                 velY = stepRes.velY
                 targetX = stepRes.targetX
@@ -452,13 +455,14 @@ object EmoRoamingOverlayController {
         val cy = posY + avatarPx * 0.5f
         dashFlipSign = -dashFlipSign
         val dodgeRad = dashFlipSign * (0.28f + Random.nextFloat() * 0.36f)
+        val phys = ThemeStore.resolveActiveEmoForm(ctx).personality.overlayPhysics
         val (evX, evY) = EmoOverlayPhysics.computeEscapeVelocity(
             emoCenterX = cx,
             emoCenterY = cy,
             touchRawX = touchRawX,
             touchRawY = touchRawY,
             bounds = bounds,
-            dashSpeedPx = 680f * d,
+            dashSpeedPx = 680f * phys.escapeSpeedMult * d,
             dodgeAngleRad = dodgeRad,
         )
         velX = evX
@@ -528,6 +532,19 @@ object EmoRoamingOverlayController {
                     },
                 )
             }
+        })
+        bar.addView(pill("⚡") {
+            val form = ThemeStore.resolveActiveEmoForm(ctx)
+            when (EmoBrainHub.triggerCharacterAbility(form)) {
+                is AbilityTriggerResult.Triggered -> {
+                    if (AssistantPrefs.emoVoiceSfxEnabled(ctx)) EmoSoundSynth.play(form.ability.abilityTone)
+                }
+                is AbilityTriggerResult.OnCooldown -> {
+                    EmoBrainHub.triggerTapHop()
+                    if (AssistantPrefs.emoVoiceSfxEnabled(ctx)) EmoSoundSynth.play(EmoTone.WAKE_CHIME)
+                }
+            }
+            EmoHaptics.tapPulse(ctx)
         })
         bar.addView(pill("⌨️") {
             returnToKeyboard()
@@ -735,6 +752,7 @@ object EmoRoamingOverlayController {
             val dashElapsed = if (EmoBrainHub.lastDashFleeAtMs > 0L) now - EmoBrainHub.lastDashFleeAtMs else -1L
             val bounceElapsed = if (EmoBrainHub.lastWallBounceAtMs > 0L) now - EmoBrainHub.lastWallBounceAtMs else -1L
 
+            val abilityGlow = EmoBrainHub.activeAbilityFactor(form, now)
             val rawPose = RobotBodyMotionEngine.samplePose(
                 move = move,
                 nowMs = now,
@@ -745,6 +763,8 @@ object EmoRoamingOverlayController {
                 wallBounceDirX = EmoBrainHub.wallBounceDirX,
                 wallBounceDirY = EmoBrainHub.wallBounceDirY,
                 isEdgeParked = EmoBrainHub.isEdgeParked,
+                personality = form.personality,
+                abilityGlow = abilityGlow,
             ).copy(prop = prop, roamNormX = 0f, roamNormY = 0f)
             lastPose = RobotBodyMotionEngine.lerpPose(lastPose, rawPose, (dt * 12f).coerceIn(0.12f, 1f))
 
@@ -770,7 +790,11 @@ object EmoRoamingOverlayController {
             } else {
                 BodyEffect.NONE
             }
-            val effect = if (effectAge <= 2600L) body.lastEffect else fallbackEffect
+            val effect = when {
+                abilityGlow > 0f -> form.ability.abilityEffect
+                effectAge <= 2600L -> body.lastEffect
+                else -> fallbackEffect
+            }
 
             EmoCompanionRenderer.draw(
                 form = form,

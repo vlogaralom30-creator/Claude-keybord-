@@ -422,6 +422,11 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                             )
                         }
+                        com.banglakeys.app.robot.EmoCharacterAbilityCard(
+                            emoForm = emoForm,
+                            isBn = isBn,
+                            cardTagPrefix = "themes",
+                        )
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1223,17 +1228,17 @@ private fun ThemePreview(t: KeyboardTheme) {
                     val r = size.height * 0.35f
                     drawCircle(
                         brush = Brush.radialGradient(
-                            colors = listOf(Color(0xFFB388FF), Color(0xFF6D3CE8)),
+                            colors = listOf(Color(0xFFCBB2FF), Color(0xFF7D4BF0), Color(0xFF4F28B8)),
                             center = Offset(cx - r * 0.25f, cy - r * 0.28f),
                             radius = r * 1.4f,
                         ),
                         radius = r,
                         center = Offset(cx, cy),
                     )
-                    // Floating 4-point mini star top-right
-                    val stX = cx + r * 0.85f
-                    val stY = cy - r * 0.78f
-                    drawCircle(Color(0xFFE0C8FF), radius = 3.2.dp.toPx(), center = Offset(stX, stY))
+                    drawCircle(color = Color(0x99E5D4FF), radius = r, center = Offset(cx, cy), style = Stroke(1.2.dp.toPx()))
+                    // Floating star & moonlet
+                    drawCircle(Color(0xFFFFE58F), radius = 3.2.dp.toPx(), center = Offset(cx + r * 0.85f, cy - r * 0.78f))
+                    drawCircle(Color(0xFFD9C7FF), radius = 2.0.dp.toPx(), center = Offset(cx - r * 0.85f, cy - r * 0.65f))
                     // Tall black eyes + white shine pills
                     val ew = 4.2.dp.toPx()
                     val eh = 10.dp.toPx()
@@ -1258,18 +1263,30 @@ private fun ThemePreview(t: KeyboardTheme) {
                     val headH = size.height * 0.34f
                     val hx = cx - headW / 2f
                     val hy = size.height * 0.14f
-                    // Tapered pearl body
+                    // Under-thruster cyan glow
+                    drawOval(
+                        color = Color(0x9938E8FF),
+                        topLeft = Offset(cx - headW * 0.18f, hy + headH * 0.92f + size.height * 0.34f),
+                        size = Size(headW * 0.36f, 5.dp.toPx()),
+                    )
+                    // Tapered pearl body + chrome rim
                     drawRoundRect(
-                        brush = Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFD5E1ED))),
+                        brush = Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFC2D4E4))),
                         topLeft = Offset(cx - headW * 0.42f, hy + headH * 0.92f),
                         size = Size(headW * 0.84f, size.height * 0.36f),
                         cornerRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx()),
                     )
                     // Smooth glossy oval head
                     drawOval(
-                        brush = Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFD8E4F0))),
+                        brush = Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFC8D9EA))),
                         topLeft = Offset(hx, hy),
                         size = Size(headW, headH),
+                    )
+                    drawOval(
+                        color = Color(0xBBFFFFFF),
+                        topLeft = Offset(hx, hy),
+                        size = Size(headW, headH),
+                        style = Stroke(1.dp.toPx()),
                     )
                     // Dark visor + cyan LED eyes
                     drawOval(
@@ -1302,9 +1319,15 @@ private fun ThemePreview(t: KeyboardTheme) {
                         cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
                     )
                     drawOval(
-                        brush = Brush.verticalGradient(listOf(Color(0xFFFF9542), Color(0xFFE8590C))),
+                        brush = Brush.verticalGradient(listOf(Color(0xFFFF9E4E), Color(0xFFE0520A))),
                         topLeft = Offset(cx - r, cy - r * 0.85f),
                         size = Size(r * 2f, r * 1.65f),
+                    )
+                    drawOval(
+                        color = Color(0x88FFD199),
+                        topLeft = Offset(cx - r, cy - r * 0.85f),
+                        size = Size(r * 2f, r * 1.65f),
+                        style = Stroke(1.dp.toPx()),
                     )
                     drawOval(
                         color = Color(0xFF100E10),
@@ -1321,39 +1344,47 @@ private fun ThemePreview(t: KeyboardTheme) {
                     val gw = size.width * 0.44f
                     val gh = size.height * 0.62f
                     drawRoundRect(
-                        brush = Brush.verticalGradient(listOf(Color(0xFFDDD2FF), Color(0xFFB39DFF))),
+                        brush = Brush.verticalGradient(listOf(Color(0xFFF1E8FF), Color(0xFFA98EFF))),
                         topLeft = Offset(cx - gw / 2f, cy - gh / 2f),
                         size = Size(gw, gh * 0.88f),
                         cornerRadius = CornerRadius(gw * 0.48f, gw * 0.48f),
                     )
+                    drawRoundRect(
+                        color = Color(0x99FFFFFF),
+                        topLeft = Offset(cx - gw / 2f, cy - gh / 2f),
+                        size = Size(gw, gh * 0.88f),
+                        cornerRadius = CornerRadius(gw * 0.48f, gw * 0.48f),
+                        style = Stroke(1.1.dp.toPx()),
+                    )
                     // Scalloped bottom puffs
                     for (dx in listOf(-gw * 0.28f, 0f, gw * 0.28f)) {
-                        drawCircle(Color(0xFFB39DFF), radius = gw * 0.18f, center = Offset(cx + dx, cy + gh * 0.34f))
+                        drawCircle(Color(0xFFA98EFF), radius = gw * 0.18f, center = Offset(cx + dx, cy + gh * 0.34f))
                     }
-                    // Big dark eyes + white highlight
-                    drawCircle(Color(0xFF281920), radius = 3.6.dp.toPx(), center = Offset(cx - gw * 0.20f, cy - gh * 0.04f))
-                    drawCircle(Color(0xFF281920), radius = 3.6.dp.toPx(), center = Offset(cx + gw * 0.20f, cy - gh * 0.04f))
-                    drawCircle(Color.White, radius = 1.2.dp.toPx(), center = Offset(cx - gw * 0.22f, cy - gh * 0.08f))
-                    drawCircle(Color.White, radius = 1.2.dp.toPx(), center = Offset(cx + gw * 0.18f, cy - gh * 0.08f))
+                    // Big dark eyes + dual white highlights
+                    drawCircle(Color(0xFF281920), radius = 3.8.dp.toPx(), center = Offset(cx - gw * 0.20f, cy - gh * 0.04f))
+                    drawCircle(Color(0xFF281920), radius = 3.8.dp.toPx(), center = Offset(cx + gw * 0.20f, cy - gh * 0.04f))
+                    drawCircle(Color.White, radius = 1.3.dp.toPx(), center = Offset(cx - gw * 0.22f, cy - gh * 0.08f))
+                    drawCircle(Color.White, radius = 1.3.dp.toPx(), center = Offset(cx + gw * 0.18f, cy - gh * 0.08f))
                 }
                 EmoForm.CLOUDIE_SKY -> {
                     val cx = size.width * 0.5f
                     val cy = size.height * 0.54f
                     val r = size.height * 0.26f
-                    val cloudCol = Color(0xFF7EC8FF)
-                    drawCircle(cloudCol, radius = r * 1.1f, center = Offset(cx, cy - r * 0.35f))
-                    drawCircle(cloudCol, radius = r * 0.88f, center = Offset(cx - r * 0.92f, cy + r * 0.10f))
-                    drawCircle(cloudCol, radius = r * 0.88f, center = Offset(cx + r * 0.92f, cy + r * 0.10f))
+                    val cloudBrush = Brush.verticalGradient(listOf(Color(0xFFD6F1FF), Color(0xFF62B5F6)))
+                    drawCircle(brush = cloudBrush, radius = r * 1.1f, center = Offset(cx, cy - r * 0.35f))
+                    drawCircle(brush = cloudBrush, radius = r * 0.88f, center = Offset(cx - r * 0.92f, cy + r * 0.10f))
+                    drawCircle(brush = cloudBrush, radius = r * 0.88f, center = Offset(cx + r * 0.92f, cy + r * 0.10f))
                     drawRoundRect(
-                        color = cloudCol,
+                        brush = cloudBrush,
                         topLeft = Offset(cx - r * 1.25f, cy - r * 0.10f),
                         size = Size(r * 2.5f, r * 0.95f),
                         cornerRadius = CornerRadius(r * 0.5f, r * 0.5f),
                     )
-                    // Cream white sclera + dark pupils
+                    // Cream white sclera + sapphire/espresso pupils
                     for (dx in listOf(-r * 0.45f, r * 0.45f)) {
-                        drawCircle(Color(0xFFFFFBF4), radius = 4.4.dp.toPx(), center = Offset(cx + dx, cy))
-                        drawCircle(Color(0xFF1B1618), radius = 2.4.dp.toPx(), center = Offset(cx + dx, cy))
+                        drawCircle(Color(0xFFFFFBF4), radius = 4.6.dp.toPx(), center = Offset(cx + dx, cy))
+                        drawCircle(Color(0xFF1F4E94), radius = 2.6.dp.toPx(), center = Offset(cx + dx, cy))
+                        drawCircle(Color(0xFF121014), radius = 1.6.dp.toPx(), center = Offset(cx + dx, cy))
                     }
                 }
                 else -> {

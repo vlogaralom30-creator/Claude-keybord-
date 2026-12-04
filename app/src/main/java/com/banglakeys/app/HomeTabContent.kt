@@ -156,6 +156,14 @@ fun HomeTabContent(
       onThemePillClick = onNavigateToThemes,
     )
 
+    if (Themes.isEmoThemeId(appearance.activeThemeId)) {
+      com.banglakeys.app.robot.EmoCharacterAbilityCard(
+        emoForm = appearance.activeEmoForm,
+        isBn = isBn,
+        cardTagPrefix = "hub",
+      )
+    }
+
     SetupCard(
       isBn = isBn,
       imeStatus = imeStatus,

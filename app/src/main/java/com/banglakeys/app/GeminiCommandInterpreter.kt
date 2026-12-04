@@ -1436,6 +1436,9 @@ object GeminiCommandInterpreter {
         toneHint: String,
         history: List<ChatTurn>,
         latestIncoming: String,
+        detectedMood: AutoReplyIntelligence.ConversationMood = AutoReplyIntelligence.ConversationMood.CASUAL_WARM,
+        detectedLanguage: AutoReplyIntelligence.DetectedLanguage = AutoReplyIntelligence.DetectedLanguage.BANGLISH,
+        recentSentReplies: List<String> = emptyList(),
         onResult: (AfkReplyResult) -> Unit
     ) {
         val summary = GeminiConfig.poolSummary(ctx)
@@ -1459,6 +1462,9 @@ object GeminiCommandInterpreter {
                 toneHint = toneHint,
                 history = history,
                 latestIncoming = latestIncoming,
+                detectedMood = detectedMood,
+                detectedLanguage = detectedLanguage,
+                recentSentReplies = recentSentReplies,
                 transport = defaultTransport
             )
             postMain { onResult(res) }
@@ -1472,15 +1478,33 @@ object GeminiCommandInterpreter {
         toneHint: String,
         history: List<ChatTurn>,
         latestIncoming: String,
+        detectedMood: AutoReplyIntelligence.ConversationMood = AutoReplyIntelligence.ConversationMood.CASUAL_WARM,
+        detectedLanguage: AutoReplyIntelligence.DetectedLanguage = AutoReplyIntelligence.DetectedLanguage.BANGLISH,
+        recentSentReplies: List<String> = emptyList(),
         transport: Transport = defaultTransport
     ): AfkReplyResult {
-        val payload = buildAfkReplyPayload(partnerName, awayReason, toneHint, history, latestIncoming)
+        val payload = buildAfkReplyPayload(
+            partnerName = partnerName,
+            awayReason = awayReason,
+            toneHint = toneHint,
+            history = history,
+            latestIncoming = latestIncoming,
+            detectedMood = detectedMood,
+            detectedLanguage = detectedLanguage,
+            recentSentReplies = recentSentReplies
+        )
         val res = executeWithAutoRoutingSync(ctx, payload, transport)
         if (!res.ok) {
             return AfkReplyResult(ok = false, errorEn = res.errorEn, errorBn = res.errorBn)
         }
         val raw = res.text.orEmpty().trim()
-        val reply = parseAfkReplyText(raw)
+        val parsed = parseAfkReplyText(raw)
+        val reply = AutoReplyIntelligence.humanizeReply(
+            rawReply = parsed,
+            mood = detectedMood,
+            language = detectedLanguage,
+            recentSentReplies = recentSentReplies
+        )
         return if (reply.isNotBlank()) {
             AfkReplyResult(
                 ok = true,
@@ -1503,21 +1527,49 @@ object GeminiCommandInterpreter {
         awayReason: String,
         toneHint: String,
         history: List<ChatTurn>,
-        latestIncoming: String
+        latestIncoming: String,
+        detectedMood: AutoReplyIntelligence.ConversationMood = AutoReplyIntelligence.ConversationMood.CASUAL_WARM,
+        detectedLanguage: AutoReplyIntelligence.DetectedLanguage = AutoReplyIntelligence.DetectedLanguage.BANGLISH,
+        recentSentReplies: List<String> = emptyList()
     ): String {
+        val prevHasEmoji = recentSentReplies.lastOrNull()?.let { AutoReplyIntelligence.containsEmoji(it) } == true
+        val emojiRule = when {
+            detectedMood == AutoReplyIntelligence.ConversationMood.SERIOUS ->
+                "Emoji rule: DO NOT use any playful or silly emojis because this message feels serious/important."
+            prevHasEmoji ->
+                "Emoji rule: Your previous reply already used an emoji, so skip emojis on this turn for natural pacing."
+            else ->
+                "Emoji rule: Optionally include at most ONE subtle, natural emoji only if it truly fits (about 1 in 3 replies)."
+        }
+        val avoidRepeat = if (recentSentReplies.isNotEmpty()) {
+            "Do NOT reuse wording from your last replies: ${recentSentReplies.takeLast(3).joinToString(" | ")}"
+        } else {
+            "Keep phrasing fresh and spontaneous."
+        }
         val sysPrompt = """
-            You are texting on behalf of the phone owner who stepped away briefly ($awayReason).
-            Your job is to keep the chat warm, natural, and alive until the owner returns.
+            You are texting DIRECTLY AS THE PHONE OWNER (not as an assistant) who stepped away for a moment ($awayReason).
+            The other person must NEVER guess that an AI replied.
             Return ONLY JSON: {"reply": "your short natural text message"}
-            Critical Rules:
-            - Sound 100% like a real human friend texting — casual, brief (4 to 16 words), NO AI/bot disclaimers, NO robotic wording.
-            - Language/Tone preference: $toneHint. Mirror the other person's language style (if they text Banglish like "oi kotha", reply in natural Banglish like "hum achi ektu w8 koro"; if Bangla script, reply in natural casual Bangla; if English, reply in casual English).
-            - Gently hold the conversation: reassure them you're around ("w8 koro ektu"), calm frustration warmly if they get upset ("are rag korio na Hum bolo ki bolbe"), or ask what they wanted to say.
-            - Vary wording on follow-up turns; never repeat your previous message word-for-word.
+
+            Situational Mood: ${detectedMood.labelEn} — ${detectedMood.promptDirective}
+            Detected Thread Language: ${detectedLanguage.labelEn}.
+            Language & Preference Rule: $toneHint.
+            Bangla & Banglish Mastery (CRITICAL for Bengali users):
+            - If the chat uses Romanized Banglish or mixed Bengali-English, reply in authentic everyday Bangladeshi texting Banglish (e.g., "hum achi ektu w8 koro", "areh rag korio na bolo ki hoise", "accha thik ache ektu pore ashchi", "mon kharap korio na ami shunchi").
+            - If they write in Bengali script (বাংলা), reply in natural spoken casual Bangla (never stiff bookish/AI Bangla like "অবশ্যই আমি বুঝতে পারছি").
+            - If they write in Hindi/Hinglish, Arabic, English, or another language, mirror their exact language and texting style naturally; if mixed or ambiguous, default to warm Banglish/Bangla.
+
+            Human Texting Style Rules:
+            1. Keep it simple, grounded, and brief (3 to 16 words) to keep the conversation flowing naturally.
+            2. Match the thread context from the earlier conversation turns above—don't ignore what they were talking about earlier!
+            3. If they ask why or get impatient, reassure them calmly or answer briefly in character without sounding formal.
+            4. NEVER use AI clichés ("Sure", "Of course", "I understand", "How can I help", formal greetings, quotes, or bullet lists).
+            5. $emojiRule
+            6. $avoidRepeat
         """.trimIndent()
 
         val contents = JSONArray()
-        history.filter { !it.isError && it.text.isNotBlank() }.takeLast(8).forEach { turn ->
+        history.filter { !it.isError && it.text.isNotBlank() }.takeLast(12).forEach { turn ->
             contents.put(JSONObject().apply {
                 put("role", if (turn.isUser) "user" else "model")
                 put("parts", JSONArray().put(JSONObject().put("text", turn.text)))
@@ -1539,8 +1591,8 @@ object GeminiCommandInterpreter {
             put("contents", contents)
             put("generationConfig", JSONObject().apply {
                 put("responseMimeType", "application/json")
-                put("temperature", 0.72)
-                put("maxOutputTokens", 140)
+                put("temperature", 0.78)
+                put("maxOutputTokens", 150)
             })
         }.toString()
     }

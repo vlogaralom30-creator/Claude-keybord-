@@ -33,6 +33,8 @@ enum class EmoTone {
     KISS_SQUEAK,
     YAWN_SLEEP,
     SHY_CHIRP,
+    ABILITY_CAST,
+    RAINBOW_CHIME,
 }
 
 /**
@@ -110,6 +112,14 @@ object EmoSoundSynth {
             EmoTone.SHY_CHIRP -> concatNotes(
                 listOf(740f to 65, 932f to 95),
                 gain * 0.9f
+            )
+            EmoTone.ABILITY_CAST -> concatNotes(
+                listOf(587f to 55, 784f to 65, 1046f to 80, 1397f to 140),
+                gain
+            )
+            EmoTone.RAINBOW_CHIME -> concatNotes(
+                listOf(523f to 50, 659f to 50, 784f to 55, 1046f to 65, 1318f to 120),
+                gain
             )
         }
     }

@@ -45,7 +45,9 @@ class CommandOverlayManager(
     private val onCycleLangClick: () -> Unit = {},
     private val onAfkToggleClick: () -> Unit = {},
     private val onAfkPresetClick: (AfkAutoChatAgent.AwayReasonPreset) -> Unit = {},
-    private val onAfkStopClick: () -> Unit = {}
+    private val onAfkStopClick: () -> Unit = {},
+    private val onAfkToneCycleClick: () -> Unit = {},
+    private val onAfkMoodCycleClick: () -> Unit = {}
 ) {
 
     sealed class OverlayState {
@@ -911,22 +913,73 @@ class CommandOverlayManager(
         presetScroller.addView(presetRow)
         box.addView(presetScroller)
 
+        // Quick Language + Mood selector pills row
+        val metaRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(6) }
+        }
+        metaRow.addView(TextView(ctx).apply {
+            tag = "overlay_afk_tone_btn"
+            text = "🌐 " + if (isBn) afk.tone.labelBn else afk.tone.labelEn
+            textSize = 10.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(p.primary)
+            gravity = Gravity.CENTER
+            minimumHeight = dp(32)
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            rippleView(this, p.surface, 10, p.border)
+            setOnClickListener { onAfkToneCycleClick() }
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                1f
+            ).apply { marginEnd = dp(5) }
+        })
+        metaRow.addView(TextView(ctx).apply {
+            tag = "overlay_afk_mood_btn"
+            text = "${afk.detectedMood.emoji} " + if (isBn) afk.moodPreference.labelBn else afk.moodPreference.labelEn
+            textSize = 10.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(p.violet)
+            gravity = Gravity.CENTER
+            minimumHeight = dp(32)
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            rippleView(this, p.surface, 10, p.border)
+            setOnClickListener { onAfkMoodCycleClick() }
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                1f
+            )
+        })
+        box.addView(metaRow)
+
         if (afk.enabled) {
             val statusLine = buildString {
-                val app = afk.activeAppLabel.ifBlank { if (isBn) "চ্যাট খুঁজছে" else "Watching open chat" }
+                val app = afk.activeAppLabel.ifBlank { if (isBn) "চ্যাট খুঁজছে" else "Watching all chats" }
                 append(app)
                 if (afk.partnerName.isNotBlank()) {
                     append(" · ").append(afk.partnerName)
                 }
                 when (afk.phase) {
+                    AfkAutoChatAgent.AfkPhase.READING_HISTORY ->
+                        append(if (isBn) " · 📖 আগের চ্যাট পড়ছি…" else " · 📖 Reading earlier chat…")
                     AfkAutoChatAgent.AfkPhase.WAITING_DELAY ->
-                        append(if (isBn) " · ${afk.countdownSec}s পর রিপ্লাই…" else " · Replying in ${afk.countdownSec}s…")
+                        append(if (isBn) " · ${afk.detectedMood.emoji} ${afk.countdownSec}s পর রিপ্লাই…" else " · ${afk.detectedMood.emoji} Replying in ${afk.countdownSec}s…")
                     AfkAutoChatAgent.AfkPhase.THINKING_GEMINI ->
-                        append(if (isBn) " · উত্তর লিখছি…" else " · Writing reply…")
+                        append(if (isBn) " · ${afk.detectedLanguage.labelBn} উত্তর লিখছি…" else " · Writing ${afk.detectedLanguage.labelEn} reply…")
                     AfkAutoChatAgent.AfkPhase.SENDING ->
                         append(if (isBn) " · পাঠানো হচ্ছে…" else " · Sending…")
-                    else -> if (afk.repliesSentCount > 0) {
-                        append(if (isBn) " · ${afk.repliesSentCount}টি পাঠানো" else " · Sent ${afk.repliesSentCount}")
+                    else -> {
+                        if (afk.historyMessagesRead > 0) {
+                            append(if (isBn) " · ${afk.historyMessagesRead} মেসেজ পড়া" else " · ${afk.historyMessagesRead} msgs read")
+                        }
+                        if (afk.repliesSentCount > 0) {
+                            append(if (isBn) " · ${afk.repliesSentCount}টি পাঠানো" else " · Sent ${afk.repliesSentCount}")
+                        }
                     }
                 }
             }

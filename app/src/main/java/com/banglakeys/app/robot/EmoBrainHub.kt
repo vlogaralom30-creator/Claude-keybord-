@@ -8,15 +8,37 @@ import java.util.concurrent.CopyOnWriteArraySet
 /**
  * পুরো অ্যাপ জুড়ে EMO রোবটের একক ব্রেন, ভয়েস ও বডি সেন্সর স্টেট হাব।
  */
+sealed interface AbilityTriggerResult {
+    data class Triggered(val form: EmoForm, val cooldownMs: Long) : AbilityTriggerResult
+    data class OnCooldown(val form: EmoForm, val remainingMs: Long) : AbilityTriggerResult
+}
+
 object EmoBrainHub {
+
+    const val ABILITY_DURATION_MS = 3_400L
+    const val ABILITY_COOLDOWN_MS = 8_000L
 
     val brain: RobotBrain = RobotBrain()
 
     private val lock = Any()
-    private val mainHandler = Handler(Looper.getMainLooper())
+    private val mainHandler by lazy {
+        runCatching { Handler(Looper.getMainLooper()) }.getOrNull()
+    }
     private val listeners = CopyOnWriteArraySet<() -> Unit>()
     private val eventSinks = CopyOnWriteArraySet<(RobotEvent) -> Unit>()
     private val roamUrgeListeners = CopyOnWriteArraySet<() -> Unit>()
+
+    @Volatile
+    var activeAbilityForm: EmoForm? = null
+        private set
+
+    @Volatile
+    var abilityActiveUntilMs: Long = 0L
+        private set
+
+    @Volatile
+    var abilityCooldownUntilMs: Long = 0L
+        private set
 
     @Volatile
     var isVoiceListening: Boolean = false
@@ -310,11 +332,72 @@ object EmoBrainHub {
             wallBounceDirY = 0f
             isGrabHeld = false
             isEdgeParked = false
+            activeAbilityForm = null
+            abilityActiveUntilMs = 0L
+            abilityCooldownUntilMs = 0L
             brain.resetMemory()
             bodyState = EmoBodyState()
         }
         notifyListeners()
     }
+
+    fun triggerCharacterAbility(
+        form: EmoForm,
+        nowMs: Long = System.currentTimeMillis(),
+    ): AbilityTriggerResult {
+        val result: AbilityTriggerResult
+        synchronized(lock) {
+            val remaining = (abilityCooldownUntilMs - nowMs).coerceAtLeast(0L)
+            if (remaining > 0L) {
+                lastKeyboardHopAtMs = nowMs
+                result = AbilityTriggerResult.OnCooldown(form, remaining)
+            } else {
+                val ab = form.ability
+                brain.personality = form.personality
+                brain.applyCharacterAbility(form, nowMs)
+                activeAbilityForm = form
+                abilityActiveUntilMs = nowMs + ABILITY_DURATION_MS
+                abilityCooldownUntilMs = nowMs + ABILITY_COOLDOWN_MS
+                forcedMove = ab.abilityMove
+                forcedMoveExpiresAtMs = nowMs + ABILITY_DURATION_MS
+                forcedHdEye = null
+                forcedHdEyeExpiresAtMs = 0L
+                lastKeyboardHopAtMs = nowMs
+                lastKeyboardPetAtMs = nowMs
+                bodyState = bodyState.copy(
+                    lastEffect = ab.abilityEffect,
+                    lastEffectAtMs = nowMs,
+                )
+                result = AbilityTriggerResult.Triggered(form, ABILITY_COOLDOWN_MS)
+            }
+        }
+        notifyListeners()
+        return result
+    }
+
+    fun activeAbilityFactor(
+        form: EmoForm? = null,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Float {
+        val activeForm = activeAbilityForm ?: return 0f
+        if (form != null && activeForm != form) return 0f
+        val end = abilityActiveUntilMs
+        if (nowMs >= end) {
+            activeAbilityForm = null
+            return 0f
+        }
+        val remaining = (end - nowMs).coerceIn(0L, ABILITY_DURATION_MS)
+        val elapsed = (ABILITY_DURATION_MS - remaining).coerceAtLeast(0L)
+        val fadeIn = (elapsed / 260f).coerceIn(0f, 1f)
+        val fadeOut = (remaining / 520f).coerceIn(0f, 1f)
+        return minOf(fadeIn, fadeOut)
+    }
+
+    fun abilityRemainingCooldownMs(nowMs: Long = System.currentTimeMillis()): Long =
+        (abilityCooldownUntilMs - nowMs).coerceAtLeast(0L)
+
+    fun isAbilityActive(nowMs: Long = System.currentTimeMillis()): Boolean =
+        activeAbilityForm != null && nowMs < abilityActiveUntilMs
 
     fun playBodyMove(move: RobotBodyMove, durationMs: Long = 5_500L) {
         val now = System.currentTimeMillis()
@@ -578,26 +661,29 @@ object EmoBrainHub {
     }
 
     private fun notifyListeners() {
-        if (Looper.myLooper() == Looper.getMainLooper()) {
+        val isMain = runCatching { Looper.myLooper() == Looper.getMainLooper() }.getOrDefault(true)
+        if (isMain) {
             listeners.forEach { it() }
         } else {
-            mainHandler.post { listeners.forEach { it() } }
+            mainHandler?.post { listeners.forEach { it() } } ?: listeners.forEach { it() }
         }
     }
 
     private fun notifySinks(event: RobotEvent) {
-        if (Looper.myLooper() == Looper.getMainLooper()) {
+        val isMain = runCatching { Looper.myLooper() == Looper.getMainLooper() }.getOrDefault(true)
+        if (isMain) {
             eventSinks.forEach { it(event) }
         } else {
-            mainHandler.post { eventSinks.forEach { it(event) } }
+            mainHandler?.post { eventSinks.forEach { it(event) } } ?: eventSinks.forEach { it(event) }
         }
     }
 
     private fun notifyRoamUrgeListeners() {
-        if (Looper.myLooper() == Looper.getMainLooper()) {
+        val isMain = runCatching { Looper.myLooper() == Looper.getMainLooper() }.getOrDefault(true)
+        if (isMain) {
             roamUrgeListeners.forEach { it() }
         } else {
-            mainHandler.post { roamUrgeListeners.forEach { it() } }
+            mainHandler?.post { roamUrgeListeners.forEach { it() } } ?: roamUrgeListeners.forEach { it() }
         }
     }
 }

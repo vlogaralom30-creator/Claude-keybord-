@@ -82,6 +82,8 @@ object EmoParticles {
                 BodyEffect.FOX_EMBERS,
                 BodyEffect.MIST_HEARTS,
                 BodyEffect.CLOUD_PUFFS,
+                BodyEffect.RAINBOW_ARC,
+                BodyEffect.SLIME_DROPLETS,
             ) -> effect
             effect != BodyEffect.NONE && effectAgeMs in 0L..2600L -> effect
             else -> BodyEffect.NONE
@@ -100,6 +102,8 @@ object EmoParticles {
             BodyEffect.FOX_EMBERS -> drawFoxEmbers(canvas, cx, cy, plateW, plateH, nowMs)
             BodyEffect.MIST_HEARTS -> drawMistHearts(canvas, cx, cy, plateW, plateH, nowMs)
             BodyEffect.CLOUD_PUFFS -> drawCloudPuffs(canvas, cx, cy, plateW, plateH, nowMs)
+            BodyEffect.RAINBOW_ARC -> drawRainbowArc(canvas, cx, cy, plateW, plateH, nowMs)
+            BodyEffect.SLIME_DROPLETS -> drawSlimeDroplets(canvas, cx, cy, plateW, plateH, nowMs)
             BodyEffect.NONE -> {}
         }
     }
@@ -175,6 +179,50 @@ object EmoParticles {
             sparklePaint.color = if (i % 2 == 0) 0xFFFFFFFF.toInt() else 0xFFA8E2FF.toInt()
             sparklePaint.alpha = (sin(p * PI.toFloat()) * 195).toInt().coerceIn(0, 255)
             canvas.drawCircle(bx, by, br * (0.7f + 0.4f * sin(p * PI.toFloat())), sparklePaint)
+        }
+    }
+
+    private fun drawRainbowArc(canvas: Canvas, cx: Float, cy: Float, w: Float, h: Float, nowMs: Long) {
+        val shimmer = 0.72f + 0.28f * sin((nowMs % 2400L) / 2400f * 2f * PI.toFloat())
+        val colors = intArrayOf(
+            0xFFFF7EA8.toInt(),
+            0xFFFFB74D.toInt(),
+            0xFFFFEE58.toInt(),
+            0xFF66E8A6.toInt(),
+            0xFF5CD4FF.toInt(),
+        )
+        val bandStroke = (h * 0.022f).coerceIn(2.0f, 5.2f)
+        whisperPaint.strokeWidth = bandStroke
+        val baseRx = w * 0.56f
+        val baseRy = h * 0.46f
+        val arcCy = cy - h * 0.10f
+        for (i in colors.indices) {
+            val shrink = i * bandStroke * 0.92f
+            whisperPaint.color = colors[i]
+            whisperPaint.alpha = (shimmer * 185).toInt().coerceIn(40, 210)
+            val rect = RectF(cx - baseRx + shrink, arcCy - baseRy + shrink, cx + baseRx - shrink, arcCy + baseRy - shrink)
+            canvas.drawArc(rect, 200f, 140f, false, whisperPaint)
+        }
+        drawTwinkleSparkles(canvas, cx, cy, w * 1.12f, h * 0.95f, nowMs)
+    }
+
+    private fun drawSlimeDroplets(canvas: Canvas, cx: Float, cy: Float, w: Float, h: Float, nowMs: Long) {
+        val phase = (nowMs % 1800L) / 1800f
+        val dr = (h * 0.052f).coerceAtLeast(4.5f)
+        for (i in 0..4) {
+            val p = (phase + i * 0.2f) % 1f
+            val angle = -PI.toFloat() * 0.9f + i * (PI.toFloat() * 0.45f)
+            val dist = 0.52f + p * 0.34f
+            val dx = cx + cos(angle) * w * dist * 0.72f
+            val dy = cy - h * 0.05f + sin(angle) * h * dist * 0.68f - sin(p * PI.toFloat()) * h * 0.14f
+            val alpha = (sin(p * PI.toFloat()) * 235).toInt().coerceIn(0, 255)
+            val r = dr * (0.75f + 0.45f * sin(p * PI.toFloat()))
+            sparklePaint.color = 0xFF7AD1FF.toInt()
+            sparklePaint.alpha = alpha
+            canvas.drawCircle(dx, dy, r, sparklePaint)
+            sparklePaint.color = 0xFFFFFFFF.toInt()
+            sparklePaint.alpha = (alpha * 0.85f).toInt().coerceIn(0, 255)
+            canvas.drawCircle(dx - r * 0.30f, dy - r * 0.30f, (r * 0.32f).coerceAtLeast(1.2f), sparklePaint)
         }
     }
 
