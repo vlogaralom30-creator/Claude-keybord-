@@ -347,6 +347,7 @@ object RobotBodyRenderer {
             isLightVisor = skin.isLightVisor,
             isOldFace = false,
             nowMs = nowMs,
+            anchor = PropAnchorSpec.ROBOT_BODY,
         )
 
         canvas.restore()

@@ -240,6 +240,7 @@ object GhostiePuffRenderer {
                 isLightVisor = true,
                 isOldFace = false,
                 nowMs = nowMs,
+                anchor = PropAnchorSpec.GHOSTIE,
             )
         }
         EmoParticles.draw(
@@ -515,6 +516,7 @@ object CloudieSkyRenderer {
                 isLightVisor = true,
                 isOldFace = false,
                 nowMs = nowMs,
+                anchor = PropAnchorSpec.CLOUDIE,
             )
         }
         EmoParticles.draw(

@@ -170,6 +170,7 @@ class CommandExecutor(private val appCtx: Context) {
             is Command.WriteEmail -> writeEmail(cmd)
             is Command.WriteSms -> writeSms(cmd)
             is Command.OpenSystemSettings -> openSystemSettings(cmd.target)
+            Command.ReadScreen -> readScreenAloud()
 
             Command.Sleep, Command.StopAssistant, Command.PanicStop -> return ""
             is Command.AppChat,
@@ -616,11 +617,26 @@ class CommandExecutor(private val appCtx: Context) {
             SettingsTarget.BLUETOOTH -> Settings.ACTION_BLUETOOTH_SETTINGS
             SettingsTarget.DISPLAY -> Settings.ACTION_DISPLAY_SETTINGS
             SettingsTarget.SOUND -> Settings.ACTION_SOUND_SETTINGS
+            SettingsTarget.BATTERY -> Intent.ACTION_POWER_USAGE_SUMMARY
+            SettingsTarget.STORAGE -> Settings.ACTION_INTERNAL_STORAGE_SETTINGS
+            SettingsTarget.APPS -> Settings.ACTION_APPLICATION_SETTINGS
+            SettingsTarget.LOCATION -> Settings.ACTION_LOCATION_SOURCE_SETTINGS
+            SettingsTarget.ACCESSIBILITY -> Settings.ACTION_ACCESSIBILITY_SETTINGS
+            SettingsTarget.NETWORK -> Settings.ACTION_WIRELESS_SETTINGS
         }
-        return if (launch(Intent(action))) {
+        val launched = launch(Intent(action)) ||
+            (target == SettingsTarget.BATTERY && launch(Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS))) ||
+            launch(Intent(Settings.ACTION_SETTINGS))
+        return if (launched) {
             pick("⚙️ ${target.name} Settings", "⚙️ ${target.name} সেটিংস")
         } else {
             pick("❌ Could not open settings", "❌ সেটিংস খোলা যায়নি")
         }
+    }
+
+    private fun readScreenAloud(): String {
+        val a11y = svc ?: return needA11y
+        val snapshot = JarvisScreenContextBuilder.captureFromService(a11y, appCtx)
+        return snapshot.toReadAloudSummary(AssistantPrefs.jarvisVoiceStyle(appCtx))
     }
 }

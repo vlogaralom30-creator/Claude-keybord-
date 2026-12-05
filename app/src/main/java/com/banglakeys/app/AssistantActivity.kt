@@ -147,6 +147,15 @@ class AssistantActivity : Activity() {
     private lateinit var switchBodySensors: Switch
     private lateinit var switchBodyAudio: Switch
     private lateinit var switchBodyHaptics: Switch
+    private lateinit var switchJarvisVoice: Switch
+    private lateinit var switchJarvisFollowUp: Switch
+    private lateinit var chipJarvisBanglish: LinearLayout
+    private lateinit var chipJarvisBanglishText: TextView
+    private lateinit var chipJarvisBangla: LinearLayout
+    private lateinit var chipJarvisBanglaText: TextView
+    private lateinit var chipJarvisEnglish: LinearLayout
+    private lateinit var chipJarvisEnglishText: TextView
+    private var jarvisVoiceTester: JarvisVoiceResponder? = null
     private lateinit var learningPercentBadge: TextView
     private lateinit var learningSummarySub: TextView
     private lateinit var learningSummaryBar: ProgressBar
@@ -236,6 +245,9 @@ class AssistantActivity : Activity() {
         // ---- 1. Voice Control & Mode Card
         root.addView(buildServiceCard())
 
+        // ---- 1a. Jarvis AI Voice & Screen Copilot Card
+        root.addView(buildJarvisVoiceCard())
+
         // ---- 1b. Command Guide & Tester Card
         root.addView(buildCommandGuideCard())
 
@@ -291,6 +303,8 @@ class AssistantActivity : Activity() {
     }
 
     override fun onDestroy() {
+        jarvisVoiceTester?.shutdown()
+        jarvisVoiceTester = null
         centerReactor?.release()
         super.onDestroy()
     }
@@ -973,6 +987,136 @@ class AssistantActivity : Activity() {
                 glow = true,
             )
         }
+    }
+
+    private fun buildJarvisVoiceCard(): View {
+        val card = makeCard()
+        addCardHeader(
+            card,
+            AssistantIcons.Kind.SPARKLE,
+            tr("Jarvis AI Voice & Screen Copilot", "জার্ভিস AI ভয়েস ও স্ক্রিন কপাইলট"),
+            tr(
+                "Conversational Gemini brain with TTS spoken replies, live screen context & multi-turn memory",
+                "কথোপকথনের মতো উত্তর, TTS ভয়েস ফিডব্যাক, স্ক্রিন কন্ট্রোল ও মাল্টি-টার্ন মেমরি"
+            )
+        )
+
+        switchJarvisVoice = addToggleRow(
+            card,
+            tr("Spoken Voice Replies (TTS)", "কথা বলে উত্তর (TTS ভয়েস)"),
+            tr(
+                "Jarvis speaks back like \"Boss, YouTube open korechi...\"",
+                "কাজ শেষে জার্ভিস কথা বলে জানাবে — \"বস, ইউটিউব খুলেছি...\""
+            ),
+            AssistantPrefs.jarvisVoiceReplyEnabled(this)
+        ) { checked ->
+            AssistantPrefs.setJarvisVoiceReplyEnabled(this, checked)
+        }.apply { tag = "switch_jarvis_voice" }
+
+        switchJarvisFollowUp = addToggleRow(
+            card,
+            tr("Hands-Free Follow-Up Listening", "হ্যান্ডস-ফ্রি ফলো-আপ লিসেনিং"),
+            tr(
+                "Auto-listen after Jarvis asks a question without repeating wake word",
+                "জার্ভিস কথা শেষ করলে আবার ওয়েক ওয়ার্ড ছাড়াই আপনার পরবর্তী নির্দেশ শুনবে"
+            ),
+            AssistantPrefs.jarvisFollowUpListenEnabled(this)
+        ) { checked ->
+            AssistantPrefs.setJarvisFollowUpListenEnabled(this, checked)
+        }.apply { tag = "switch_jarvis_followup" }
+
+        card.addView(TextView(this).apply {
+            text = tr("Jarvis Spoken Persona", "জার্ভিসের কথা বলার ধরন")
+            textSize = 12.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(pal.subText)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(4)
+                bottomMargin = dp(6)
+            }
+        })
+
+        val personaRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) }
+        }
+        val banglishChip = buildIconButton(
+            AssistantIcons.Kind.GLOBE,
+            "Banglish Boss",
+            pal.primary,
+            pal.primarySoft,
+            testTag = "chip_jarvis_banglish"
+        ) {
+            AssistantPrefs.setJarvisVoiceStyle(this, JarvisVoiceStyle.BANGLISH_BOSS)
+            refresh()
+        }
+        chipJarvisBanglish = banglishChip.first
+        chipJarvisBanglishText = banglishChip.third
+        personaRow.addView(chipJarvisBanglish, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.15f).apply {
+            marginEnd = dp(4)
+        })
+
+        val banglaChip = buildIconButton(
+            AssistantIcons.Kind.GLOBE,
+            "বাংলা বস",
+            pal.text,
+            pal.cardAlt,
+            pal.border,
+            testTag = "chip_jarvis_bangla"
+        ) {
+            AssistantPrefs.setJarvisVoiceStyle(this, JarvisVoiceStyle.BANGLA_BOSS)
+            refresh()
+        }
+        chipJarvisBangla = banglaChip.first
+        chipJarvisBanglaText = banglaChip.third
+        personaRow.addView(chipJarvisBangla, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.95f).apply {
+            marginStart = dp(2)
+            marginEnd = dp(2)
+        })
+
+        val englishChip = buildIconButton(
+            AssistantIcons.Kind.GLOBE,
+            "English Jarvis",
+            pal.text,
+            pal.cardAlt,
+            pal.border,
+            testTag = "chip_jarvis_english"
+        ) {
+            AssistantPrefs.setJarvisVoiceStyle(this, JarvisVoiceStyle.ENGLISH_JARVIS)
+            refresh()
+        }
+        chipJarvisEnglish = englishChip.first
+        chipJarvisEnglishText = englishChip.third
+        personaRow.addView(chipJarvisEnglish, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.05f).apply {
+            marginStart = dp(4)
+        })
+        card.addView(personaRow)
+
+        val testBtn = buildIconButton(
+            AssistantIcons.Kind.PLAY,
+            tr("🔊 Test Jarvis Voice", "🔊 জার্ভিস ভয়েস টেস্ট করুন"),
+            pal.primary,
+            pal.primarySoft,
+            pal.primary,
+            testTag = "btn_test_jarvis_voice"
+        ) {
+            val tester = jarvisVoiceTester ?: JarvisVoiceResponder(applicationContext).also {
+                jarvisVoiceTester = it
+            }
+            tester.testVoice()
+        }.first
+        card.addView(testBtn, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+
+        return card
     }
 
     private fun buildServiceCard(): View {
@@ -1899,6 +2043,24 @@ class AssistantActivity : Activity() {
         switchBodySensors.isChecked = AssistantPrefs.emoBodySensorsInCenter(this)
         switchBodyAudio.isChecked = AssistantPrefs.emoVoiceSfxEnabled(this)
         switchBodyHaptics.isChecked = AssistantPrefs.emoHapticsEnabled(this)
+
+        if (::switchJarvisVoice.isInitialized) {
+            switchJarvisVoice.isChecked = AssistantPrefs.jarvisVoiceReplyEnabled(this)
+            switchJarvisFollowUp.isChecked = AssistantPrefs.jarvisFollowUpListenEnabled(this)
+            val jStyle = AssistantPrefs.jarvisVoiceStyle(this)
+            fun stylePersona(box: LinearLayout, label: TextView, selected: Boolean) {
+                if (selected) {
+                    rippleCard(box, pal.primarySoft, 12, pal.primary)
+                    label.setTextColor(pal.primary)
+                } else {
+                    rippleCard(box, pal.cardAlt, 12, pal.border)
+                    label.setTextColor(pal.subText)
+                }
+            }
+            stylePersona(chipJarvisBanglish, chipJarvisBanglishText, jStyle == JarvisVoiceStyle.BANGLISH_BOSS)
+            stylePersona(chipJarvisBangla, chipJarvisBanglaText, jStyle == JarvisVoiceStyle.BANGLA_BOSS)
+            stylePersona(chipJarvisEnglish, chipJarvisEnglishText, jStyle == JarvisVoiceStyle.ENGLISH_JARVIS)
+        }
 
         val learnSnap = EmoLearningStore.snapshot(this)
         learningPercentBadge.text = "${learnSnap.overallPercent}% · ${learnSnap.stage.title(isAppBn)}"

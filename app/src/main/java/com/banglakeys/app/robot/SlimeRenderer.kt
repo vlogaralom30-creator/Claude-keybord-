@@ -273,6 +273,7 @@ object SlimeRenderer {
                 isLightVisor = false,
                 isOldFace = false,
                 nowMs = nowMs,
+                anchor = PropAnchorSpec.SLIME,
             )
         }
 

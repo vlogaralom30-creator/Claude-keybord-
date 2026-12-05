@@ -142,6 +142,27 @@ object GeminiCommandInterpreter {
         data class Unavailable(val errorMessage: String) : PlanOutcome()
     }
 
+    sealed class JarvisTurnOutcome {
+        data class Tasks(
+            val steps: List<PlannedStep>,
+            val spokenReply: String,
+            val keepListening: Boolean,
+            val modelUsed: String,
+            val keyLabelUsed: String? = null,
+            val rotatedFromLabel: String? = null
+        ) : JarvisTurnOutcome()
+
+        data class Reply(
+            val spokenReply: String,
+            val keepListening: Boolean,
+            val modelUsed: String,
+            val keyLabelUsed: String? = null,
+            val rotatedFromLabel: String? = null
+        ) : JarvisTurnOutcome()
+
+        data class Unavailable(val errorMessage: String) : JarvisTurnOutcome()
+    }
+
     data class HealthResult(
         val ok: Boolean,
         val workingModel: String? = null,
@@ -184,7 +205,7 @@ object GeminiCommandInterpreter {
         "create_folder", "create_file", "app_chat", "app_call", "app_message",
         "open_camera", "take_photo", "set_alarm", "set_timer", "navigate",
         "web_search", "play_song", "save_note", "write_email", "write_sms",
-        "open_system_settings", "unknown"
+        "open_system_settings", "read_screen", "unknown"
     )
 
     private fun plannerSystemPrompt(): String = """
@@ -222,7 +243,8 @@ object GeminiCommandInterpreter {
         - save_note: "text"
         - write_email: "recipient", "subject", "body"
         - write_sms: "recipient", "text"
-        - open_system_settings: "settings_target" ("wifi"/"bluetooth"/"display"/"sound")
+        - open_system_settings: "settings_target" ("wifi"/"bluetooth"/"display"/"sound"/"battery"/"storage"/"apps"/"location"/"accessibility"/"network")
+        - read_screen: read or summarize visible screen items aloud to the user
         - play_pause, like, double_tap, tap, enter, submit_active_input, back, home, recents, notifications, quick_settings, lock, screenshot, volume_up, volume_down, mute, unmute, close_all_apps, close_app, sleep, stop_assistant, panic_stop, open_camera, take_photo.
 
         Example multi-step input: "1. Youtube open koro 2. search koro doraemon 3. scroll kore dekho 4. konta beshi views sheta play koro"
@@ -277,7 +299,10 @@ object GeminiCommandInterpreter {
             put("body", JSONObject().put("type", "STRING"))
             put("settings_target", JSONObject().apply {
                 put("type", "STRING")
-                put("enum", JSONArray(listOf("wifi", "bluetooth", "display", "sound")))
+                put("enum", JSONArray(listOf(
+                    "wifi", "bluetooth", "display", "sound",
+                    "battery", "storage", "apps", "location", "accessibility", "network"
+                )))
             })
             put("steps", JSONObject().put("type", "INTEGER"))
         })
@@ -1197,8 +1222,15 @@ object GeminiCommandInterpreter {
             "bluetooth" -> Command.OpenSystemSettings(SettingsTarget.BLUETOOTH)
             "display" -> Command.OpenSystemSettings(SettingsTarget.DISPLAY)
             "sound" -> Command.OpenSystemSettings(SettingsTarget.SOUND)
+            "battery" -> Command.OpenSystemSettings(SettingsTarget.BATTERY)
+            "storage" -> Command.OpenSystemSettings(SettingsTarget.STORAGE)
+            "apps" -> Command.OpenSystemSettings(SettingsTarget.APPS)
+            "location" -> Command.OpenSystemSettings(SettingsTarget.LOCATION)
+            "accessibility" -> Command.OpenSystemSettings(SettingsTarget.ACCESSIBILITY)
+            "network" -> Command.OpenSystemSettings(SettingsTarget.NETWORK)
             else -> null
         }
+        "read_screen" -> Command.ReadScreen
         else -> null
     }
 
@@ -1604,5 +1636,356 @@ object GeminiCommandInterpreter {
         }.getOrNull()
         if (!parsed.isNullOrBlank()) return parsed
         return clean.removePrefix("\"").removeSuffix("\"").trim()
+    }
+
+    // ------------------------------------------------------------ Master-Level Jarvis Mobile Control Assistant
+
+    fun interpretJarvisTurn(
+        ctx: Context,
+        spokenText: String,
+        screenContext: JarvisScreenContextBuilder.ScreenSnapshot,
+        history: List<JarvisConversationMemory.Turn>,
+        voiceStyle: JarvisVoiceStyle = AssistantPrefs.jarvisVoiceStyle(ctx),
+        onResult: (JarvisTurnOutcome) -> Unit
+    ) {
+        val summary = GeminiConfig.poolSummary(ctx)
+        val hasAnySource = GeminiConfig.hasKey(ctx) || summary.totalUserKeys > 0
+        if (!hasAnySource || spokenText.isBlank()) {
+            postMain { onResult(JarvisTurnOutcome.Unavailable("No Gemini API key configured")) }
+            return
+        }
+        Thread {
+            val outcome = interpretJarvisTurnWithAutoRouteSync(
+                ctx = ctx,
+                spokenText = spokenText,
+                screenContext = screenContext,
+                history = history,
+                voiceStyle = voiceStyle,
+                transport = defaultTransport
+            )
+            postMain { onResult(outcome) }
+        }.start()
+    }
+
+    internal fun interpretJarvisTurnWithAutoRouteSync(
+        ctx: Context,
+        spokenText: String,
+        screenContext: JarvisScreenContextBuilder.ScreenSnapshot,
+        history: List<JarvisConversationMemory.Turn>,
+        voiceStyle: JarvisVoiceStyle = JarvisVoiceStyle.BANGLISH_BOSS,
+        transport: Transport = defaultTransport
+    ): JarvisTurnOutcome {
+        val (bodyWithSchema, bodyJsonOnly) = buildJarvisPayload(
+            spokenText = spokenText,
+            screenContext = screenContext,
+            history = history,
+            voiceStyle = voiceStyle
+        )
+        val callResult = executeWithAutoRoutingSync(
+            ctx = ctx,
+            primaryBodyJson = bodyWithSchema,
+            transport = transport,
+            fallbackBodyJson = bodyJsonOnly
+        )
+        if (!callResult.ok) {
+            return JarvisTurnOutcome.Unavailable(callResult.errorEn ?: "Gemini request failed")
+        }
+        val parsed = parseJarvisTurnJson(
+            rawText = callResult.text.orEmpty(),
+            modelUsed = callResult.modelUsed ?: GeminiConfig.DEFAULT_MODEL,
+            voiceStyle = voiceStyle
+        )
+        return when (parsed) {
+            is JarvisTurnOutcome.Tasks -> parsed.copy(
+                keyLabelUsed = callResult.keyLabelUsed,
+                rotatedFromLabel = callResult.rotatedFromLabel
+            )
+            is JarvisTurnOutcome.Reply -> parsed.copy(
+                keyLabelUsed = callResult.keyLabelUsed,
+                rotatedFromLabel = callResult.rotatedFromLabel
+            )
+            else -> JarvisTurnOutcome.Unavailable("Could not parse Jarvis response")
+        }
+    }
+
+    private fun jarvisSchema(): JSONObject = JSONObject().apply {
+        put("type", "OBJECT")
+        put("properties", JSONObject().apply {
+            put("kind", JSONObject().apply {
+                put("type", "STRING")
+                put("enum", JSONArray(listOf("tasks", "reply")))
+            })
+            put("spoken_reply", JSONObject().put("type", "STRING"))
+            put("keep_listening", JSONObject().put("type", "BOOLEAN"))
+            put("steps", JSONObject().apply {
+                put("type", "ARRAY")
+                put("items", JSONObject().apply {
+                    put("type", "OBJECT")
+                    put("properties", JSONObject().apply {
+                        put("label_en", JSONObject().put("type", "STRING"))
+                        put("label_bn", JSONObject().put("type", "STRING"))
+                        put("action", actionSchema())
+                    })
+                    put("required", JSONArray(listOf("action")))
+                })
+            })
+        })
+        put("required", JSONArray(listOf("kind", "spoken_reply")))
+    }
+
+    internal fun buildJarvisPayload(
+        spokenText: String,
+        screenContext: JarvisScreenContextBuilder.ScreenSnapshot,
+        history: List<JarvisConversationMemory.Turn>,
+        voiceStyle: JarvisVoiceStyle = JarvisVoiceStyle.BANGLISH_BOSS
+    ): Pair<String, String> {
+        val styleRule = when (voiceStyle) {
+            JarvisVoiceStyle.BANGLISH_BOSS ->
+                """Speak warmly in natural Bangladeshi Banglish addressing the user as "Boss" (unless they strictly ask in English). Examples:
+                  - Opening YouTube: "Boss, YouTube open korechi — ekhon ki dekhben bolen?"
+                  - Playing song on request: "Ok Boss, old song chalacchi — kono problem hole ba change korte hole bolben!"
+                  - Tapping/scrolling/settings: "Ji Boss, screen e click korechi — r kichu korte hobe?""""
+            JarvisVoiceStyle.BANGLA_BOSS ->
+                """Speak warmly in natural colloquial Bangla addressing the user as "বস". Examples:
+                  - "বস, ইউটিউব খুলেছি — এখন কী দেখবেন বলুন?"
+                  - "ঠিক আছে বস, পুরনো গান চালাচ্ছি — কোনো সমস্যা হলে বা বদলাতে চাইলে বলবেন!""""
+            JarvisVoiceStyle.ENGLISH_JARVIS ->
+                """Speak warmly in natural conversational English like Jarvis addressing "Boss". Examples:
+                  - "Boss, YouTube is open — what would you like to watch now?"
+                  - "On it Boss, playing that old song — let me know if you want to switch!""""
+        }
+
+        val sysPrompt = """
+            You are EMO Jarvis, the user's loyal, intelligent Iron Man Jarvis-style Android mobile & browser co-pilot.
+            You control apps, settings, Chrome, YouTube, media, typing, screen taps, and reading the screen aloud while holding a natural spoken conversation.
+
+            Voice & Persona Rule:
+            $styleRule
+            Keep "spoken_reply" natural, crisp (1-2 spoken sentences, max ~28 words), NO markdown/asterisks/bullets so TextToSpeech sounds warm and human.
+            Set "keep_listening": true whenever you expect the user's follow-up (e.g., after opening YouTube/app, playing something changeable, or asking what next), and false if the user said goodbye/sleep/stop or a purely self-contained exit.
+
+            Conversation Memory Context:
+            ${JarvisConversationMemory.formatForPrompt()}
+
+            Live Screen Snapshot Right Now:
+            ${screenContext.toPromptSummary()}
+
+            Multi-Turn Control Rules:
+            1. Understand references across turns! E.g. if the previous turn opened YouTube (or YouTube is currently in Live Screen Snapshot) and user now says "ekta old gan chalao", use:
+               steps=[in_app_search(app_name="youtube", query="old bangla song"), play_screen_item(index=0)] (or youtube_search if not already inside YouTube) and reply naturally like:
+               "Ok Boss, old song chalacchi — kono problem hole ba change korte hole bolben!"
+            2. If user wants Chrome / website / search (e.g. "chrome e cricket score dekhao", "open youtube.com"), use chrome_navigate(query, is_url).
+            3. If user asks to open settings (WiFi, Bluetooth, Display, Sound, Battery, Storage, Apps, Location, Accessibility, Network), use open_system_settings.
+            4. If user asks what's on the screen ("screen e ki ache poro", "read screen"), use action type "read_screen" OR summarize from Live Screen Snapshot in spoken_reply!
+            5. If user wants to tap a visible button/item from the Live Screen Snapshot, use click_text with its exact visible label.
+            6. If user asks a question or chats casually without requesting a device action, use kind="reply" with a helpful, friendly answer and keep_listening=true.
+
+            Return ONLY valid JSON:
+            - "kind": "tasks" (with non-empty "steps") OR "reply"
+            - "spoken_reply": string (spoken aloud via TTS)
+            - "keep_listening": boolean
+            - "steps": array of {label_en, label_bn, action:{type,...}} when kind=="tasks"
+        """.trimIndent()
+
+        val contents = JSONArray()
+        history.takeLast(6).forEach { t ->
+            contents.put(JSONObject().apply {
+                put("role", "user")
+                put("parts", JSONArray().put(JSONObject().put("text", t.userText)))
+            })
+            val modelSummary = if (t.actionsSummary.isNotBlank()) {
+                "[Actions: ${t.actionsSummary}] ${t.jarvisReply}"
+            } else {
+                t.jarvisReply
+            }
+            contents.put(JSONObject().apply {
+                put("role", "model")
+                put("parts", JSONArray().put(JSONObject().put("text", modelSummary)))
+            })
+        }
+        contents.put(JSONObject().apply {
+            put("role", "user")
+            put("parts", JSONArray().put(JSONObject().put("text", spokenText)))
+        })
+
+        val bodyWithSchema = JSONObject().apply {
+            put("system_instruction", JSONObject().apply {
+                put("parts", JSONArray().put(JSONObject().put("text", sysPrompt)))
+            })
+            put("contents", contents)
+            put("generationConfig", JSONObject().apply {
+                put("responseMimeType", "application/json")
+                put("responseSchema", jarvisSchema())
+                put("temperature", 0.35)
+                put("maxOutputTokens", 380)
+            })
+        }
+        val bodyJsonOnly = JSONObject(bodyWithSchema.toString()).apply {
+            getJSONObject("generationConfig").remove("responseSchema")
+        }
+        return bodyWithSchema.toString() to bodyJsonOnly.toString()
+    }
+
+    internal fun parseJarvisTurnJson(
+        rawText: String,
+        modelUsed: String,
+        voiceStyle: JarvisVoiceStyle = JarvisVoiceStyle.BANGLISH_BOSS
+    ): JarvisTurnOutcome? = runCatching {
+        val clean = stripJsonFences(rawText)
+        val obj = JSONObject(clean)
+        val kind = obj.optString("kind", "").lowercase()
+        val keepListening = obj.optBoolean("keep_listening", true)
+        val arr = obj.optJSONArray("steps")
+        val steps = mutableListOf<PlannedStep>()
+        if (arr != null) {
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                val actionObj = item.optJSONObject("action") ?: item
+                val cmd = toCommand(actionObj) ?: continue
+                val labelEn = optNonEmpty(item, "label_en") ?: SmartCommandResolver.describe(cmd, isBangla = false)
+                val labelBn = optNonEmpty(item, "label_bn") ?: SmartCommandResolver.describe(cmd, isBangla = true)
+                steps.add(PlannedStep(cmd, labelEn, labelBn))
+            }
+        }
+
+        val rawReply = optNonEmpty(obj, "spoken_reply")
+            ?: optNonEmpty(obj, "answer")
+            ?: defaultSpokenReply(steps, voiceStyle)
+
+        if (steps.isNotEmpty() && (kind == "tasks" || kind.isBlank())) {
+            return JarvisTurnOutcome.Tasks(
+                steps = steps,
+                spokenReply = rawReply,
+                keepListening = keepListening,
+                modelUsed = modelUsed
+            )
+        }
+
+        if (rawReply.isNotBlank()) {
+            return JarvisTurnOutcome.Reply(
+                spokenReply = rawReply,
+                keepListening = keepListening,
+                modelUsed = modelUsed
+            )
+        }
+
+        // Legacy fallback if single action object returned
+        toCommand(obj)?.let { single ->
+            val singleSteps = listOf(
+                PlannedStep(
+                    command = single,
+                    labelEn = SmartCommandResolver.describe(single, false),
+                    labelBn = SmartCommandResolver.describe(single, true)
+                )
+            )
+            return JarvisTurnOutcome.Tasks(
+                steps = singleSteps,
+                spokenReply = defaultSpokenReply(singleSteps, voiceStyle),
+                keepListening = true,
+                modelUsed = modelUsed
+            )
+        }
+        null
+    }.getOrNull()
+
+    fun defaultSpokenReply(steps: List<PlannedStep>, style: JarvisVoiceStyle): String {
+        val lastCmd = steps.lastOrNull()?.command
+        return when (style) {
+            JarvisVoiceStyle.BANGLA_BOSS -> when (lastCmd) {
+                is Command.OpenApp -> "বস, ${lastCmd.name} খুলেছি — এখন কী করবেন বলুন?"
+                is Command.YoutubeSearch, is Command.InAppSearch, is Command.PlayScreenItem, is Command.PlaySong ->
+                    "ঠিক আছে বস, চালিয়ে দিচ্ছি — বদলাতে চাইলে বা কোনো সমস্যা হলে বলবেন!"
+                is Command.OpenSystemSettings -> "বস, ${lastCmd.target.name.lowercase()} সেটিংস খুলেছি।"
+                else -> "জি বস, কাজটা করে দিয়েছি — আর কিছু করতে হবে?"
+            }
+            JarvisVoiceStyle.BANGLISH_BOSS -> when (lastCmd) {
+                is Command.OpenApp -> "Boss, ${lastCmd.name} open korechi — ekhon ki korben bolen?"
+                is Command.YoutubeSearch, is Command.InAppSearch, is Command.PlayScreenItem, is Command.PlaySong ->
+                    "Ok Boss, chalacchi — kono problem hole ba change korte hole bolben!"
+                is Command.OpenSystemSettings -> "Boss, ${lastCmd.target.name.lowercase()} settings khulechi."
+                else -> "Ji Boss, kajta kore diyechi — ar kichu korte hobe?"
+            }
+            JarvisVoiceStyle.ENGLISH_JARVIS -> when (lastCmd) {
+                is Command.OpenApp -> "Boss, ${lastCmd.name} is open — what would you like to do next?"
+                is Command.YoutubeSearch, is Command.InAppSearch, is Command.PlayScreenItem, is Command.PlaySong ->
+                    "Right away Boss, playing that now — tell me if you want to switch."
+                is Command.OpenSystemSettings -> "Boss, opened ${lastCmd.target.name.lowercase()} settings."
+                else -> "Done Boss — let me know what you need next."
+            }
+        }
+    }
+
+    /**
+     * Balanced Jarvis confirmation policy:
+     * Act directly on opening apps, YouTube playback, Chrome navigation, settings, scrolls, taps, and reading screen.
+     * Ask confirmation ONLY before phone/app calls, outgoing sends (messages/SMS/email/AI chat send), CloseAllApps, or Lock.
+     */
+    fun requiresSafetyConfirmation(ctx: Context, cmd: Command): String? {
+        val style = AssistantPrefs.jarvisVoiceStyle(ctx)
+        return when (cmd) {
+            is Command.Call -> if (AssistantPrefs.confirmBeforeAppCall(ctx)) {
+                when (style) {
+                    JarvisVoiceStyle.BANGLA_BOSS -> "বস, ${cmd.target}-কে ফোন কল করবো?"
+                    JarvisVoiceStyle.BANGLISH_BOSS -> "Boss, ${cmd.target}-ke phone call korbo? Bolun Ha ba Cancel."
+                    JarvisVoiceStyle.ENGLISH_JARVIS -> "Boss, should I call ${cmd.target}? Say Yes or Cancel."
+                }
+            } else null
+
+            is Command.AppCall -> if (AssistantPrefs.confirmBeforeAppCall(ctx)) {
+                val kind = if (cmd.video) "video" else "audio"
+                when (style) {
+                    JarvisVoiceStyle.BANGLA_BOSS -> "বস, ${cmd.appName}-তে ${cmd.contact}-কে কল করবো?"
+                    JarvisVoiceStyle.BANGLISH_BOSS -> "Boss, ${cmd.appName}-e ${cmd.contact}-ke $kind call korbo?"
+                    JarvisVoiceStyle.ENGLISH_JARVIS -> "Boss, start $kind call to ${cmd.contact} on ${cmd.appName}?"
+                }
+            } else null
+
+            is Command.AppMessage -> if (cmd.send && AssistantPrefs.confirmBeforeHumanSend(ctx)) {
+                when (style) {
+                    JarvisVoiceStyle.BANGLA_BOSS -> "বস, ${cmd.appName}-তে ${cmd.contact}-কে মেসেজটি পাঠাবো?"
+                    JarvisVoiceStyle.BANGLISH_BOSS -> "Boss, ${cmd.appName}-e ${cmd.contact}-ke message pathabo?"
+                    JarvisVoiceStyle.ENGLISH_JARVIS -> "Boss, send this message to ${cmd.contact} on ${cmd.appName}?"
+                }
+            } else null
+
+            is Command.AppChat -> if (cmd.send && AssistantPrefs.confirmBeforeAiChatSend(ctx)) {
+                val target = cmd.appName ?: "this app"
+                when (style) {
+                    JarvisVoiceStyle.BANGLA_BOSS -> "বস, $target-এ মেসেজটি সেন্ড করবো?"
+                    JarvisVoiceStyle.BANGLISH_BOSS -> "Boss, $target-e message send korbo?"
+                    JarvisVoiceStyle.ENGLISH_JARVIS -> "Boss, send this input in $target?"
+                }
+            } else null
+
+            is Command.WriteSms -> if (AssistantPrefs.confirmBeforeHumanSend(ctx)) {
+                when (style) {
+                    JarvisVoiceStyle.BANGLA_BOSS -> "বস, ${cmd.recipient}-কে SMS পাঠানোর ড্রাফট খুলবো?"
+                    JarvisVoiceStyle.BANGLISH_BOSS -> "Boss, ${cmd.recipient}-ke SMS pathabo?"
+                    JarvisVoiceStyle.ENGLISH_JARVIS -> "Boss, open SMS to ${cmd.recipient}?"
+                }
+            } else null
+
+            is Command.WriteEmail -> if (AssistantPrefs.confirmBeforeHumanSend(ctx)) {
+                when (style) {
+                    JarvisVoiceStyle.BANGLA_BOSS -> "বস, ${cmd.recipient}-কে ইমেইল ড্রাফট করবো?"
+                    JarvisVoiceStyle.BANGLISH_BOSS -> "Boss, ${cmd.recipient}-ke email draft korbo?"
+                    JarvisVoiceStyle.ENGLISH_JARVIS -> "Boss, draft email to ${cmd.recipient}?"
+                }
+            } else null
+
+            Command.CloseAllApps -> when (style) {
+                JarvisVoiceStyle.BANGLA_BOSS -> "বস, সব অ্যাপ একসাথে বন্ধ করে দেবো?"
+                JarvisVoiceStyle.BANGLISH_BOSS -> "Boss, shob app bondho kore debo?"
+                JarvisVoiceStyle.ENGLISH_JARVIS -> "Boss, should I close all recent apps?"
+            }
+
+            Command.Lock -> when (style) {
+                JarvisVoiceStyle.BANGLA_BOSS -> "বস, স্ক্রিন লক করে দেবো?"
+                JarvisVoiceStyle.BANGLISH_BOSS -> "Boss, phone screen lock kore debo?"
+                JarvisVoiceStyle.ENGLISH_JARVIS -> "Boss, lock the phone screen now?"
+            }
+
+            else -> null
+        }
     }
 }

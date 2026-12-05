@@ -249,6 +249,7 @@ object OldFaceRenderer {
             isLightVisor = false,
             isOldFace = true,
             nowMs = nowMs,
+            anchor = PropAnchorSpec.OLD_FACE,
         )
 
         canvas.restore()

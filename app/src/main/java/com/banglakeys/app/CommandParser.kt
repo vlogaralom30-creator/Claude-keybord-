@@ -8,7 +8,9 @@ enum class AppActionType {
     LIKE, COMMENT, SUBSCRIBE, FOLLOW, REFRESH, NEW_TAB, FULLSCREEN, END_CALL, SPEAKER_ON, SPEAKER_OFF
 }
 
-enum class SettingsTarget { WIFI, BLUETOOTH, DISPLAY, SOUND }
+enum class SettingsTarget {
+    WIFI, BLUETOOTH, DISPLAY, SOUND, BATTERY, STORAGE, APPS, LOCATION, ACCESSIBILITY, NETWORK
+}
 
 sealed class Command {
     data class OpenApp(val name: String) : Command()
@@ -83,6 +85,7 @@ sealed class Command {
     ) : Command()
     data class WriteSms(val recipient: String, val text: String = "") : Command()
     data class OpenSystemSettings(val target: SettingsTarget) : Command()
+    object ReadScreen : Command()
 }
 
 /**
@@ -704,7 +707,18 @@ object CommandParser {
             return Command.OpenCamera
         }
 
-        // 2) System Settings shortcuts (WiFi, Bluetooth, Display, Sound)
+        // 1b) Read screen aloud: "screen e ki ache poro", "read screen", "স্ক্রিন পড়ো"
+        val asksRead = tokens.any { it in setOf("read", "poro", "পড়ো", "পড়ো", "describe", "bol", "bolo", "বলো") }
+        val mentionsScreen = tokens.any { it in setOf("screen", "page", "স্ক্রিন", "পর্দা", "পেইজ") }
+        if ((asksRead && mentionsScreen) ||
+            n.contains("screen e ki") || n.contains("screene ki") ||
+            n.contains("what is on screen") || n.contains("whats on screen") ||
+            n.contains("what's on screen") || n.contains("স্ক্রিনে কি") || n.contains("স্ক্রিনে কী")
+        ) {
+            return Command.ReadScreen
+        }
+
+        // 2) System Settings shortcuts (WiFi, Bluetooth, Display, Sound, Battery, Storage, Apps, Location, Accessibility, Network)
         if (tokens.any { it in setOf("settings", "setting", "সেটিংস", "সেটিং") }) {
             when {
                 tokens.any { it in setOf("wifi", "wi", "ওয়াইফাই", "ওয়াইফাই") } ->
@@ -715,6 +729,18 @@ object CommandParser {
                     return Command.OpenSystemSettings(SettingsTarget.DISPLAY)
                 tokens.any { it in setOf("sound", "audio", "ringtone", "সাউন্ড") } ->
                     return Command.OpenSystemSettings(SettingsTarget.SOUND)
+                tokens.any { it in setOf("battery", "power", "ব্যাটারি", "পাওয়ার") } ->
+                    return Command.OpenSystemSettings(SettingsTarget.BATTERY)
+                tokens.any { it in setOf("storage", "memory", "স্টোরেজ", "মেমোরি") } ->
+                    return Command.OpenSystemSettings(SettingsTarget.STORAGE)
+                tokens.any { it in setOf("apps", "app", "application", "অ্যাপ", "অ্যাপস") } ->
+                    return Command.OpenSystemSettings(SettingsTarget.APPS)
+                tokens.any { it in setOf("location", "gps", "লোকেশন") } ->
+                    return Command.OpenSystemSettings(SettingsTarget.LOCATION)
+                tokens.any { it in setOf("accessibility", "অ্যাক্সেসিবিলিটি") } ->
+                    return Command.OpenSystemSettings(SettingsTarget.ACCESSIBILITY)
+                tokens.any { it in setOf("network", "internet", "mobile", "sim", "নেটওয়ার্ক", "ইন্টারনেট") } ->
+                    return Command.OpenSystemSettings(SettingsTarget.NETWORK)
             }
         }
 

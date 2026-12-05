@@ -47,7 +47,9 @@ class CommandOverlayManager(
     private val onAfkPresetClick: (AfkAutoChatAgent.AwayReasonPreset) -> Unit = {},
     private val onAfkStopClick: () -> Unit = {},
     private val onAfkToneCycleClick: () -> Unit = {},
-    private val onAfkMoodCycleClick: () -> Unit = {}
+    private val onAfkMoodCycleClick: () -> Unit = {},
+    private val onStopSpeechClick: () -> Unit = {},
+    private val onContinueListenClick: () -> Unit = {}
 ) {
 
     sealed class OverlayState {
@@ -77,6 +79,14 @@ class CommandOverlayManager(
             val questionText: String,
             val answerText: String,
             val modelLabel: String = "Gemini"
+        ) : OverlayState()
+
+        data class JarvisSpeaking(
+            val heardText: String,
+            val spokenReply: String,
+            val keepListening: Boolean,
+            val steps: List<TaskPlanner.TaskStep> = emptyList(),
+            val modelLabel: String = "EMO Jarvis"
         ) : OverlayState()
 
         data class ResultFeedback(
@@ -174,6 +184,22 @@ class CommandOverlayManager(
 
     fun renderQaWithAutoReset(
         state: OverlayState.QaAnswer,
+        resetAfterMs: Long = 10_000L,
+        nextStateSupplier: () -> OverlayState?
+    ) {
+        render(state)
+        if (resetAfterMs <= 0L) return
+        val r = Runnable {
+            userExpanded = false
+            val next = nextStateSupplier()
+            if (next != null) render(next) else hide()
+        }
+        autoResetRunnable = r
+        handler.postDelayed(r, resetAfterMs)
+    }
+
+    fun renderJarvisWithAutoReset(
+        state: OverlayState.JarvisSpeaking,
         resetAfterMs: Long = 10_000L,
         nextStateSupplier: () -> OverlayState?
     ) {
@@ -450,6 +476,7 @@ class CommandOverlayManager(
             is OverlayState.AwaitingConfirm -> p.warn
             is OverlayState.RunningFlow -> p.primary
             is OverlayState.QaAnswer -> p.violet
+            is OverlayState.JarvisSpeaking -> p.primary
             is OverlayState.ResultFeedback -> if (state.isSuccess) p.ok else p.danger
             is OverlayState.Listening -> if (AfkAutoChatAgent.isEnabled()) p.warn else p.primary
             is OverlayState.Dormant -> if (AfkAutoChatAgent.isEnabled()) p.warn else p.border
@@ -469,6 +496,7 @@ class CommandOverlayManager(
             is OverlayState.AwaitingConfirm -> bindConfirm(card, p, state)
             is OverlayState.RunningFlow -> bindRunning(card, p, state)
             is OverlayState.QaAnswer -> bindQaAnswer(card, p, state)
+            is OverlayState.JarvisSpeaking -> bindJarvisSpeaking(card, p, state)
             is OverlayState.ResultFeedback -> bindFeedback(card, p, state)
         }
 
@@ -1352,6 +1380,109 @@ class CommandOverlayManager(
                 fg = p.subText,
                 bg = p.surfaceAlt
             ) { onDismissOrSleepClick() },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = dp(6)
+            }
+        )
+        card.addView(btnRow)
+    }
+
+    private fun bindJarvisSpeaking(card: LinearLayout, p: HudPalette, state: OverlayState.JarvisSpeaking) {
+        val isBn = AppLocale.isBangla(ctx)
+        val header = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(makeVisor(face = FaceId.SING_LA, accent = p.primary, wDp = 42, hDp = 28, marginEndDp = 8))
+        header.addView(TextView(ctx).apply {
+            text = "🗣️ ${state.modelLabel}"
+            textSize = 12.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(p.primary)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        header.addView(
+            buildMiniIconButton(AssistantIcons.Kind.MINIMIZE, p.subText, p.surfaceAlt, "Minimize Jarvis") {
+                collapseToFloatingButton()
+            }
+        )
+        card.addView(header)
+
+        if (state.heardText.isNotBlank()) {
+            card.addView(TextView(ctx).apply {
+                text = "Boss: “${state.heardText}”"
+                textSize = 11.5f
+                setTextColor(p.subText)
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(4) }
+            })
+        }
+
+        card.addView(TextView(ctx).apply {
+            tag = "overlay_jarvis_spoken_text"
+            text = state.spokenReply
+            textSize = 13.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(p.text)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = pillBg(p.primarySoft, 12)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(6) }
+        })
+
+        if (state.steps.isNotEmpty()) {
+            val stepsSummary = state.steps.joinToString(" → ") { step ->
+                val icon = when (step.status) {
+                    TaskPlanner.StepStatus.COMPLETED -> "✓"
+                    TaskPlanner.StepStatus.FAILED -> "✕"
+                    else -> "•"
+                }
+                "$icon ${step.label(isBn)}"
+            }
+            card.addView(TextView(ctx).apply {
+                text = stepsSummary
+                textSize = 11f
+                setTextColor(p.ok)
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(5) }
+            })
+        }
+
+        val btnRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) }
+        }
+        btnRow.addView(
+            buildActionButton(
+                kind = AssistantIcons.Kind.STOP,
+                label = if (isBn) "থামান" else "Stop Voice",
+                fg = p.danger,
+                bg = p.dangerSoft
+            ) { onStopSpeechClick() }.apply { tag = "overlay_jarvis_stop_voice" },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(6)
+            }
+        )
+        btnRow.addView(
+            buildActionButton(
+                kind = AssistantIcons.Kind.MIC,
+                label = if (isBn) "বলুন" else "Reply",
+                fg = p.primary,
+                bg = p.primarySoft
+            ) { onContinueListenClick() }.apply { tag = "overlay_jarvis_reply" },
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                 marginStart = dp(6)
             }

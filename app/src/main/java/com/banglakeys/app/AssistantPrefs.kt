@@ -19,6 +19,12 @@ enum class OverlayEdge {
     RIGHT
 }
 
+enum class JarvisVoiceStyle {
+    BANGLISH_BOSS,
+    BANGLA_BOSS,
+    ENGLISH_JARVIS
+}
+
 /**
  * Assistant runtime preferences (backed by AssistantConfig.PREFS).
  */
@@ -52,6 +58,10 @@ object AssistantPrefs {
     private const val KEY_APP_LANGUAGE = "app_language"
     private const val KEY_VOICE_LANG_MODE = "voice_lang_mode"
     private const val KEY_OVERLAY_X_RATIO = "overlay_x_ratio"
+    private const val KEY_JARVIS_VOICE_REPLY = "jarvis_voice_reply_enabled"
+    private const val KEY_JARVIS_FOLLOWUP_LISTEN = "jarvis_followup_listen_enabled"
+    private const val KEY_JARVIS_VOICE_STYLE = "jarvis_voice_style"
+    private const val KEY_JARVIS_SPEECH_RATE = "jarvis_speech_rate"
 
     const val MIN_FLOW_TIMEOUT_SEC = 2
     const val MAX_FLOW_TIMEOUT_SEC = 15
@@ -330,5 +340,35 @@ object AssistantPrefs {
 
     fun setVoiceLangMode(ctx: Context, mode: VoiceLangMode) {
         prefs(ctx).edit().putString(KEY_VOICE_LANG_MODE, mode.name).apply()
+    }
+
+    fun jarvisVoiceReplyEnabled(ctx: Context): Boolean =
+        prefs(ctx).getBoolean(KEY_JARVIS_VOICE_REPLY, true)
+
+    fun setJarvisVoiceReplyEnabled(ctx: Context, enabled: Boolean) {
+        prefs(ctx).edit().putBoolean(KEY_JARVIS_VOICE_REPLY, enabled).apply()
+    }
+
+    fun jarvisFollowUpListenEnabled(ctx: Context): Boolean =
+        prefs(ctx).getBoolean(KEY_JARVIS_FOLLOWUP_LISTEN, true)
+
+    fun setJarvisFollowUpListenEnabled(ctx: Context, enabled: Boolean) {
+        prefs(ctx).edit().putBoolean(KEY_JARVIS_FOLLOWUP_LISTEN, enabled).apply()
+    }
+
+    fun jarvisVoiceStyle(ctx: Context): JarvisVoiceStyle {
+        val raw = prefs(ctx).getString(KEY_JARVIS_VOICE_STYLE, JarvisVoiceStyle.BANGLISH_BOSS.name)
+        return JarvisVoiceStyle.entries.firstOrNull { it.name == raw } ?: JarvisVoiceStyle.BANGLISH_BOSS
+    }
+
+    fun setJarvisVoiceStyle(ctx: Context, style: JarvisVoiceStyle) {
+        prefs(ctx).edit().putString(KEY_JARVIS_VOICE_STYLE, style.name).apply()
+    }
+
+    fun jarvisSpeechRate(ctx: Context): Float =
+        prefs(ctx).getFloat(KEY_JARVIS_SPEECH_RATE, 1.0f).coerceIn(0.75f, 1.35f)
+
+    fun setJarvisSpeechRate(ctx: Context, rate: Float) {
+        prefs(ctx).edit().putFloat(KEY_JARVIS_SPEECH_RATE, rate.coerceIn(0.75f, 1.35f)).apply()
     }
 }

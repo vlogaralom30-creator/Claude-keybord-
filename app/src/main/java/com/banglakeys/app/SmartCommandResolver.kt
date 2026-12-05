@@ -425,6 +425,7 @@ object SmartCommandResolver {
         is Command.AppCall, is Command.AppMessage, is Command.AppChat -> 35
         is Command.ChromeNavigate, is Command.InAppSearch, is Command.AppAction -> 32
         is Command.CreateFolder, is Command.CreateFile -> 30
+        Command.ReadScreen -> 28
         is Command.SetAlarm, is Command.SetTimer, is Command.WriteEmail, is Command.WriteSms -> 25
         is Command.YoutubeSearch, is Command.Navigate, is Command.WebSearch, is Command.PlaySong,
         is Command.PlayScreenItem, is Command.MediaStep, is Command.ScrollAndInspect,
@@ -565,5 +566,6 @@ object SmartCommandResolver {
         is Command.WriteEmail -> if (isBangla) "ইমেইল ড্রাফট → ${cmd.recipient}" else "Email draft → ${cmd.recipient}"
         is Command.WriteSms -> if (isBangla) "SMS ড্রাফট → ${cmd.recipient}" else "SMS draft → ${cmd.recipient}"
         is Command.OpenSystemSettings -> if (isBangla) "সেটিংস: ${cmd.target.name}" else "Settings: ${cmd.target.name}"
+        Command.ReadScreen -> if (isBangla) "স্ক্রিন পড়া" else "Read screen aloud"
     }
 }

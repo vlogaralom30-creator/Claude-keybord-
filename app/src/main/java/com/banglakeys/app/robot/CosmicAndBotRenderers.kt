@@ -272,6 +272,7 @@ object NumiOrbRenderer {
                 isLightVisor = false,
                 isOldFace = false,
                 nowMs = nowMs,
+                anchor = PropAnchorSpec.NUMI,
             )
         }
         EmoParticles.draw(
@@ -489,6 +490,7 @@ object EvePearlRenderer {
                 isLightVisor = false,
                 isOldFace = false,
                 nowMs = nowMs,
+                anchor = PropAnchorSpec.EVE,
             )
         }
         EmoParticles.draw(
@@ -839,6 +841,7 @@ object ZukiFoxRenderer {
                 isLightVisor = false,
                 isOldFace = false,
                 nowMs = nowMs,
+                anchor = PropAnchorSpec.ZUKI,
             )
         }
         EmoParticles.draw(

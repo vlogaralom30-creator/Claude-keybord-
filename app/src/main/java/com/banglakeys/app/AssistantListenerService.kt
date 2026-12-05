@@ -155,6 +155,7 @@ class AssistantListenerService : Service() {
     private var recognizer: SpeechRecognizer? = null
     private lateinit var executor: CommandExecutor
     private lateinit var overlay: CommandOverlayManager
+    private lateinit var ttsResponder: JarvisVoiceResponder
 
     private var awakeUntil = 0L
     private var paused = false
@@ -214,6 +215,7 @@ class AssistantListenerService : Service() {
         val firstStart = !running
         if (firstStart) {
             executor = CommandExecutor(applicationContext)
+            ttsResponder = JarvisVoiceResponder(applicationContext)
             overlay = CommandOverlayManager(
                 ctx = applicationContext,
                 onConfirmClick = { confirmPendingCommand() },
@@ -256,6 +258,14 @@ class AssistantListenerService : Service() {
                     val curIdx = moods.indexOf(AfkAutoChatAgent.state.value.moodPreference).coerceAtLeast(0)
                     AfkAutoChatAgent.selectMoodPreference(applicationContext, moods[(curIdx + 1) % moods.size])
                     renderIdleOverlay()
+                },
+                onStopSpeechClick = {
+                    ttsResponder.stop()
+                    renderIdleOverlay()
+                },
+                onContinueListenClick = {
+                    ttsResponder.stop()
+                    beginPttListening()
                 }
             )
             running = true
@@ -298,6 +308,7 @@ class AssistantListenerService : Service() {
         serviceScope.cancel()
         recognizer?.destroy()
         recognizer = null
+        if (::ttsResponder.isInitialized) ttsResponder.shutdown()
         if (::overlay.isInitialized) overlay.hide()
         super.onDestroy()
     }
@@ -363,6 +374,7 @@ class AssistantListenerService : Service() {
 
     private fun beginPttListening() {
         if (!running) return
+        if (::ttsResponder.isInitialized) ttsResponder.stop()
         AfkAutoChatAgent.onUserTouchOrTyping(applicationContext)
         paused = false
         pendingCommand = null
@@ -383,6 +395,7 @@ class AssistantListenerService : Service() {
     }
 
     private fun dismissActiveListening() {
+        if (::ttsResponder.isInitialized) ttsResponder.stop()
         awakeUntil = 0L
         pttSessionActive = false
         pendingCommand = null
@@ -456,7 +469,8 @@ class AssistantListenerService : Service() {
     }
 
     private fun listenOnce() {
-        if (!running || paused || geminiInFlight || activeFlowJob?.isActive == true) return
+        val ttsSpeaking = ::ttsResponder.isInitialized && ttsResponder.isSpeaking.value
+        if (!running || paused || geminiInFlight || ttsSpeaking || activeFlowJob?.isActive == true) return
         if (currentMode() == ListeningMode.PUSH_TO_TALK && !pttSessionActive && pendingCommand == null) {
             renderIdleOverlay()
             return
@@ -603,8 +617,9 @@ class AssistantListenerService : Service() {
                     )
                 }
                 handleResults(list, wasPtt)
+                val speakingNow = ::ttsResponder.isInitialized && ttsResponder.isSpeaking.value
                 if ((currentMode() == ListeningMode.CONTINUOUS || pendingCommand != null) &&
-                    !geminiInFlight && activeFlowJob?.isActive != true
+                    !geminiInFlight && !speakingNow && activeFlowJob?.isActive != true
                 ) {
                     scheduleNext(260)
                 }
@@ -669,51 +684,49 @@ class AssistantListenerService : Service() {
             return
         }
 
-        // 3. Check Multi-Step Local Task Plan first (e.g. "1. Youtube opan koro 2. search koro doreamon ...")
-        for (c in candidates) {
-            val steps = TaskPlanner.planLocal(c, activeAppKey)
-            if (steps != null && steps.size >= 2) {
-                awakeUntil = now + AssistantConfig.AWAKE_WINDOW_MS
-                executeTaskPlan(steps, SmartCommandResolver.splitWakeSmart(c).second.ifBlank { c })
-                return
-            }
-        }
-
-        // 4. Single Command local + memory resolver
-        val res = SmartCommandResolver.resolveWithMemory(
+        // 3. Urgent zero-latency hardware/safety controls always bypass AI roundtrip
+        val urgentRes = SmartCommandResolver.resolveWithMemory(
             candidates = candidates,
             alreadyAwake = alreadyAwake,
             memory = AssistantMemory.shared,
             foregroundPackage = fgPkg
         )
-
-        val cmd = res.command
-        if (cmd != null) {
+        val urgentCmd = urgentRes.command
+        if (urgentCmd != null && isUrgentLocalCommand(urgentCmd)) {
             awakeUntil = now + AssistantConfig.AWAKE_WINDOW_MS
-            dispatchCommand(cmd, res.heardText, res.summary)
+            dispatchCommand(urgentCmd, urgentRes.heardText, urgentRes.summary)
             return
         }
 
-        // 5. Gemini AI Fallback: Multi-Step Planner OR Conversational Voice Q&A Answer
-        val fallbackQuery = res.heardText.ifBlank { bestTextAfterWake }.ifBlank { candidates.first() }
-        val liveSuggestions = LiveCommandSuggester.suggest(fallbackQuery, isBn, maxResults = 3)
+        // 4. Conversational Jarvis AI Engine (screen-aware + multi-turn memory + TTS)
+        val queryText = urgentRes.heardText.ifBlank { bestTextAfterWake }.ifBlank { candidates.first() }
+        val liveSuggestions = LiveCommandSuggester.suggest(queryText, isBn, maxResults = 3)
+        val screenSnapshot = JarvisScreenContextBuilder.captureFromService(
+            AssistantAccessibilityService.instance,
+            applicationContext
+        )
 
-        if (GeminiConfig.hasKey(applicationContext) && fallbackQuery.isNotBlank()) {
+        if (GeminiConfig.hasKey(applicationContext) && queryText.isNotBlank()) {
             geminiInFlight = true
             overlay.render(
                 CommandOverlayManager.OverlayState.Listening(
-                    partialText = AppLocale.pick(this, "Thinking with Gemini…", "Gemini দিয়ে বোঝা হচ্ছে…"),
+                    partialText = AppLocale.pick(this, "Jarvis thinking…", "Jarvis বুঝছে…"),
                     awakeSec = null,
                     isPtt = false,
                     suggestions = liveSuggestions,
                     langMode = currentLangMode()
                 )
             )
-            GeminiCommandInterpreter.interpretPlan(applicationContext, fallbackQuery) { outcome ->
+            GeminiCommandInterpreter.interpretJarvisTurn(
+                ctx = applicationContext,
+                spokenText = queryText,
+                screenContext = screenSnapshot,
+                history = JarvisConversationMemory.snapshot()
+            ) { outcome ->
                 geminiInFlight = false
-                if (!running) return@interpretPlan
+                if (!running) return@interpretJarvisTurn
                 when (outcome) {
-                    is GeminiCommandInterpreter.PlanOutcome.Tasks -> {
+                    is GeminiCommandInterpreter.JarvisTurnOutcome.Tasks -> {
                         awakeUntil = SystemClock.elapsedRealtime() + AssistantConfig.AWAKE_WINDOW_MS
                         val taskSteps = outcome.steps.mapIndexed { idx, s ->
                             TaskPlanner.TaskStep(
@@ -723,67 +736,320 @@ class AssistantListenerService : Service() {
                                 command = s.command
                             )
                         }
-                        if (taskSteps.size >= 2) {
-                            executeTaskPlan(taskSteps, fallbackQuery)
-                        } else if (taskSteps.size == 1) {
-                            val single = taskSteps.first()
-                            dispatchCommand(single.command, fallbackQuery, single.label(isBn))
-                        }
-                    }
-                    is GeminiCommandInterpreter.PlanOutcome.Answer -> {
-                        awakeUntil = SystemClock.elapsedRealtime() + AssistantConfig.AWAKE_WINDOW_MS
-                        EmoBrainHub.onCommandSuccess(outcome.text)
-                        val badgeLabel = buildString {
-                            append(outcome.modelUsed)
-                            if (!outcome.keyLabelUsed.isNullOrBlank()) {
-                                append(" · ")
-                                append(outcome.keyLabelUsed)
-                            }
-                        }
-                        overlay.renderQaWithAutoReset(
-                            CommandOverlayManager.OverlayState.QaAnswer(
-                                questionText = fallbackQuery,
-                                answerText = outcome.text,
-                                modelLabel = badgeLabel
-                            ),
-                            resetAfterMs = 11_000L
-                        ) {
-                            if (running && pendingCommand == null && activeFlowJob?.isActive != true) {
-                                EmoBrainHub.onIdleStandby()
-                                idleOverlayState()
-                            } else null
-                        }
-                    }
-                    is GeminiCommandInterpreter.PlanOutcome.Unavailable -> {
-                        showFeedback(
-                            fallbackQuery,
-                            null,
-                            outcome.errorMessage.take(90),
-                            isSuccess = false,
-                            canRetry = true,
-                            suggestions = liveSuggestions,
-                            resetAfterMs = 5200L
+                        val badge = buildJarvisBadge(outcome.modelUsed, outcome.keyLabelUsed)
+                        executeJarvisTaskPlan(
+                            steps = taskSteps,
+                            heardText = queryText,
+                            spokenReply = outcome.spokenReply,
+                            keepListening = outcome.keepListening,
+                            modelLabel = badge,
+                            activeApp = screenSnapshot.appLabel
                         )
                     }
-                }
-                if (currentMode() == ListeningMode.CONTINUOUS && activeFlowJob?.isActive != true) {
-                    scheduleNext(350)
+                    is GeminiCommandInterpreter.JarvisTurnOutcome.Reply -> {
+                        awakeUntil = SystemClock.elapsedRealtime() + AssistantConfig.AWAKE_WINDOW_MS
+                        JarvisConversationMemory.recordTurn(
+                            userText = queryText,
+                            jarvisReply = outcome.spokenReply,
+                            activeApp = screenSnapshot.appLabel
+                        )
+                        val badge = buildJarvisBadge(outcome.modelUsed, outcome.keyLabelUsed)
+                        speakJarvisReply(
+                            heardText = queryText,
+                            reply = outcome.spokenReply,
+                            keepListening = outcome.keepListening,
+                            modelLabel = badge
+                        )
+                    }
+                    is GeminiCommandInterpreter.JarvisTurnOutcome.Unavailable -> {
+                        if (!runOfflineFallback(candidates, queryText, activeAppKey, urgentRes, liveSuggestions, screenSnapshot)) {
+                            showFeedback(
+                                queryText,
+                                null,
+                                outcome.errorMessage.take(90),
+                                isSuccess = false,
+                                canRetry = true,
+                                suggestions = liveSuggestions,
+                                resetAfterMs = 5200L
+                            )
+                            if (currentMode() == ListeningMode.CONTINUOUS && activeFlowJob?.isActive != true) {
+                                scheduleNext(350)
+                            }
+                        }
+                    }
                 }
             }
             return
         }
 
-        // 6. Offline unmatched: show heard text + closest command chips so user knows what to tap or say
-        if (fallbackQuery.isNotBlank()) {
-            showFeedback(
-                fallbackQuery,
-                null,
-                AppLocale.pick(this, "Tap a match or repeat clearly", "নিচের কমান্ড চাপুন বা আবার বলুন"),
-                isSuccess = false,
-                canRetry = true,
-                suggestions = liveSuggestions,
-                resetAfterMs = 5000L
+        // 5. Offline smart fallback (multi-step local TaskPlanner or SmartCommandResolver + TTS)
+        if (!runOfflineFallback(candidates, queryText, activeAppKey, urgentRes, liveSuggestions, screenSnapshot)) {
+            if (queryText.isNotBlank()) {
+                showFeedback(
+                    queryText,
+                    null,
+                    AppLocale.pick(this, "Tap a match or repeat clearly", "নিচের কমান্ড চাপুন বা আবার বলুন"),
+                    isSuccess = false,
+                    canRetry = true,
+                    suggestions = liveSuggestions,
+                    resetAfterMs = 5000L
+                )
+            }
+        }
+    }
+
+    private fun isUrgentLocalCommand(cmd: Command): Boolean = when (cmd) {
+        Command.PanicStop,
+        Command.StopAssistant,
+        Command.Sleep,
+        Command.Lock,
+        Command.Mute,
+        Command.Unmute,
+        is Command.VolumeUp,
+        is Command.VolumeDown,
+        Command.Screenshot,
+        Command.Back,
+        Command.Home,
+        Command.Recents -> true
+        else -> false
+    }
+
+    private fun buildJarvisBadge(modelUsed: String, keyLabel: String?): String = buildString {
+        append(modelUsed.ifBlank { "EMO Jarvis" })
+        if (!keyLabel.isNullOrBlank()) {
+            append(" · ").append(keyLabel)
+        }
+    }
+
+    private fun runOfflineFallback(
+        candidates: List<String>,
+        queryText: String,
+        activeAppKey: String?,
+        resolvedSingle: SmartCommandResolver.Resolution,
+        liveSuggestions: List<LiveCommandSuggester.CommandSuggestion>,
+        screenSnapshot: JarvisScreenContextBuilder.ScreenSnapshot
+    ): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        for (c in candidates) {
+            val steps = TaskPlanner.planLocal(c, activeAppKey)
+            if (steps != null && steps.size >= 2) {
+                awakeUntil = now + AssistantConfig.AWAKE_WINDOW_MS
+                val reply = GeminiCommandInterpreter.defaultSpokenReply(
+                    steps.map { GeminiCommandInterpreter.PlannedStep(it.command, it.labelEn, it.labelBn) },
+                    AssistantPrefs.jarvisVoiceStyle(applicationContext)
+                )
+                executeJarvisTaskPlan(
+                    steps = steps,
+                    heardText = queryText,
+                    spokenReply = reply,
+                    keepListening = AssistantPrefs.jarvisFollowUpListenEnabled(applicationContext),
+                    modelLabel = "EMO Offline",
+                    activeApp = screenSnapshot.appLabel
+                )
+                return true
+            }
+        }
+
+        val cmd = resolvedSingle.command ?: return false
+        awakeUntil = now + AssistantConfig.AWAKE_WINDOW_MS
+        if (cmd is Command.ReadScreen) {
+            val summary = screenSnapshot.toReadAloudSummary(AssistantPrefs.jarvisVoiceStyle(applicationContext))
+            JarvisConversationMemory.recordTurn(queryText, summary, screenSnapshot.appLabel, "read_screen")
+            speakJarvisReply(queryText, summary, keepListening = true, modelLabel = "EMO Screen Reader")
+            return true
+        }
+        val reply = GeminiCommandInterpreter.defaultSpokenReply(
+            listOf(GeminiCommandInterpreter.PlannedStep(cmd, resolvedSingle.summary ?: "", resolvedSingle.summary ?: "")),
+            AssistantPrefs.jarvisVoiceStyle(applicationContext)
+        )
+        val step = TaskPlanner.TaskStep(
+            index = 0,
+            labelEn = SmartCommandResolver.describe(cmd, isBangla = false),
+            labelBn = SmartCommandResolver.describe(cmd, isBangla = true),
+            command = cmd
+        )
+        executeJarvisTaskPlan(
+            steps = listOf(step),
+            heardText = resolvedSingle.heardText.ifBlank { queryText },
+            spokenReply = reply,
+            keepListening = AssistantPrefs.jarvisFollowUpListenEnabled(applicationContext),
+            modelLabel = "EMO Offline",
+            activeApp = screenSnapshot.appLabel
+        )
+        return true
+    }
+
+    private fun executeJarvisTaskPlan(
+        steps: List<TaskPlanner.TaskStep>,
+        heardText: String,
+        spokenReply: String,
+        keepListening: Boolean,
+        modelLabel: String,
+        activeApp: String
+    ) {
+        val isBn = AppLocale.isBangla(this)
+        val mutableSteps = steps.toMutableList()
+        val riskyStep = mutableSteps.firstOrNull { needsConfirmation(it.command) != null }
+        if (riskyStep != null) {
+            val q = needsConfirmation(riskyStep.command)!!
+            pendingCommand = riskyStep.command
+            pendingSummary = riskyStep.label(isBn)
+            pendingRemainingSteps = mutableSteps
+            EmoBrainHub.onAwaitingConfirm()
+            overlay.render(
+                CommandOverlayManager.OverlayState.AwaitingConfirm(
+                    heardText = heardText,
+                    actionSummary = mutableSteps.joinToString(" → ") { it.label(isBn) },
+                    question = q
+                )
             )
+            if (::ttsResponder.isInitialized) {
+                recognizer?.cancel()
+                ttsResponder.speak(q) {
+                    if (running && pendingCommand != null && !paused) {
+                        scheduleNext(200)
+                    }
+                }
+            }
+            return
+        }
+
+        activeFlowJob?.cancel()
+        val total = mutableSteps.size
+        EmoBrainHub.onFlowRunning("Jarvis 1/$total")
+
+        activeFlowJob = serviceScope.launch {
+            var completedCount = 0
+            var readScreenOutput: String? = null
+            try {
+                for (i in mutableSteps.indices) {
+                    val step = mutableSteps[i]
+                    mutableSteps[i] = step.copy(status = TaskPlanner.StepStatus.RUNNING)
+                    val headerLabel = if (isBn) "Jarvis (${i + 1}/$total)" else "Jarvis (${i + 1}/$total)"
+                    overlay.render(
+                        CommandOverlayManager.OverlayState.RunningFlow(
+                            appLabel = headerLabel,
+                            stepStatus = step.label(isBn),
+                            steps = mutableSteps.toList()
+                        )
+                    )
+                    val stepResult = if (executor.isAsync(step.command)) {
+                        executor.executeAsync(step.command) { prog ->
+                            overlay.render(
+                                CommandOverlayManager.OverlayState.RunningFlow(
+                                    appLabel = headerLabel,
+                                    stepStatus = prog,
+                                    steps = mutableSteps.toList()
+                                )
+                            )
+                        }
+                    } else {
+                        executor.execute(step.command)
+                    }
+                    if (step.command is Command.ReadScreen && !isFailureMessage(stepResult)) {
+                        readScreenOutput = stepResult
+                    }
+                    val ok = !isFailureMessage(stepResult)
+                    mutableSteps[i] = step.copy(
+                        status = if (ok) TaskPlanner.StepStatus.COMPLETED else TaskPlanner.StepStatus.FAILED,
+                        detail = stepResult
+                    )
+                    if (ok) completedCount++
+                    if (i < mutableSteps.lastIndex) {
+                        val settleMs = when (step.command) {
+                            is Command.OpenApp -> 1300L
+                            is Command.InAppSearch, is Command.YoutubeSearch -> 1700L
+                            else -> 650L
+                        }
+                        delay(settleMs)
+                    }
+                }
+
+                val finalSpoken = readScreenOutput?.takeIf { it.isNotBlank() } ?: if (completedCount == total) {
+                    spokenReply
+                } else {
+                    if (isBn) "বস, সবটুকু করা যায়নি — ${mutableSteps.lastOrNull()?.detail.orEmpty()}"
+                    else "Boss, couldn't complete everything — ${mutableSteps.lastOrNull()?.detail.orEmpty()}"
+                }
+                JarvisConversationMemory.recordTurn(
+                    userText = heardText,
+                    jarvisReply = finalSpoken,
+                    activeApp = activeApp,
+                    actionsSummary = mutableSteps.joinToString(", ") { it.label(false) }
+                )
+                speakJarvisReply(
+                    heardText = heardText,
+                    reply = finalSpoken,
+                    keepListening = keepListening,
+                    steps = mutableSteps.toList(),
+                    modelLabel = modelLabel
+                )
+            } catch (_: CancellationException) {
+                showFeedback(
+                    heardText,
+                    null,
+                    if (isBn) "টাস্ক থামানো হয়েছে" else "Task plan stopped",
+                    isSuccess = false,
+                    canRetry = false
+                )
+            } catch (e: Exception) {
+                AssistantLog.w("Jarvis task execution failed", e)
+                showFeedback(
+                    heardText,
+                    null,
+                    if (isBn) "টাস্ক সম্পন্ন হয়নি" else "Task plan failed",
+                    isSuccess = false,
+                    canRetry = true
+                )
+            }
+        }
+    }
+
+    private fun speakJarvisReply(
+        heardText: String,
+        reply: String,
+        keepListening: Boolean,
+        steps: List<TaskPlanner.TaskStep> = emptyList(),
+        modelLabel: String = "EMO Jarvis"
+    ) {
+        EmoBrainHub.onCommandSuccess(reply)
+        if (::overlay.isInitialized && overlay.isOverlayPermittedAndEnabled()) {
+            overlay.renderJarvisWithAutoReset(
+                CommandOverlayManager.OverlayState.JarvisSpeaking(
+                    heardText = heardText,
+                    spokenReply = reply,
+                    keepListening = keepListening,
+                    steps = steps,
+                    modelLabel = modelLabel
+                ),
+                resetAfterMs = 11_000L
+            ) {
+                if (running && pendingCommand == null && activeFlowJob?.isActive != true) {
+                    EmoBrainHub.onIdleStandby()
+                    idleOverlayState()
+                } else null
+            }
+        }
+
+        val followUpEnabled = keepListening && AssistantPrefs.jarvisFollowUpListenEnabled(this)
+        if (::ttsResponder.isInitialized) {
+            recognizer?.cancel()
+            ttsResponder.speak(reply) {
+                if (!running || paused || geminiInFlight || activeFlowJob?.isActive == true || pendingCommand != null) {
+                    return@speak
+                }
+                if (followUpEnabled) {
+                    awakeUntil = SystemClock.elapsedRealtime() + AssistantConfig.AWAKE_WINDOW_MS
+                    if (currentMode() == ListeningMode.PUSH_TO_TALK) {
+                        pttSessionActive = true
+                    }
+                    scheduleNext(260)
+                } else if (currentMode() == ListeningMode.CONTINUOUS) {
+                    scheduleNext(350)
+                }
+            }
+        } else if (followUpEnabled || currentMode() == ListeningMode.CONTINUOUS) {
+            scheduleNext(350)
         }
     }
 
@@ -932,32 +1198,8 @@ class AssistantListenerService : Service() {
         return false
     }
 
-    private fun needsConfirmation(cmd: Command): String? {
-        val isBn = AppLocale.isBangla(this)
-        return when (cmd) {
-            is Command.Call ->
-                if (AssistantPrefs.confirmBeforeAppCall(this)) {
-                    if (isBn) "${cmd.target}-কে ফোন কল করবেন?" else "Call ${cmd.target}?"
-                } else null
-            is Command.AppCall ->
-                if (AssistantPrefs.confirmBeforeAppCall(this)) {
-                    if (isBn) {
-                        "${cmd.appName}-তে ${cmd.contact}-কে ${if (cmd.video) "ভিডিও" else "অডিও"} কল করবেন?"
-                    } else {
-                        "Start ${if (cmd.video) "video" else "audio"} call to ${cmd.contact} on ${cmd.appName}?"
-                    }
-                } else null
-            is Command.AppMessage ->
-                if (cmd.send && AssistantPrefs.confirmBeforeHumanSend(this)) {
-                    if (isBn) "${cmd.appName}-তে ${cmd.contact}-কে মেসেজ পাঠাবেন?" else "Send message to ${cmd.contact} on ${cmd.appName}?"
-                } else null
-            is Command.AppChat ->
-                if (cmd.send && AssistantPrefs.confirmBeforeAiChatSend(this)) {
-                    if (isBn) "${cmd.appName ?: "অ্যাপ"}-এ লেখা সেন্ড করবেন?" else "Send prompt in ${cmd.appName ?: "app"}?"
-                } else null
-            else -> null
-        }
-    }
+    private fun needsConfirmation(cmd: Command): String? =
+        GeminiCommandInterpreter.requiresSafetyConfirmation(this, cmd)
 
     private fun dispatchCommand(cmd: Command, heardText: String?, summary: String?) {
         val isBn = AppLocale.isBangla(this)
@@ -1039,6 +1281,7 @@ class AssistantListenerService : Service() {
 
     private fun panicStopAll() {
         val isBn = AppLocale.isBangla(this)
+        if (::ttsResponder.isInitialized) ttsResponder.stop()
         pendingCommand = null
         pendingSummary = ""
         pendingRemainingSteps = null
