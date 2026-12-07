@@ -74,13 +74,17 @@ import com.example.R
 import kotlinx.coroutines.launch
 
 @Composable
-fun BanglaKeysScreen(modifier: Modifier = Modifier) {
+fun BanglaKeysScreen(
+  modifier: Modifier = Modifier,
+  initialTab: MainAppTab = MainAppTab.HOME,
+  openUpdates: Boolean = false,
+) {
   val context = LocalContext.current
   val snackbarHostState = remember { SnackbarHostState() }
   val scope = rememberCoroutineScope()
   val prefs = remember { context.getSharedPreferences("bk", Context.MODE_PRIVATE) }
 
-  var activeTab by rememberSaveable { mutableStateOf(MainAppTab.HOME) }
+  var activeTab by rememberSaveable { mutableStateOf(initialTab) }
   var showTour by rememberSaveable { mutableStateOf(!AppAppearancePrefs.isTourCompleted(context)) }
 
   var imeStatus by remember { mutableStateOf(checkImeStatus(context)) }
@@ -183,6 +187,7 @@ fun BanglaKeysScreen(modifier: Modifier = Modifier) {
                 numRow = numRow,
                 bnDigits = bnDigits,
                 themeVersion = themeVersion,
+                highlightUpdates = openUpdates,
                 onMicPermissionResult = { micGranted = it },
                 onThemeVersionBump = { themeVersion++ },
                 onNavigateToThemes = { activeTab = MainAppTab.THEMES },

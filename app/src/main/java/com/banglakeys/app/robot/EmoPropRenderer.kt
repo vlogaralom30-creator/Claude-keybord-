@@ -24,6 +24,10 @@ data class PropAnchorSpec(
     val guitarScale: Float = 1.0f,
     val guitarTiltDeg: Float = -24f,
     val showChestStrap: Boolean = true,
+    val boardOffsetX: Float = 0.46f,
+    val boardOffsetY: Float = 0.16f,
+    val boardScale: Float = 1.0f,
+    val boardTiltDeg: Float = -8f,
 ) {
     companion object {
         val DEFAULT = PropAnchorSpec()
@@ -37,6 +41,10 @@ data class PropAnchorSpec(
             guitarScale = 0.98f,
             guitarTiltDeg = -22f,
             showChestStrap = true,
+            boardOffsetX = 0.50f,
+            boardOffsetY = 0.14f,
+            boardScale = 1.0f,
+            boardTiltDeg = -7f,
         )
         val OLD_FACE = PropAnchorSpec(
             micOffsetX = 0.46f,
@@ -48,6 +56,10 @@ data class PropAnchorSpec(
             guitarScale = 0.85f,
             guitarTiltDeg = -20f,
             showChestStrap = false,
+            boardOffsetX = 0.48f,
+            boardOffsetY = 0.22f,
+            boardScale = 0.96f,
+            boardTiltDeg = -7f,
         )
         val SLIME = PropAnchorSpec(
             micOffsetX = 0.45f,
@@ -59,6 +71,10 @@ data class PropAnchorSpec(
             guitarScale = 0.86f,
             guitarTiltDeg = -20f,
             showChestStrap = true,
+            boardOffsetX = 0.48f,
+            boardOffsetY = 0.10f,
+            boardScale = 0.96f,
+            boardTiltDeg = -6f,
         )
         val GHOSTIE = PropAnchorSpec(
             micOffsetX = 0.45f,
@@ -70,6 +86,10 @@ data class PropAnchorSpec(
             guitarScale = 0.88f,
             guitarTiltDeg = -22f,
             showChestStrap = true,
+            boardOffsetX = 0.48f,
+            boardOffsetY = 0.06f,
+            boardScale = 0.96f,
+            boardTiltDeg = -7f,
         )
         val CLOUDIE = PropAnchorSpec(
             micOffsetX = 0.47f,
@@ -81,6 +101,10 @@ data class PropAnchorSpec(
             guitarScale = 0.86f,
             guitarTiltDeg = -21f,
             showChestStrap = true,
+            boardOffsetX = 0.50f,
+            boardOffsetY = 0.08f,
+            boardScale = 0.96f,
+            boardTiltDeg = -7f,
         )
         val NUMI = PropAnchorSpec(
             micOffsetX = 0.50f,
@@ -92,6 +116,10 @@ data class PropAnchorSpec(
             guitarScale = 0.92f,
             guitarTiltDeg = -22f,
             showChestStrap = true,
+            boardOffsetX = 0.52f,
+            boardOffsetY = 0.08f,
+            boardScale = 0.98f,
+            boardTiltDeg = -7f,
         )
         val EVE = PropAnchorSpec(
             micOffsetX = 0.52f,
@@ -103,6 +131,10 @@ data class PropAnchorSpec(
             guitarScale = 0.95f,
             guitarTiltDeg = -22f,
             showChestStrap = true,
+            boardOffsetX = 0.54f,
+            boardOffsetY = 0.16f,
+            boardScale = 0.98f,
+            boardTiltDeg = -8f,
         )
         val ZUKI = PropAnchorSpec(
             micOffsetX = 0.52f,
@@ -114,6 +146,10 @@ data class PropAnchorSpec(
             guitarScale = 0.92f,
             guitarTiltDeg = -22f,
             showChestStrap = true,
+            boardOffsetX = 0.54f,
+            boardOffsetY = 0.12f,
+            boardScale = 0.98f,
+            boardTiltDeg = -7f,
         )
     }
 }
@@ -121,7 +157,8 @@ data class PropAnchorSpec(
 /**
  * Shared HD 3D Vector Prop Renderer for ALL EMO companions (Ghostie, Cloudie, Zuki Fox,
  * Slime, Numi, Eve Pearl, Lavender 3D, Blue Cyber, and Classic Visor).
- * Renders [EmoProp.HEADPHONES], glossy studio [EmoProp.MIC], and unified double-cutaway [EmoProp.GUITAR].
+ * Renders [EmoProp.HEADPHONES], glossy studio [EmoProp.MIC], unified double-cutaway [EmoProp.GUITAR],
+ * and the held illuminated 3D Coach Board whenever [boardTitle] is active.
  */
 object EmoPropRenderer {
 
@@ -134,6 +171,10 @@ object EmoPropRenderer {
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
+    }
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
     }
     private val path = Path()
     private val clipPath = Path()
@@ -151,16 +192,39 @@ object EmoPropRenderer {
         isOldFace: Boolean,
         nowMs: Long,
         anchor: PropAnchorSpec = PropAnchorSpec.DEFAULT,
+        boardTitle: String? = null,
+        boardAccentColor: Int = accentColor,
     ) {
-        if (prop == EmoProp.NONE || bodyW <= 0f || bodyH <= 0f) return
+        if (bodyW <= 0f || bodyH <= 0f) return
+        val hasBoard = !boardTitle.isNullOrBlank()
+        if (prop == EmoProp.NONE && !hasBoard) return
         val t = (nowMs % 60_000L) / 1000f
         val beat = 0.5f + 0.5f * sin(t * 7.8f)
 
+        if (prop == EmoProp.HEADPHONES) {
+            drawHeadphones(canvas, cx, cy, bodyW, bodyH, accentColor, isLightVisor, isOldFace, beat)
+        }
+        if (hasBoard) {
+            drawCoachBoard(
+                canvas = canvas,
+                cx = cx,
+                cy = cy,
+                w = bodyW,
+                h = bodyH,
+                title = boardTitle!!.trim(),
+                boardColor = if (boardAccentColor != 0) boardAccentColor else accentColor,
+                isLight = isLightVisor,
+                isOldFace = isOldFace,
+                beat = beat,
+                t = t,
+                anchor = anchor,
+            )
+            return
+        }
         when (prop) {
-            EmoProp.HEADPHONES -> drawHeadphones(canvas, cx, cy, bodyW, bodyH, accentColor, isLightVisor, isOldFace, beat)
             EmoProp.MIC -> drawMicrophone(canvas, cx, cy, bodyW, bodyH, accentColor, isLightVisor, isOldFace, beat, t, anchor)
             EmoProp.GUITAR -> drawGuitar(canvas, cx, cy, bodyW, bodyH, accentColor, isLightVisor, isOldFace, beat, t, anchor)
-            EmoProp.NONE -> Unit
+            EmoProp.HEADPHONES, EmoProp.NONE -> Unit
         }
     }
 
@@ -586,5 +650,119 @@ object EmoPropRenderer {
             gCx - r * 0.08f, gCy + r * 0.28f,
         )
         out.close()
+    }
+
+    private fun drawCoachBoard(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        w: Float,
+        h: Float,
+        title: String,
+        boardColor: Int,
+        isLight: Boolean,
+        isOldFace: Boolean,
+        beat: Float,
+        t: Float,
+        anchor: PropAnchorSpec,
+    ) {
+        val effX = if (isOldFace && anchor === PropAnchorSpec.DEFAULT) 0.48f else anchor.boardOffsetX
+        val effY = if (isOldFace && anchor === PropAnchorSpec.DEFAULT) 0.22f else anchor.boardOffsetY
+        val bx = cx + w * effX
+        val by = cy + h * effY
+        val sc = anchor.boardScale
+        val boardW = (w * 0.56f * sc).coerceAtLeast(36f)
+        val boardH = (h * 0.26f * sc).coerceAtLeast(20f)
+        val cornerR = (boardH * 0.28f).coerceAtLeast(5f)
+        val tilt = anchor.boardTiltDeg + sin(t * 3.8f) * 2.2f
+        val rgb = boardColor and 0x00FFFFFF
+
+        canvas.save()
+        canvas.rotate(tilt, bx, by + boardH * 0.4f)
+
+        // Small wooden/metallic grip stem + paw/hand clamp holding the board bottom
+        val stemW = (boardW * 0.14f).coerceAtLeast(4f)
+        val stemH = (boardH * 0.48f).coerceAtLeast(7f)
+        fillPaint.color = if (isLight) 0xFF49386B.toInt() else 0xFF213244.toInt()
+        rect.set(bx - stemW * 0.5f, by + boardH * 0.42f, bx + stemW * 0.5f, by + boardH * 0.42f + stemH)
+        canvas.drawRoundRect(rect, stemW * 0.45f, stemW * 0.45f, fillPaint)
+
+        // Tactile paw/hand grip wrapping the stem
+        val pawW = stemW * 2.0f
+        val pawH = stemH * 0.58f
+        fillPaint.color = if (isLight) 0xFFF3ECFF.toInt() else 0xFF2D455E.toInt()
+        rect.set(bx - pawW * 0.5f, by + boardH * 0.54f, bx + pawW * 0.5f, by + boardH * 0.54f + pawH)
+        canvas.drawRoundRect(rect, pawH * 0.48f, pawH * 0.48f, fillPaint)
+        strokePaint.color = 0x88FFFFFF.toInt()
+        strokePaint.strokeWidth = (boardH * 0.045f).coerceAtLeast(1f)
+        canvas.drawRoundRect(rect, pawH * 0.48f, pawH * 0.48f, strokePaint)
+
+        // Soft drop shadow behind signboard
+        fillPaint.color = 0x44040910
+        rect.set(
+            bx - boardW * 0.50f + boardW * 0.04f,
+            by - boardH * 0.50f + boardH * 0.12f,
+            bx + boardW * 0.50f + boardW * 0.04f,
+            by + boardH * 0.50f + boardH * 0.12f,
+        )
+        canvas.drawRoundRect(rect, cornerR, cornerR, fillPaint)
+
+        // Outer neon aura glow around board frame
+        glowPaint.color = rgb or ((85 + (beat * 90).toInt()) shl 24)
+        glowPaint.strokeWidth = (boardH * 0.22f).coerceAtLeast(3.5f)
+        rect.set(bx - boardW * 0.5f, by - boardH * 0.5f, bx + boardW * 0.5f, by + boardH * 0.5f)
+        canvas.drawRoundRect(rect, cornerR, cornerR, glowPaint)
+
+        // Dark OLED chalkboard body with glossy upper gradient
+        fillPaint.shader = LinearGradient(
+            rect.left, rect.top, rect.left, rect.bottom,
+            intArrayOf(0xFF1A2538.toInt(), 0xFF0C121D.toInt()),
+            floatArrayOf(0f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        canvas.drawRoundRect(rect, cornerR, cornerR, fillPaint)
+        fillPaint.shader = null
+
+        // Top gloss reflection strip inside board
+        fillPaint.color = 0x22FFFFFF
+        canvas.drawRoundRect(
+            RectF(rect.left + boardW * 0.05f, rect.top + boardH * 0.07f, rect.right - boardW * 0.05f, rect.top + boardH * 0.42f),
+            cornerR * 0.6f,
+            cornerR * 0.6f,
+            fillPaint,
+        )
+
+        // Glowing accent bezel border
+        strokePaint.color = boardColor
+        strokePaint.strokeWidth = (boardH * 0.085f).coerceAtLeast(1.8f)
+        canvas.drawRoundRect(rect, cornerR, cornerR, strokePaint)
+
+        // Pulsing status beacon dot on top-left corner of board
+        val ledAlpha = (165 + (beat * 90).toInt()).coerceIn(130, 255)
+        val ledR = (boardH * 0.11f).coerceAtLeast(2.0f)
+        val ledX = rect.left + boardW * 0.11f
+        val ledY = by
+        fillPaint.color = rgb or (ledAlpha shl 24)
+        canvas.drawCircle(ledX, ledY, ledR, fillPaint)
+        fillPaint.color = 0xFFFFFFFF.toInt()
+        canvas.drawCircle(ledX - ledR * 0.25f, ledY - ledR * 0.25f, ledR * 0.36f, fillPaint)
+
+        // Auto-fitted bold headline text inside board right of beacon dot
+        val textCenterX = bx + boardW * 0.055f
+        val maxTextW = boardW * 0.72f
+        val displayTitle = title.take(12)
+        textPaint.color = 0xFFF7FAFF.toInt()
+        var ts = (boardH * 0.48f).coerceAtLeast(7.5f)
+        textPaint.textSize = ts
+        val measured = textPaint.measureText(displayTitle)
+        if (measured > maxTextW && measured > 0f) {
+            ts = (ts * (maxTextW / measured)).coerceAtLeast(6.5f)
+            textPaint.textSize = ts
+        }
+        val fm = textPaint.fontMetrics
+        val baseline = by - (fm.ascent + fm.descent) * 0.5f
+        canvas.drawText(displayTitle, textCenterX, baseline, textPaint)
+
+        canvas.restore()
     }
 }

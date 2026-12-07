@@ -579,15 +579,34 @@ class ExampleRobolectricTest {
     tap(wordRects[1].centerX(), wordRects[1].centerY())
     assertEquals(listOf("আমাদের"), tappedWords)
 
-    // 2) Idle state: 5 vector quick actions + starter/next-word pills
+    // 2) Idle state: Slim strip keeps ^/v Expand toggle + Voice Mic + AI + AFK + wide suggestions
     kv.setComposing("")
     kv.setSuggestions(listOf("আমি", "কেমন", "আজ"))
     kv.draw(android.graphics.Canvas(bmp))
 
     assertTrue(kv.stripComposingRect().isEmpty)
-    val actions = kv.stripQuickActionRects()
-    assertEquals(6, actions.size)
+    assertFalse(kv.stripExpandToggleRect().isEmpty)
+    val collapsedActions = kv.stripQuickActionRects()
+    assertEquals(1, collapsedActions.size)
+    assertNotNull(collapsedActions[com.banglakeys.app.KeyboardView.QuickAction.VOICE])
     assertTrue(kv.stripSuggestionRects().isNotEmpty())
+
+    // Expand the Extra Tools Drawer (^/v) -> re-measure & layout TOP_BAR
+    kv.setToolDrawerExpanded(true, animate = false)
+    kv.measure(
+      android.view.View.MeasureSpec.makeMeasureSpec(1080, android.view.View.MeasureSpec.EXACTLY),
+      android.view.View.MeasureSpec.makeMeasureSpec(1400, android.view.View.MeasureSpec.AT_MOST)
+    )
+    kv.layout(0, 0, kv.measuredWidth, kv.measuredHeight)
+    val expandedBmp = android.graphics.Bitmap.createBitmap(
+      kv.measuredWidth,
+      kv.measuredHeight,
+      android.graphics.Bitmap.Config.ARGB_8888
+    )
+    kv.draw(android.graphics.Canvas(expandedBmp))
+
+    val actions = kv.stripQuickActionRects()
+    assertEquals(8, actions.size)
 
     tap(actions[com.banglakeys.app.KeyboardView.QuickAction.EMOJI]!!.centerX(),
       actions[com.banglakeys.app.KeyboardView.QuickAction.EMOJI]!!.centerY())

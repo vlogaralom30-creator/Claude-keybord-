@@ -16,8 +16,8 @@ object ThreadContextReader {
     )
 
     private const val GAP_RESCROLL_MS = 180_000L
-    private const val SCROLL_SETTLE_UP_MS = 360L
-    private const val SCROLL_SETTLE_DOWN_MS = 270L
+    private const val SCROLL_SETTLE_UP_MS = 220L
+    private const val SCROLL_SETTLE_DOWN_MS = 170L
 
     internal fun buildThreadKey(profileKey: String, partnerName: String): String =
         "${profileKey.lowercase()}:${partnerName.trim().lowercase().ifBlank { "_thread" }}"

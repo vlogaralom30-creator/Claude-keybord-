@@ -25,7 +25,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [33])
 class EmojiPanelTest {
 
     private lateinit var context: Context
@@ -39,7 +39,7 @@ class EmojiPanelTest {
     @Test
     fun `emoji repository persists recent emojis with dedup cap and skin tone preferences`() {
         val repo = EmojiRepository(context)
-        assertFalse(repo.hasRecents())
+        assertTrue(repo.hasRecents())
 
         for (cat in EmojiCategory.values()) {
             if (cat != EmojiCategory.RECENT) {
@@ -76,7 +76,8 @@ class EmojiPanelTest {
         assertEquals("✌️", EmojiRepository.stripToneModifiers("✌🏽"))
 
         third.clearRecents()
-        assertFalse(third.hasRecents())
+        assertTrue(third.hasRecents())
+        assertEquals("😂", third.recents().first())
     }
 
     @Test
@@ -161,8 +162,16 @@ class EmojiPanelTest {
         assertEquals(keyboardHeight, emojiHeight)
         assertEquals(keyboardHeight, emojiPanel.measuredHeight)
 
-        // Empty recent defaults to Smileys
-        assertEquals(EmojiCategory.SMILEYS, emojiPanel.currentCategory())
+        // Recent category always has defaults and opens by default; category bar sits at the TOP
+        assertEquals(EmojiCategory.RECENT, emojiPanel.currentCategory())
+        val topBar = emojiPanel.findViewWithTag<View>("emoji_top_bar")
+        val firstCellInitial = emojiPanel.findViewWithTag<TextView>("emoji_cell_recent_0")
+        assertNotNull(topBar)
+        assertNotNull(firstCellInitial)
+        val rootCol = topBar.parent as ViewGroup
+        assertEquals(0, rootCol.indexOfChild(topBar))
+        val scrollChild = rootCol.getChildAt(rootCol.childCount - 1)
+        assertTrue("Category bar must be above the emoji scroll grid", topBar.bottom <= scrollChild.top)
 
         // Switch to People tab, long-press first cell (👋), pick tone index 3 (medium 👋🏽)
         val peopleTab = emojiPanel.findViewWithTag<View>("emoji_tab_${EmojiCategory.PEOPLE.id}")
@@ -185,18 +194,17 @@ class EmojiPanelTest {
         assertEquals(listOf("👋🏽"), selected)
         assertEquals("👋🏽", emojiPanel.repo.preferredEmoji("👋"))
 
-        // Recent tab now opens by default on reopen and shows 👋🏽 first
+        // Recent tab opens by default on reopen, shows 👋🏽 first, and has NO Clear button
         emojiPanel.openPanel()
         assertEquals(EmojiCategory.RECENT, emojiPanel.currentCategory())
         val firstRecent = emojiPanel.findViewWithTag<TextView>("emoji_cell_recent_0")
         assertNotNull(firstRecent)
         assertEquals("👋🏽", firstRecent.text.toString())
 
-        // Clear recent button clears recent history
         val clearBtn = emojiPanel.findViewWithTag<View>("emoji_clear_recent_btn")
         assertNotNull(clearBtn)
-        clearBtn.performClick()
-        assertFalse(emojiPanel.repo.hasRecents())
+        assertEquals(View.GONE, clearBtn.visibility)
+        assertTrue(emojiPanel.repo.hasRecents())
 
         // Backspace and ABC back buttons
         emojiPanel.findViewWithTag<View>("emoji_backspace_btn").performClick()
@@ -253,6 +261,12 @@ class EmojiPanelTest {
             override fun onNumPadDigitModeToggle() { digitToggles++ }
         }
 
+        kv.setToolDrawerExpanded(true, animate = false)
+        host.measure(
+            View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(1600, View.MeasureSpec.AT_MOST)
+        )
+        host.layout(0, 0, host.measuredWidth, host.measuredHeight)
         val actions = kv.stripQuickActionRects()
         assertNotNull(actions[KeyboardView.QuickAction.TEXT_EDIT])
         assertNotNull(actions[KeyboardView.QuickAction.NUMPAD])
@@ -275,6 +289,7 @@ class EmojiPanelTest {
         tapAt(numPadAction.centerX(), numPadAction.centerY())
         assertEquals(1, numPadToggles)
 
+        kv.setToolDrawerExpanded(false, animate = false)
         kv.setPanelMode(KeyboardView.PanelMode.TEXT_EDIT)
         host.measure(
             View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),

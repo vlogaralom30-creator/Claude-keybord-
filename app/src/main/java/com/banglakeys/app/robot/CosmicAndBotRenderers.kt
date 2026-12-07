@@ -260,7 +260,7 @@ object NumiOrbRenderer {
         }
 
         // Props & signature particles
-        if (pose.prop != EmoProp.NONE) {
+        if (pose.prop != EmoProp.NONE || !pose.boardTitle.isNullOrBlank()) {
             EmoPropRenderer.draw(
                 canvas = canvas,
                 cx = cx,
@@ -273,6 +273,8 @@ object NumiOrbRenderer {
                 isOldFace = false,
                 nowMs = nowMs,
                 anchor = PropAnchorSpec.NUMI,
+                boardTitle = pose.boardTitle,
+                boardAccentColor = pose.boardAccentHex.takeIf { it != 0 } ?: 0xFFA27BFF.toInt(),
             )
         }
         EmoParticles.draw(
@@ -478,7 +480,7 @@ object EvePearlRenderer {
         // Segmented Cyan LED Scan Eyes (HD style aware)
         drawCyanLedEyes(canvas, vcx, vcy, vw, vh, hdEyesEnabled, hdStyle, face, blink, nowMs)
 
-        if (pose.prop != EmoProp.NONE) {
+        if (pose.prop != EmoProp.NONE || !pose.boardTitle.isNullOrBlank()) {
             EmoPropRenderer.draw(
                 canvas = canvas,
                 cx = cx,
@@ -491,6 +493,8 @@ object EvePearlRenderer {
                 isOldFace = false,
                 nowMs = nowMs,
                 anchor = PropAnchorSpec.EVE,
+                boardTitle = pose.boardTitle,
+                boardAccentColor = pose.boardAccentHex.takeIf { it != 0 } ?: 0xFF38E8FF.toInt(),
             )
         }
         EmoParticles.draw(
@@ -829,7 +833,7 @@ object ZukiFoxRenderer {
         // Glowing Amber LED Eyes + Cute Dot Nose (HD style aware)
         drawZukiAmberEyes(canvas, vcx, vcy, vw, vh, hdEyesEnabled, hdStyle, face, blink)
 
-        if (pose.prop != EmoProp.NONE) {
+        if (pose.prop != EmoProp.NONE || !pose.boardTitle.isNullOrBlank()) {
             EmoPropRenderer.draw(
                 canvas = canvas,
                 cx = cx,
@@ -842,6 +846,8 @@ object ZukiFoxRenderer {
                 isOldFace = false,
                 nowMs = nowMs,
                 anchor = PropAnchorSpec.ZUKI,
+                boardTitle = pose.boardTitle,
+                boardAccentColor = pose.boardAccentHex.takeIf { it != 0 } ?: 0xFFFF9142.toInt(),
             )
         }
         EmoParticles.draw(

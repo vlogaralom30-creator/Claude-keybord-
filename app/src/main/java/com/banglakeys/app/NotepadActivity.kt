@@ -26,10 +26,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.AlertDialog
@@ -37,8 +41,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -101,6 +107,7 @@ fun NotepadScreen(onNavigateBack: () -> Unit) {
   var clipboardRepo by remember { mutableStateOf(ClipboardMemory(context)) }
   var savedNotes by remember { mutableStateOf(notesRepo.all()) }
   var recentClips by remember { mutableStateOf(clipboardRepo.clips()) }
+  val tiktokStates by TikTokDownloadCoordinator.states.collectAsState()
   var newNoteText by rememberSaveable { mutableStateOf("") }
   var editingKind by rememberSaveable { mutableStateOf<String?>(null) }
   var editingIndex by rememberSaveable { mutableStateOf(-1) }
@@ -115,6 +122,7 @@ fun NotepadScreen(onNavigateBack: () -> Unit) {
     clipboardRepo = ClipboardMemory(context)
     savedNotes = notesRepo.all()
     recentClips = clipboardRepo.clips()
+    TikTokDownloadCoordinator.prefetchTitlesFor(context, savedNotes + recentClips)
   }
 
   LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
@@ -232,9 +240,15 @@ fun NotepadScreen(onNavigateBack: () -> Unit) {
             } else {
               Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 savedNotes.forEachIndexed { index, note ->
+                  val tkKey = TikTokLinkDetector.extractUrl(note)?.let(TikTokLinkDetector::normalizeUrl)
                   SnippetRow(
                     text = note,
                     testTagPrefix = "note_$index",
+                    isBn = isBn,
+                    tiktokEntry = tkKey?.let { tiktokStates[it] ?: TikTokDownloadCoordinator.entryForText(note) },
+                    onDownloadTikTok = { TikTokDownloadCoordinator.startDownload(context, note) },
+                    onCancelTikTok = { k -> TikTokDownloadCoordinator.cancelDownload(k) },
+                    onOpenTikTok = { uri, isVideo -> TikTokDownloadCoordinator.openSavedMedia(context, uri, isVideo) },
                     onEdit = {
                       editingKind = "note"
                       editingIndex = index
@@ -311,9 +325,15 @@ fun NotepadScreen(onNavigateBack: () -> Unit) {
             } else {
               Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 recentClips.forEachIndexed { index, clip ->
+                  val tkKey = TikTokLinkDetector.extractUrl(clip)?.let(TikTokLinkDetector::normalizeUrl)
                   SnippetRow(
                     text = clip,
                     testTagPrefix = "clip_$index",
+                    isBn = isBn,
+                    tiktokEntry = tkKey?.let { tiktokStates[it] ?: TikTokDownloadCoordinator.entryForText(clip) },
+                    onDownloadTikTok = { TikTokDownloadCoordinator.startDownload(context, clip) },
+                    onCancelTikTok = { k -> TikTokDownloadCoordinator.cancelDownload(k) },
+                    onOpenTikTok = { uri, isVideo -> TikTokDownloadCoordinator.openSavedMedia(context, uri, isVideo) },
                     onPin = {
                       notesRepo.add(clip)
                       clipboardRepo.remove(clip)
@@ -403,11 +423,19 @@ fun NotepadScreen(onNavigateBack: () -> Unit) {
 private fun SnippetRow(
   text: String,
   testTagPrefix: String,
+  isBn: Boolean = false,
+  tiktokEntry: TikTokDownloadCoordinator.EntryState? = null,
+  onDownloadTikTok: (() -> Unit)? = null,
+  onCancelTikTok: ((String) -> Unit)? = null,
+  onOpenTikTok: ((String, Boolean) -> Unit)? = null,
   onPin: (() -> Unit)? = null,
   onEdit: () -> Unit,
   onCopy: () -> Unit,
   onDelete: () -> Unit,
 ) {
+  val tikTokUrl = remember(text) { TikTokLinkDetector.extractUrl(text) }
+  val isTikTok = tikTokUrl != null
+  val tikTokKey = remember(tikTokUrl) { tikTokUrl?.let(TikTokLinkDetector::normalizeUrl) }
   Surface(
     color = MaterialTheme.colorScheme.surfaceContainer,
     shape = RoundedCornerShape(14.dp),
@@ -415,20 +443,115 @@ private fun SnippetRow(
   ) {
     Column(
       modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 4.dp),
-      verticalArrangement = Arrangement.spacedBy(2.dp),
+      verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-      Text(
-        text = text,
-        style = MaterialTheme.typography.bodyMedium,
-        maxLines = 4,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.fillMaxWidth().padding(end = 8.dp),
-      )
+      if (isTikTok) {
+        val displayTitle = tiktokEntry?.shortTitle ?: TikTokLinkDetector.extractFallbackTitle(tikTokUrl)
+        Text(
+          text = displayTitle,
+          style = MaterialTheme.typography.titleSmall,
+          fontWeight = FontWeight.SemiBold,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.fillMaxWidth().padding(end = 8.dp),
+        )
+        Text(
+          text = tikTokUrl,
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.fillMaxWidth().padding(end = 8.dp),
+        )
+        when (val st = tiktokEntry?.status) {
+          is TikTokDownloadCoordinator.DownloadStatus.Resolving -> {
+            LinearProgressIndicator(
+              modifier = Modifier.fillMaxWidth().padding(end = 8.dp, top = 2.dp),
+            )
+          }
+          is TikTokDownloadCoordinator.DownloadStatus.Downloading -> {
+            val pct = st.percent.coerceIn(0, 100)
+            Text(
+              text = if (isBn) "ডাউনলোড হচ্ছে $pct%" else "Downloading $pct%",
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.primary,
+            )
+            LinearProgressIndicator(
+              progress = { pct / 100f },
+              modifier = Modifier.fillMaxWidth().padding(end = 8.dp, top = 2.dp),
+            )
+          }
+          else -> Unit
+        }
+      } else {
+        Text(
+          text = text,
+          style = MaterialTheme.typography.bodyMedium,
+          maxLines = 4,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.fillMaxWidth().padding(end = 8.dp),
+        )
+      }
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.End,
         verticalAlignment = Alignment.CenterVertically,
       ) {
+        if (isTikTok) {
+          when (val st = tiktokEntry?.status) {
+            is TikTokDownloadCoordinator.DownloadStatus.Resolving -> {
+              FilledTonalButton(
+                onClick = { if (tikTokKey != null) onCancelTikTok?.invoke(tikTokKey) },
+                modifier = Modifier.minimumInteractiveComponentSize().testTag("${testTagPrefix}_tiktok_cancel"),
+              ) {
+                Icon(imageVector = Icons.Filled.Close, contentDescription = null)
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("0%")
+              }
+            }
+            is TikTokDownloadCoordinator.DownloadStatus.Downloading -> {
+              FilledTonalButton(
+                onClick = { if (tikTokKey != null) onCancelTikTok?.invoke(tikTokKey) },
+                modifier = Modifier.minimumInteractiveComponentSize().testTag("${testTagPrefix}_tiktok_cancel"),
+              ) {
+                Icon(imageVector = Icons.Filled.Close, contentDescription = null)
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("${st.percent}%")
+              }
+            }
+            is TikTokDownloadCoordinator.DownloadStatus.Completed -> {
+              FilledTonalButton(
+                onClick = { onOpenTikTok?.invoke(st.savedUriString, st.isVideo) },
+                modifier = Modifier.minimumInteractiveComponentSize().testTag("${testTagPrefix}_tiktok_view"),
+              ) {
+                Icon(imageVector = Icons.Filled.PlayArrow, contentDescription = null)
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(if (isBn) "দেখুন" else "View")
+              }
+            }
+            is TikTokDownloadCoordinator.DownloadStatus.Failed -> {
+              FilledTonalButton(
+                onClick = { onDownloadTikTok?.invoke() },
+                modifier = Modifier.minimumInteractiveComponentSize().testTag("${testTagPrefix}_tiktok_retry"),
+              ) {
+                Icon(imageVector = Icons.Filled.Refresh, contentDescription = null)
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(if (isBn) "আবার" else "Retry")
+              }
+            }
+            else -> {
+              FilledTonalButton(
+                onClick = { onDownloadTikTok?.invoke() },
+                modifier = Modifier.minimumInteractiveComponentSize().testTag("${testTagPrefix}_tiktok_dl"),
+              ) {
+                Icon(imageVector = Icons.Filled.Download, contentDescription = null)
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(if (isBn) "সেভ" else "Save")
+              }
+            }
+          }
+          Spacer(modifier = Modifier.weight(1f))
+        }
         if (onPin != null) {
           IconButton(
             onClick = onPin,

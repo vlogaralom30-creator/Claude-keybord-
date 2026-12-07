@@ -335,7 +335,8 @@ object RobotBodyRenderer {
             nowMs = nowMs,
         )
 
-        // 7. Interactive Stage Props (Headphones, Mic, Guitar)
+        // 7. Interactive Stage Props (Headphones, Mic, Guitar, or Held Coach Board)
+        val bodyAccent = if (skin.isLightVisor) 0xFF7E57FF.toInt() else skin.eyeAccent
         EmoPropRenderer.draw(
             canvas = canvas,
             cx = torsoCx,
@@ -343,11 +344,13 @@ object RobotBodyRenderer {
             bodyW = bodyW,
             bodyH = bodyH,
             prop = pose.prop,
-            accentColor = if (skin.isLightVisor) 0xFF7E57FF.toInt() else skin.eyeAccent,
+            accentColor = bodyAccent,
             isLightVisor = skin.isLightVisor,
             isOldFace = false,
             nowMs = nowMs,
             anchor = PropAnchorSpec.ROBOT_BODY,
+            boardTitle = pose.boardTitle,
+            boardAccentColor = pose.boardAccentHex.takeIf { it != 0 } ?: bodyAccent,
         )
 
         canvas.restore()

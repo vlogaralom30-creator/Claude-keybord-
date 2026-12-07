@@ -129,6 +129,9 @@ class NotepadClipboardPanelView(context: Context) : FrameLayout(context) {
         fun onRemoveRecent(text: String)
         fun onClearRecent()
         fun onDecodeCipher(text: String) {}
+        fun onDownloadTikTok(rawText: String) {}
+        fun onCancelTikTokDownload(key: String) {}
+        fun onOpenDownloadedTikTok(uriString: String, isVideo: Boolean) {}
     }
 
     var listener: Listener? = null
@@ -140,6 +143,7 @@ class NotepadClipboardPanelView(context: Context) : FrameLayout(context) {
     private var theme: KeyboardTheme = ThemeStore.resolve(context)
     private var pinnedItems: List<String> = emptyList()
     private var recentItems: List<String> = emptyList()
+    private var tiktokStates: Map<String, TikTokDownloadCoordinator.EntryState> = emptyMap()
     private var manageMode = false
 
     private val rootCol: LinearLayout
@@ -254,7 +258,27 @@ class NotepadClipboardPanelView(context: Context) : FrameLayout(context) {
     fun setData(pinned: List<String>, recent: List<String>) {
         pinnedItems = pinned
         recentItems = recent
+        TikTokDownloadCoordinator.prefetchTitlesFor(context, pinned + recent)
+        tiktokStates = TikTokDownloadCoordinator.states.value
         render()
+    }
+
+    fun setTikTokStates(states: Map<String, TikTokDownloadCoordinator.EntryState>) {
+        val visibleKeys = (pinnedItems + recentItems)
+            .mapNotNull { TikTokLinkDetector.extractUrl(it)?.let(TikTokLinkDetector::normalizeUrl) }
+            .toSet()
+        if (visibleKeys.isEmpty()) {
+            tiktokStates = states
+            return
+        }
+        val oldRelevant = visibleKeys.associateWith { tiktokStates[it] }
+        val newRelevant = visibleKeys.associateWith { states[it] }
+        tiktokStates = states
+        if (oldRelevant != newRelevant) {
+            val prevScroll = scrollView.scrollY
+            render()
+            scrollView.post { scrollView.scrollTo(0, prevScroll) }
+        }
     }
 
     fun setManageMode(enabled: Boolean) {
@@ -469,7 +493,12 @@ class NotepadClipboardPanelView(context: Context) : FrameLayout(context) {
 
         val isBn = AppLocale.isBangla(context)
         val isGlyph = GlyphAlphabet.looksLikeGlyphText(rawText)
-        if (isPinned || isGlyph) {
+        val extractedTikTokUrl = if (!isGlyph) TikTokLinkDetector.extractUrl(rawText) else null
+        val isTikTok = extractedTikTokUrl != null
+        val tikTokKey = extractedTikTokUrl?.let { TikTokLinkDetector.normalizeUrl(it) }
+        val tikTokEntry = tikTokKey?.let { tiktokStates[it] ?: TikTokDownloadCoordinator.entryForText(rawText) }
+
+        if (isPinned || isGlyph || isTikTok) {
             val tagRow = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -479,9 +508,15 @@ class NotepadClipboardPanelView(context: Context) : FrameLayout(context) {
                     LayoutParams.WRAP_CONTENT
                 )
             }
+            val kindIconLabel = when (tikTokEntry?.kind ?: extractedTikTokUrl?.let(TikTokLinkDetector::inferKind)) {
+                TikTokMediaKind.PHOTO_SLIDESHOW -> if (isBn) "🖼️ ফটো" else "🖼️ Photos"
+                else -> "🎬 TikTok"
+            }
             val tagView = TextView(context).apply {
                 text = when {
                     isPinned && isGlyph -> if (isBn) "📌 🔐 গোপন কোড" else "📌 🔐 Cipher"
+                    isPinned && isTikTok -> "📌 $kindIconLabel"
+                    isTikTok -> kindIconLabel
                     isPinned -> if (isBn) "📌 পিন করা" else "📌 Pinned"
                     else -> if (isBn) "🔐 গোপন বার্তা" else "🔐 Secret Cipher"
                 }
@@ -504,23 +539,177 @@ class NotepadClipboardPanelView(context: Context) : FrameLayout(context) {
                     tag = if (isPinned) "panel_decode_pinned_$index" else "panel_decode_recent_$index"
                     contentDescription = "Decode secret cipher"
                 })
+            } else if (isTikTok) {
+                val status = tikTokEntry?.status ?: TikTokDownloadCoordinator.DownloadStatus.Idle
+                val prefixTag = if (isPinned) "pinned" else "recent"
+                when (status) {
+                    is TikTokDownloadCoordinator.DownloadStatus.Idle -> {
+                        tagRow.addView(miniActionBtn(
+                            label = if (isBn) "⬇ সেভ" else "⬇ Save",
+                            accent = true,
+                            onClick = { listener?.onDownloadTikTok(rawText) }
+                        ).apply {
+                            minHeight = dp(26f)
+                            setPadding(dp(7f), dp(2f), dp(7f), dp(2f))
+                            tag = "panel_tiktok_dl_${prefixTag}_$index"
+                            contentDescription = "Download TikTok media"
+                        })
+                    }
+                    is TikTokDownloadCoordinator.DownloadStatus.Resolving -> {
+                        tagRow.addView(miniActionBtn(
+                            label = "⏳ 0%",
+                            accent = true,
+                            onClick = { listener?.onCancelTikTokDownload(tikTokKey!!) }
+                        ).apply {
+                            minHeight = dp(26f)
+                            setPadding(dp(7f), dp(2f), dp(7f), dp(2f))
+                            tag = "panel_tiktok_cancel_${prefixTag}_$index"
+                            contentDescription = "Cancel TikTok download"
+                        })
+                    }
+                    is TikTokDownloadCoordinator.DownloadStatus.Downloading -> {
+                        tagRow.addView(miniActionBtn(
+                            label = "${status.percent}% · ✕",
+                            accent = true,
+                            onClick = { listener?.onCancelTikTokDownload(tikTokKey!!) }
+                        ).apply {
+                            minHeight = dp(26f)
+                            setPadding(dp(7f), dp(2f), dp(7f), dp(2f))
+                            tag = "panel_tiktok_cancel_${prefixTag}_$index"
+                            contentDescription = "Cancel TikTok download"
+                        })
+                    }
+                    is TikTokDownloadCoordinator.DownloadStatus.Completed -> {
+                        tagRow.addView(miniActionBtn(
+                            label = if (isBn) "✓ দেখুন" else "✓ View",
+                            accent = true,
+                            onClick = {
+                                listener?.onOpenDownloadedTikTok(status.savedUriString, status.isVideo)
+                            }
+                        ).apply {
+                            minHeight = dp(26f)
+                            setPadding(dp(7f), dp(2f), dp(7f), dp(2f))
+                            tag = "panel_tiktok_view_${prefixTag}_$index"
+                            contentDescription = "View downloaded TikTok media"
+                        })
+                    }
+                    is TikTokDownloadCoordinator.DownloadStatus.Failed -> {
+                        tagRow.addView(miniActionBtn(
+                            label = if (isBn) "↻ আবার" else "↻ Retry",
+                            accent = false,
+                            danger = true,
+                            onClick = { listener?.onDownloadTikTok(rawText) }
+                        ).apply {
+                            minHeight = dp(26f)
+                            setPadding(dp(7f), dp(2f), dp(7f), dp(2f))
+                            tag = "panel_tiktok_retry_${prefixTag}_$index"
+                            contentDescription = "Retry TikTok download"
+                        })
+                    }
+                }
             }
             card.addView(tagRow)
         }
 
-        val body = TextView(context).apply {
-            text = rawText
-            setTextColor(theme.text)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            maxLines = 4
-            ellipsize = TextUtils.TruncateAt.END
-            setLineSpacing(dpF(2f), 1.0f)
-            layoutParams = LinearLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT,
-                LayoutParams.WRAP_CONTENT
-            )
+        if (isTikTok) {
+            val shortTitle = tikTokEntry?.shortTitle
+                ?: TikTokLinkDetector.extractFallbackTitle(extractedTikTokUrl)
+            val titleView = TextView(context).apply {
+                text = shortTitle
+                setTextColor(theme.text)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                typeface = Typeface.DEFAULT_BOLD
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+                tag = if (isPinned) "panel_tiktok_title_pinned_$index" else "panel_tiktok_title_recent_$index"
+                layoutParams = LinearLayout.LayoutParams(
+                    LayoutParams.MATCH_PARENT,
+                    LayoutParams.WRAP_CONTENT
+                )
+            }
+            card.addView(titleView)
+
+            val subLabel = when (val st = tikTokEntry?.status) {
+                is TikTokDownloadCoordinator.DownloadStatus.Resolving ->
+                    if (isBn) "লিঙ্ক যাচাই হচ্ছে…" else "Resolving HD link…"
+                is TikTokDownloadCoordinator.DownloadStatus.Downloading -> {
+                    val photoNote = if (st.isPhoto && st.totalItems > 1) {
+                        " · ${st.currentItem}/${st.totalItems}"
+                    } else ""
+                    if (isBn) "ডাউনলোড ${st.percent}%$photoNote" else "Downloading ${st.percent}%$photoNote"
+                }
+                is TikTokDownloadCoordinator.DownloadStatus.Completed ->
+                    if (isBn) "গ্যালারিতে সেভ হয়েছে ✓" else "Saved to Gallery ✓"
+                is TikTokDownloadCoordinator.DownloadStatus.Failed ->
+                    if (isBn) "ব্যর্থ · আবার চেষ্টা করুন" else "Failed · ${st.reason}"
+                else -> extractedTikTokUrl
+            }
+            val urlSubView = TextView(context).apply {
+                text = subLabel
+                setTextColor(theme.hint)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                setPadding(0, dp(2f), 0, 0)
+                layoutParams = LinearLayout.LayoutParams(
+                    LayoutParams.MATCH_PARENT,
+                    LayoutParams.WRAP_CONTENT
+                )
+            }
+            card.addView(urlSubView)
+
+            val activePct = when (val st = tikTokEntry?.status) {
+                is TikTokDownloadCoordinator.DownloadStatus.Resolving -> 5
+                is TikTokDownloadCoordinator.DownloadStatus.Downloading -> st.percent.coerceIn(0, 100)
+                else -> -1
+            }
+            if (activePct >= 0) {
+                val track = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    weightSum = 100f
+                    tag = if (isPinned) "panel_tiktok_progress_pinned_$index" else "panel_tiktok_progress_recent_$index"
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = dpF(3f)
+                        setColor(withAlpha(theme.shadow, 55))
+                    }
+                    layoutParams = LinearLayout.LayoutParams(
+                        LayoutParams.MATCH_PARENT,
+                        dp(4f).coerceAtLeast(3)
+                    ).apply { topMargin = dp(6f) }
+                }
+                val filledWeight = activePct.toFloat().coerceAtLeast(2f)
+                val emptyWeight = (100f - filledWeight).coerceAtLeast(0f)
+                track.addView(View(context).apply {
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = dpF(3f)
+                        setColor(theme.accent)
+                    }
+                    layoutParams = LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, filledWeight)
+                })
+                if (emptyWeight > 0f) {
+                    track.addView(View(context).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, emptyWeight)
+                    })
+                }
+                card.addView(track)
+            }
+        } else {
+            val body = TextView(context).apply {
+                text = rawText
+                setTextColor(theme.text)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                maxLines = 4
+                ellipsize = TextUtils.TruncateAt.END
+                setLineSpacing(dpF(2f), 1.0f)
+                layoutParams = LinearLayout.LayoutParams(
+                    LayoutParams.MATCH_PARENT,
+                    LayoutParams.WRAP_CONTENT
+                )
+            }
+            card.addView(body)
         }
-        card.addView(body)
 
         if (manageMode) {
             val actions = LinearLayout(context).apply {

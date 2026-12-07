@@ -45,8 +45,9 @@ object GeminiCommandInterpreter {
                 requestMethod = "POST"
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-                connectTimeout = 15_000
-                readTimeout = 20_000
+                setRequestProperty("Connection", "Keep-Alive")
+                connectTimeout = 6_500
+                readTimeout = 10_500
             }
             return try {
                 conn.outputStream.use { it.write(jsonBody.toByteArray(Charsets.UTF_8)) }
@@ -110,6 +111,7 @@ object GeminiCommandInterpreter {
                 "⚡ ${event.fromLabel} limit hit → Auto-switched to ${event.toLabel}"
             }
             GeminiConfig.setLastRotationBanner(ctx, banner)
+            EmoKeyboardCoachHub.reportKeyRotated(event.fromLabel, event.toLabel, event.cooldownSec)
         }
         postMain {
             rotationListeners.forEach { listener ->
@@ -446,12 +448,24 @@ object GeminiCommandInterpreter {
 
     // ------------------------------------------------------------ Core Sync Engine (Unit Testable)
 
-    internal fun candidateModels(ctx: Context?, key: String, transport: Transport? = null): List<String> {
+    internal fun candidateModels(
+        ctx: Context?,
+        key: String,
+        transport: Transport? = null,
+        preferFastLite: Boolean = false
+    ): List<String> {
         val list = LinkedHashSet<String>()
-        if (ctx != null) {
-            GeminiConfig.getCachedWorkingModel(ctx, key)?.let { list.add(it) }
+        val cached = if (ctx != null) GeminiConfig.getCachedWorkingModel(ctx, key) else null
+        if (preferFastLite) {
+            if (cached != null && (cached.contains("lite", ignoreCase = true) || cached.contains("2.0"))) {
+                list.add(cached)
+            }
+            list.addAll(GeminiConfig.FAST_FALLBACK_MODELS)
+            if (cached != null) list.add(cached)
+        } else {
+            if (cached != null) list.add(cached)
+            list.addAll(GeminiConfig.FALLBACK_MODELS)
         }
-        list.addAll(GeminiConfig.FALLBACK_MODELS)
         if (transport != null && list.isEmpty()) {
             list.addAll(discoverModelsSync(key, transport))
         }
@@ -523,12 +537,14 @@ object GeminiCommandInterpreter {
         spokenText: String,
         transport: Transport
     ): PlanOutcome {
+        val fastMode = AssistantPrefs.fastAiModeEnabled(ctx)
         val (bodyWithSchema, bodyJsonOnly) = buildPlanPayloads(spokenText)
         val callResult = executeWithAutoRoutingSync(
             ctx = ctx,
             primaryBodyJson = bodyWithSchema,
             transport = transport,
-            fallbackBodyJson = bodyJsonOnly
+            fallbackBodyJson = bodyJsonOnly,
+            preferFastLite = fastMode
         )
         if (!callResult.ok) {
             return PlanOutcome.Unavailable(callResult.errorEn ?: "Gemini request failed")
@@ -560,10 +576,14 @@ object GeminiCommandInterpreter {
                 put("responseMimeType", "application/json")
                 put("responseSchema", planSchema())
                 put("temperature", 0.2)
+                put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
             })
         }
         val bodyJsonOnly = JSONObject(bodyWithSchema.toString()).apply {
-            getJSONObject("generationConfig").remove("responseSchema")
+            getJSONObject("generationConfig").apply {
+                remove("responseSchema")
+                remove("thinkingConfig")
+            }
         }
         return bodyWithSchema.toString() to bodyJsonOnly.toString()
     }
@@ -767,13 +787,15 @@ object GeminiCommandInterpreter {
         ctx: Context,
         primaryBodyJson: String,
         transport: Transport,
-        fallbackBodyJson: String? = null
+        fallbackBodyJson: String? = null,
+        preferFastLite: Boolean = false
     ): ExecutionOutcome {
         val candidates = GeminiConfig.orderedCandidateSlots(ctx)
         if (candidates.isEmpty()) {
             val summary = GeminiConfig.poolSummary(ctx)
             if (summary.cooldownCount > 0 && summary.soonestCooldownSec > 0) {
                 val sec = summary.soonestCooldownSec
+                EmoKeyboardCoachHub.reportAiLimitExhausted(sec, summary.totalUserKeys, missingKey = false)
                 return ExecutionOutcome(
                     ok = false,
                     httpCode = 429,
@@ -782,6 +804,7 @@ object GeminiCommandInterpreter {
                     errorBn = "সব ${summary.totalUserKeys}টি API key-র টোকেন লিমিট শেষ। ${sec} সেকেন্ড পর আবার সচল হবে।"
                 )
             }
+            EmoKeyboardCoachHub.reportAiLimitExhausted(0, summary.totalUserKeys, missingKey = true)
             return ExecutionOutcome(
                 ok = false,
                 errorEn = "No healthy Gemini API key available. Open API Vault to add or reset keys.",
@@ -804,7 +827,8 @@ object GeminiCommandInterpreter {
                 primaryBodyJson = primaryBodyJson,
                 transport = transport,
                 fallbackBodyJson = fallbackBodyJson,
-                stopImmediatelyOnQuota = hasMoreKeys
+                stopImmediatelyOnQuota = hasMoreKeys,
+                preferFastLite = preferFastLite
             )
             if (res.ok && !res.modelUsed.isNullOrBlank()) {
                 GeminiConfig.markSlotSuccess(ctx, slot.apiKey, res.modelUsed)
@@ -869,6 +893,12 @@ object GeminiCommandInterpreter {
         } else {
             lastFailure.errorBn ?: "Gemini-র সাথে কাজ করা যায়নি।"
         }
+        if (lastFailure.quotaExhausted) {
+            val sec = summary.soonestCooldownSec.takeIf { it > 0 } ?: 60
+            EmoKeyboardCoachHub.reportAiLimitExhausted(sec, candidates.size, missingKey = false)
+        } else {
+            EmoKeyboardCoachHub.reportAiError(exhaustedSummaryEn, exhaustedSummaryBn)
+        }
         return lastFailure.copy(
             errorEn = exhaustedSummaryEn,
             errorBn = exhaustedSummaryBn
@@ -881,12 +911,13 @@ object GeminiCommandInterpreter {
         primaryBodyJson: String,
         transport: Transport,
         fallbackBodyJson: String? = null,
-        stopImmediatelyOnQuota: Boolean = false
+        stopImmediatelyOnQuota: Boolean = false,
+        preferFastLite: Boolean = false
     ): ExecutionOutcome {
         val cleanKey = key.trim()
         val encodedKey = runCatching { URLEncoder.encode(cleanKey, "UTF-8") }.getOrDefault(cleanKey)
         val tried = LinkedHashSet<String>()
-        val queue = ArrayDeque(candidateModels(ctx, cleanKey, null))
+        val queue = ArrayDeque(candidateModels(ctx, cleanKey, null, preferFastLite = preferFastLite))
         var discoveredOnce = false
 
         var lastCode = 0
@@ -1378,8 +1409,16 @@ object GeminiCommandInterpreter {
         isBanglaKeyboard: Boolean,
         transport: Transport = defaultTransport
     ): SmartReplyResult {
-        val payload = buildSmartReplyPayload(incomingMessages, partnerName, draftText, isBanglaKeyboard)
-        val res = executeWithAutoRoutingSync(ctx, payload, transport)
+        val fastMode = AssistantPrefs.fastAiModeEnabled(ctx)
+        val (primary, fallback) = buildSmartReplyPayloads(incomingMessages, partnerName, draftText, isBanglaKeyboard)
+        val res = executeWithAutoRoutingSync(
+            ctx = ctx,
+            primaryBodyJson = primary,
+            transport = transport,
+            fallbackBodyJson = fallback,
+            preferFastLite = fastMode
+        )
+        EmoKeyboardCoachHub.clearThinking("smart_reply")
         if (!res.ok) {
             return SmartReplyResult(ok = false, errorEn = res.errorEn, errorBn = res.errorBn)
         }
@@ -1405,34 +1444,38 @@ object GeminiCommandInterpreter {
         partnerName: String?,
         draftText: String?,
         isBanglaKeyboard: Boolean
-    ): String {
+    ): String = buildSmartReplyPayloads(incomingMessages, partnerName, draftText, isBanglaKeyboard).first
+
+    internal fun buildSmartReplyPayloads(
+        incomingMessages: List<String>,
+        partnerName: String?,
+        draftText: String?,
+        isBanglaKeyboard: Boolean
+    ): Pair<String, String> {
         val langRule = if (isBanglaKeyboard) {
             "Match the incoming chat style, leaning Bangla script or natural Banglish if appropriate."
         } else {
             "Match the incoming chat language naturally (Banglish, Bangla, or English)."
         }
         val sysPrompt = """
-            You suggest 3 fast tap-to-send chat reply pills for a smartphone keyboard.
-            Return ONLY valid JSON: {"replies": ["reply 1", "reply 2", "reply 3"]}
-            Rules:
-            - Each reply must be concise (2 to 9 words), warm, natural casual texting style.
-            - $langRule
-            - Offer 3 varied intents (e.g. affirmative/engaged, brief wait/busy, friendly follow-up question).
-            - Never include quotes, numbering, or explanations.
+            Suggest 3 fast tap-to-send chat reply pills for a smartphone keyboard.
+            Return ONLY JSON: {"replies": ["reply 1", "reply 2", "reply 3"]}
+            Rules: 2-8 words each, warm casual texting, varied intents, no quotes/numbering.
+            $langRule
         """.trimIndent()
         val ctxText = buildString {
-            if (!partnerName.isNullOrBlank()) append("Chat partner: ").append(partnerName).append('\n')
+            if (!partnerName.isNullOrBlank()) append("Partner: ").append(partnerName).append('\n')
             if (incomingMessages.isNotEmpty()) {
-                append("Recent visible messages:\n")
-                incomingMessages.takeLast(4).forEach { append("- ").append(it).append('\n') }
+                append("Recent:\n")
+                incomingMessages.takeLast(3).forEach { append("- ").append(it).append('\n') }
             }
             if (!draftText.isNullOrBlank()) {
-                append("User's current draft: ").append(draftText)
+                append("Draft: ").append(draftText)
             } else if (incomingMessages.isEmpty()) {
-                append("No incoming text detected; suggest 3 friendly conversation openers/replies.")
+                append("Suggest 3 friendly chat openers.")
             }
         }
-        return JSONObject().apply {
+        val primary = JSONObject().apply {
             put("system_instruction", JSONObject().apply {
                 put("parts", JSONArray().put(JSONObject().put("text", sysPrompt)))
             })
@@ -1441,10 +1484,15 @@ object GeminiCommandInterpreter {
             }))
             put("generationConfig", JSONObject().apply {
                 put("responseMimeType", "application/json")
-                put("temperature", 0.65)
-                put("maxOutputTokens", 220)
+                put("temperature", 0.6)
+                put("maxOutputTokens", 180)
+                put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
             })
-        }.toString()
+        }
+        val fallback = JSONObject(primary.toString()).apply {
+            getJSONObject("generationConfig").remove("thinkingConfig")
+        }
+        return primary.toString() to fallback.toString()
     }
 
     internal fun parseSmartRepliesJson(rawText: String): List<String> = runCatching {
@@ -1515,7 +1563,8 @@ object GeminiCommandInterpreter {
         recentSentReplies: List<String> = emptyList(),
         transport: Transport = defaultTransport
     ): AfkReplyResult {
-        val payload = buildAfkReplyPayload(
+        val fastMode = AssistantPrefs.fastAiModeEnabled(ctx)
+        val (primary, fallback) = buildAfkReplyPayloads(
             partnerName = partnerName,
             awayReason = awayReason,
             toneHint = toneHint,
@@ -1525,7 +1574,13 @@ object GeminiCommandInterpreter {
             detectedLanguage = detectedLanguage,
             recentSentReplies = recentSentReplies
         )
-        val res = executeWithAutoRoutingSync(ctx, payload, transport)
+        val res = executeWithAutoRoutingSync(
+            ctx = ctx,
+            primaryBodyJson = primary,
+            transport = transport,
+            fallbackBodyJson = fallback,
+            preferFastLite = fastMode
+        )
         if (!res.ok) {
             return AfkReplyResult(ok = false, errorEn = res.errorEn, errorBn = res.errorBn)
         }
@@ -1563,7 +1618,27 @@ object GeminiCommandInterpreter {
         detectedMood: AutoReplyIntelligence.ConversationMood = AutoReplyIntelligence.ConversationMood.CASUAL_WARM,
         detectedLanguage: AutoReplyIntelligence.DetectedLanguage = AutoReplyIntelligence.DetectedLanguage.BANGLISH,
         recentSentReplies: List<String> = emptyList()
-    ): String {
+    ): String = buildAfkReplyPayloads(
+        partnerName = partnerName,
+        awayReason = awayReason,
+        toneHint = toneHint,
+        history = history,
+        latestIncoming = latestIncoming,
+        detectedMood = detectedMood,
+        detectedLanguage = detectedLanguage,
+        recentSentReplies = recentSentReplies
+    ).first
+
+    internal fun buildAfkReplyPayloads(
+        partnerName: String?,
+        awayReason: String,
+        toneHint: String,
+        history: List<ChatTurn>,
+        latestIncoming: String,
+        detectedMood: AutoReplyIntelligence.ConversationMood = AutoReplyIntelligence.ConversationMood.CASUAL_WARM,
+        detectedLanguage: AutoReplyIntelligence.DetectedLanguage = AutoReplyIntelligence.DetectedLanguage.BANGLISH,
+        recentSentReplies: List<String> = emptyList()
+    ): Pair<String, String> {
         val prevHasEmoji = recentSentReplies.lastOrNull()?.let { AutoReplyIntelligence.containsEmoji(it) } == true
         val emojiRule = when {
             detectedMood == AutoReplyIntelligence.ConversationMood.SERIOUS ->
@@ -1574,34 +1649,32 @@ object GeminiCommandInterpreter {
                 "Emoji rule: Optionally include at most ONE subtle, natural emoji only if it truly fits (about 1 in 3 replies)."
         }
         val avoidRepeat = if (recentSentReplies.isNotEmpty()) {
-            "Do NOT reuse wording from your last replies: ${recentSentReplies.takeLast(3).joinToString(" | ")}"
+            "Do NOT reuse wording from: ${recentSentReplies.takeLast(3).joinToString(" | ")}"
         } else {
             "Keep phrasing fresh and spontaneous."
         }
         val sysPrompt = """
-            You are texting DIRECTLY AS THE PHONE OWNER (not as an assistant) who stepped away for a moment ($awayReason).
+            You are texting DIRECTLY AS THE PHONE OWNER (not as an assistant) who stepped away ($awayReason).
             The other person must NEVER guess that an AI replied.
-            Return ONLY JSON: {"reply": "your short natural text message"}
+            Return ONLY JSON: {"reply": "short natural message"}
 
             Situational Mood: ${detectedMood.labelEn} — ${detectedMood.promptDirective}
             Detected Thread Language: ${detectedLanguage.labelEn}.
-            Language & Preference Rule: $toneHint.
-            Bangla & Banglish Mastery (CRITICAL for Bengali users):
-            - If the chat uses Romanized Banglish or mixed Bengali-English, reply in authentic everyday Bangladeshi texting Banglish (e.g., "hum achi ektu w8 koro", "areh rag korio na bolo ki hoise", "accha thik ache ektu pore ashchi", "mon kharap korio na ami shunchi").
-            - If they write in Bengali script (বাংলা), reply in natural spoken casual Bangla (never stiff bookish/AI Bangla like "অবশ্যই আমি বুঝতে পারছি").
-            - If they write in Hindi/Hinglish, Arabic, English, or another language, mirror their exact language and texting style naturally; if mixed or ambiguous, default to warm Banglish/Bangla.
+            Language Rule: $toneHint
+            Bangla & Banglish Mastery:
+            - For Romanized Banglish/mixed Bengali, reply in authentic everyday Bangladeshi Banglish (e.g., "hum achi ektu w8 koro", "areh rag korio na bolo ki hoise", "accha thik ache ektu pore ashchi").
+            - For Bengali script (বাংলা), use natural casual spoken Bangla (never stiff formal AI Bangla).
+            - For Hindi/English/other languages, mirror naturally; default to warm Banglish/Bangla if ambiguous.
 
-            Human Texting Style Rules:
-            1. Keep it simple, grounded, and brief (3 to 16 words) to keep the conversation flowing naturally.
-            2. Match the thread context from the earlier conversation turns above—don't ignore what they were talking about earlier!
-            3. If they ask why or get impatient, reassure them calmly or answer briefly in character without sounding formal.
-            4. NEVER use AI clichés ("Sure", "Of course", "I understand", "How can I help", formal greetings, quotes, or bullet lists).
-            5. $emojiRule
-            6. $avoidRepeat
+            Rules:
+            1. Brief & human (3-15 words) matching earlier thread context.
+            2. NEVER use AI clichés ("Sure", "Of course", "I understand", "How can I help", quotes, lists).
+            3. $emojiRule
+            4. $avoidRepeat
         """.trimIndent()
 
         val contents = JSONArray()
-        history.filter { !it.isError && it.text.isNotBlank() }.takeLast(12).forEach { turn ->
+        history.filter { !it.isError && it.text.isNotBlank() }.takeLast(8).forEach { turn ->
             contents.put(JSONObject().apply {
                 put("role", if (turn.isUser) "user" else "model")
                 put("parts", JSONArray().put(JSONObject().put("text", turn.text)))
@@ -1616,17 +1689,22 @@ object GeminiCommandInterpreter {
             put("parts", JSONArray().put(JSONObject().put("text", promptLine)))
         })
 
-        return JSONObject().apply {
+        val primary = JSONObject().apply {
             put("system_instruction", JSONObject().apply {
                 put("parts", JSONArray().put(JSONObject().put("text", sysPrompt)))
             })
             put("contents", contents)
             put("generationConfig", JSONObject().apply {
                 put("responseMimeType", "application/json")
-                put("temperature", 0.78)
-                put("maxOutputTokens", 150)
+                put("temperature", 0.72)
+                put("maxOutputTokens", 120)
+                put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
             })
-        }.toString()
+        }
+        val fallback = JSONObject(primary.toString()).apply {
+            getJSONObject("generationConfig").remove("thinkingConfig")
+        }
+        return primary.toString() to fallback.toString()
     }
 
     internal fun parseAfkReplyText(rawText: String): String {
@@ -1675,6 +1753,7 @@ object GeminiCommandInterpreter {
         voiceStyle: JarvisVoiceStyle = JarvisVoiceStyle.BANGLISH_BOSS,
         transport: Transport = defaultTransport
     ): JarvisTurnOutcome {
+        val fastMode = AssistantPrefs.fastAiModeEnabled(ctx)
         val (bodyWithSchema, bodyJsonOnly) = buildJarvisPayload(
             spokenText = spokenText,
             screenContext = screenContext,
@@ -1685,7 +1764,8 @@ object GeminiCommandInterpreter {
             ctx = ctx,
             primaryBodyJson = bodyWithSchema,
             transport = transport,
-            fallbackBodyJson = bodyJsonOnly
+            fallbackBodyJson = bodyJsonOnly,
+            preferFastLite = fastMode
         )
         if (!callResult.ok) {
             return JarvisTurnOutcome.Unavailable(callResult.errorEn ?: "Gemini request failed")
@@ -1817,11 +1897,15 @@ object GeminiCommandInterpreter {
                 put("responseMimeType", "application/json")
                 put("responseSchema", jarvisSchema())
                 put("temperature", 0.35)
-                put("maxOutputTokens", 380)
+                put("maxOutputTokens", 340)
+                put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
             })
         }
         val bodyJsonOnly = JSONObject(bodyWithSchema.toString()).apply {
-            getJSONObject("generationConfig").remove("responseSchema")
+            getJSONObject("generationConfig").apply {
+                remove("responseSchema")
+                remove("thinkingConfig")
+            }
         }
         return bodyWithSchema.toString() to bodyJsonOnly.toString()
     }

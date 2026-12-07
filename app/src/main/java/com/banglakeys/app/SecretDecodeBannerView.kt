@@ -42,6 +42,15 @@ class SecretDecodeBannerView(context: Context) : FrameLayout(context) {
         data class SetupGuide(
             val guide: SetupGuidance.SetupGuide,
         ) : BannerState()
+
+        data class TikTokLink(
+            val key: String,
+            val rawUrl: String,
+            val shortTitle: String,
+            val kind: TikTokMediaKind,
+            val status: TikTokDownloadCoordinator.DownloadStatus,
+            val durationMs: Long = TikTokDownloadCoordinator.BANNER_TTL_MS,
+        ) : BannerState()
     }
 
     interface Listener {
@@ -49,6 +58,10 @@ class SecretDecodeBannerView(context: Context) : FrameLayout(context) {
         fun onCopyPlainClicked(plainText: String)
         fun onOpenVaultClicked()
         fun onGuideActionClicked(action: SetupGuidance.GuideAction) {}
+        fun onTikTokDownloadClicked(rawUrl: String) {}
+        fun onTikTokCancelClicked(key: String) {}
+        fun onTikTokOpenMediaClicked(uriString: String, isVideo: Boolean) {}
+        fun onTikTokDismissed(key: String) {}
         fun onDismissed() {}
     }
 
@@ -70,6 +83,7 @@ class SecretDecodeBannerView(context: Context) : FrameLayout(context) {
     private val copyBtn: TextView
     private val vaultBtn: TextView
     private val guideActionBtn: TextView
+    private val tiktokActionBtn: TextView
     private val closeBtn: TextView
     private val progressTrack: FrameLayout
     private val progressFill: View
@@ -77,8 +91,13 @@ class SecretDecodeBannerView(context: Context) : FrameLayout(context) {
     private val handler = Handler(Looper.getMainLooper())
     private var progressAnimator: ValueAnimator? = null
     private val autoHideRunnable = Runnable {
+        val dismissedTikTokKey = (currentState as? BannerState.TikTokLink)?.key
         hide()
-        listener?.onDismissed()
+        if (dismissedTikTokKey != null) {
+            listener?.onTikTokDismissed(dismissedTikTokKey)
+        } else {
+            listener?.onDismissed()
+        }
     }
 
     init {
@@ -214,6 +233,39 @@ class SecretDecodeBannerView(context: Context) : FrameLayout(context) {
             }
         }
 
+        tiktokActionBtn = TextView(context).apply {
+            text = if (AppLocale.isBangla(context)) "⬇ ডাউনলোড" else "⬇ Download"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            minHeight = dp(38f)
+            setPadding(dp(10f), dp(4f), dp(10f), dp(4f))
+            contentDescription = "Download TikTok media"
+            tag = "secret_banner_tiktok_btn"
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LayoutParams.WRAP_CONTENT,
+                LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(4f) }
+            setOnClickListener {
+                val st = currentState as? BannerState.TikTokLink ?: return@setOnClickListener
+                when (val s = st.status) {
+                    is TikTokDownloadCoordinator.DownloadStatus.Idle,
+                    is TikTokDownloadCoordinator.DownloadStatus.Failed -> {
+                        listener?.onTikTokDownloadClicked(st.rawUrl)
+                    }
+                    is TikTokDownloadCoordinator.DownloadStatus.Resolving,
+                    is TikTokDownloadCoordinator.DownloadStatus.Downloading -> {
+                        listener?.onTikTokCancelClicked(st.key)
+                    }
+                    is TikTokDownloadCoordinator.DownloadStatus.Completed -> {
+                        hide()
+                        listener?.onTikTokOpenMediaClicked(s.savedUriString, s.isVideo)
+                    }
+                }
+            }
+        }
+
         closeBtn = TextView(context).apply {
             text = "✕"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
@@ -221,11 +273,16 @@ class SecretDecodeBannerView(context: Context) : FrameLayout(context) {
             gravity = Gravity.CENTER
             minWidth = dp(40f)
             minHeight = dp(38f)
-            contentDescription = "Dismiss secret message banner"
+            contentDescription = "Dismiss banner"
             tag = "secret_banner_close_btn"
             setOnClickListener {
+                val dismissedTikTokKey = (currentState as? BannerState.TikTokLink)?.key
                 hide()
-                listener?.onDismissed()
+                if (dismissedTikTokKey != null) {
+                    listener?.onTikTokDismissed(dismissedTikTokKey)
+                } else {
+                    listener?.onDismissed()
+                }
             }
         }
 
@@ -234,6 +291,7 @@ class SecretDecodeBannerView(context: Context) : FrameLayout(context) {
         topRow.addView(copyBtn)
         topRow.addView(vaultBtn)
         topRow.addView(guideActionBtn)
+        topRow.addView(tiktokActionBtn)
         topRow.addView(closeBtn)
 
         progressTrack = FrameLayout(context).apply {
@@ -283,6 +341,7 @@ class SecretDecodeBannerView(context: Context) : FrameLayout(context) {
         copyBtn.visibility = View.VISIBLE
         vaultBtn.visibility = View.GONE
         guideActionBtn.visibility = View.GONE
+        tiktokActionBtn.visibility = View.GONE
         visibility = View.VISIBLE
 
         startTimer(durationMs)
@@ -308,6 +367,7 @@ class SecretDecodeBannerView(context: Context) : FrameLayout(context) {
         copyBtn.visibility = View.GONE
         vaultBtn.visibility = View.VISIBLE
         guideActionBtn.visibility = View.GONE
+        tiktokActionBtn.visibility = View.GONE
         visibility = View.VISIBLE
 
         startTimer(durationMs)
@@ -324,6 +384,7 @@ class SecretDecodeBannerView(context: Context) : FrameLayout(context) {
         replyBtn.visibility = View.GONE
         copyBtn.visibility = View.GONE
         vaultBtn.visibility = View.GONE
+        tiktokActionBtn.visibility = View.GONE
         if (!guide.actionLabel.isNullOrBlank() && guide.action != SetupGuidance.GuideAction.NONE) {
             guideActionBtn.text = guide.actionLabel
             guideActionBtn.visibility = View.VISIBLE
@@ -333,6 +394,67 @@ class SecretDecodeBannerView(context: Context) : FrameLayout(context) {
         visibility = View.VISIBLE
 
         startTimer(guide.durationMs)
+    }
+
+    fun showTikTokLink(state: BannerState.TikTokLink) {
+        currentState = state
+        expanded = false
+        val isBn = AppLocale.isBangla(context)
+
+        val badgePrefix = when (state.kind) {
+            TikTokMediaKind.PHOTO_SLIDESHOW -> if (isBn) "🖼️ TikTok ফটো" else "🖼️ TikTok Photos"
+            TikTokMediaKind.VIDEO -> if (isBn) "🎬 TikTok ভিডিও" else "🎬 TikTok Video"
+            TikTokMediaKind.UNKNOWN -> "🎬 TikTok"
+        }
+
+        replyBtn.visibility = View.GONE
+        copyBtn.visibility = View.GONE
+        vaultBtn.visibility = View.GONE
+        guideActionBtn.visibility = View.GONE
+        tiktokActionBtn.visibility = View.VISIBLE
+        visibility = View.VISIBLE
+
+        messageText.maxLines = 2
+        messageText.text = state.shortTitle
+
+        when (val st = state.status) {
+            is TikTokDownloadCoordinator.DownloadStatus.Idle -> {
+                senderBadge.text = if (isBn) "$badgePrefix · HD লিংক পাওয়া গেছে" else "$badgePrefix · HD Ready"
+                tiktokActionBtn.text = if (isBn) "⬇ ডাউনলোড" else "⬇ Download"
+                tiktokActionBtn.contentDescription = "Download TikTok media"
+                startTimer(state.durationMs)
+            }
+            is TikTokDownloadCoordinator.DownloadStatus.Resolving -> {
+                stopTimer()
+                senderBadge.text = if (isBn) "$badgePrefix · লোড হচ্ছে…" else "$badgePrefix · Preparing…"
+                tiktokActionBtn.text = "⏳ 0%"
+                tiktokActionBtn.contentDescription = "Cancel TikTok download"
+                progressFill.pivotX = 0f
+                progressFill.scaleX = 0.08f
+            }
+            is TikTokDownloadCoordinator.DownloadStatus.Downloading -> {
+                stopTimer()
+                val pct = st.percent.coerceIn(0, 100)
+                val itemSuffix = if (st.isPhoto && st.totalItems > 1) " (${st.currentItem}/${st.totalItems})" else ""
+                senderBadge.text = if (isBn) "$badgePrefix · সেভ হচ্ছে $pct%$itemSuffix" else "$badgePrefix · Saving $pct%$itemSuffix"
+                tiktokActionBtn.text = "⏳ $pct%"
+                tiktokActionBtn.contentDescription = "Cancel TikTok download"
+                progressFill.pivotX = 0f
+                progressFill.scaleX = (pct / 100f).coerceIn(0.03f, 1f)
+            }
+            is TikTokDownloadCoordinator.DownloadStatus.Completed -> {
+                senderBadge.text = if (isBn) "$badgePrefix · গ্যালারিতে সেভ হয়েছে ✓" else "$badgePrefix · Saved to Gallery ✓"
+                tiktokActionBtn.text = if (isBn) "✓ দেখুন" else "✓ View"
+                tiktokActionBtn.contentDescription = "View saved TikTok media"
+                startTimer(TikTokDownloadCoordinator.DONE_BANNER_TTL_MS)
+            }
+            is TikTokDownloadCoordinator.DownloadStatus.Failed -> {
+                senderBadge.text = if (isBn) "$badgePrefix · ব্যর্থ" else "$badgePrefix · Failed"
+                tiktokActionBtn.text = if (isBn) "↻ আবার" else "↻ Retry"
+                tiktokActionBtn.contentDescription = "Retry TikTok download"
+                startTimer(TikTokDownloadCoordinator.DONE_BANNER_TTL_MS)
+            }
+        }
     }
 
     fun hide() {
@@ -421,6 +543,9 @@ class SecretDecodeBannerView(context: Context) : FrameLayout(context) {
 
         guideActionBtn.setTextColor(theme.onAccent)
         guideActionBtn.background = pillRipple(theme.accent, theme.accent, 10f)
+
+        tiktokActionBtn.setTextColor(theme.onAccent)
+        tiktokActionBtn.background = pillRipple(theme.accent, theme.accent, 10f)
 
         closeBtn.setTextColor(theme.text)
         closeBtn.background = pillRipple(theme.actionBg, theme.pillStroke, 10f)

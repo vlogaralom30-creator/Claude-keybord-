@@ -140,10 +140,14 @@ object AfkAutoChatAgent {
     private const val KEY_ALL_CHAT = "away_all_chat"
     private const val KEY_SCROLL_HIST = "away_scroll_history"
 
-    private const val MIN_DELAY_SHORT_MS = 2600L
-    private const val MAX_DELAY_SHORT_MS = 4100L
-    private const val MIN_DELAY_THOUGHTFUL_MS = 3800L
-    private const val MAX_DELAY_THOUGHTFUL_MS = 5800L
+    private const val MIN_DELAY_SHORT_MS = 2200L
+    private const val MAX_DELAY_SHORT_MS = 3400L
+    private const val MIN_DELAY_THOUGHTFUL_MS = 3200L
+    private const val MAX_DELAY_THOUGHTFUL_MS = 4800L
+    private const val FAST_MIN_DELAY_SHORT_MS = 850L
+    private const val FAST_MAX_DELAY_SHORT_MS = 1400L
+    private const val FAST_MIN_DELAY_THOUGHTFUL_MS = 1300L
+    private const val FAST_MAX_DELAY_THOUGHTFUL_MS = 2050L
 
     private val handler = Handler(Looper.getMainLooper())
     private val sessionSeq = AtomicLong(1L)
@@ -248,6 +252,7 @@ object AfkAutoChatAgent {
         val appCtx = ctx.applicationContext
         val summary = GeminiConfig.poolSummary(appCtx)
         if (!GeminiConfig.hasKey(appCtx) && summary.totalUserKeys == 0) {
+            EmoKeyboardCoachHub.reportMissingSetting(EmoKeyboardCoachHub.MissingSettingKind.API_KEY)
             Toast.makeText(
                 appCtx,
                 AppLocale.pick(
@@ -306,6 +311,9 @@ object AfkAutoChatAgent {
             phase = AfkPhase.IDLE,
             countdownSec = 0
         )
+        if (wasEnabled) {
+            EmoKeyboardCoachHub.clearThinking("afk")
+        }
         if (wasEnabled && showToast) {
             val appCtx = ctx.applicationContext
             val msg = reasonMessage ?: AppLocale.pick(
@@ -375,6 +383,12 @@ object AfkAutoChatAgent {
                 partnerName = partner,
                 isUniversalApp = profile.isUniversalDetected,
                 lastError = ""
+            )
+            EmoKeyboardCoachHub.reportAiThinking(
+                sourceTag = "afk",
+                boardTitle = "PORTECHI",
+                subtitleBanglish = "Chat er ager message up-down kore porchhi...",
+                subtitleBangla = "চ্যাটের আগের মেসেজ স্ক্রল করে পড়ছি..."
             )
 
             ThreadContextReader.readThreadWithScroll(
@@ -566,15 +580,17 @@ object AfkAutoChatAgent {
         cancelPendingDelay()
         handledIncomingKeys.add(incomingKey)
 
-        val needsThoughtfulPause = incomingText.length > 26 ||
+        val fastMode = AssistantPrefs.fastAiModeEnabled(service)
+        val needsThoughtfulPause = incomingText.length > 32 ||
             mood == AutoReplyIntelligence.ConversationMood.SERIOUS ||
             mood == AutoReplyIntelligence.ConversationMood.SAD_EMPATHY
-        val delayMs = if (needsThoughtfulPause) {
-            Random.nextLong(MIN_DELAY_THOUGHTFUL_MS, MAX_DELAY_THOUGHTFUL_MS + 1L)
-        } else {
-            Random.nextLong(MIN_DELAY_SHORT_MS, MAX_DELAY_SHORT_MS + 1L)
+        val delayMs = when {
+            fastMode && needsThoughtfulPause -> Random.nextLong(FAST_MIN_DELAY_THOUGHTFUL_MS, FAST_MAX_DELAY_THOUGHTFUL_MS + 1L)
+            fastMode -> Random.nextLong(FAST_MIN_DELAY_SHORT_MS, FAST_MAX_DELAY_SHORT_MS + 1L)
+            needsThoughtfulPause -> Random.nextLong(MIN_DELAY_THOUGHTFUL_MS, MAX_DELAY_THOUGHTFUL_MS + 1L)
+            else -> Random.nextLong(MIN_DELAY_SHORT_MS, MAX_DELAY_SHORT_MS + 1L)
         }
-        val totalSec = ((delayMs + 999L) / 1000L).toInt().coerceIn(2, 6)
+        val totalSec = ((delayMs + 999L) / 1000L).toInt().coerceIn(1, 5)
         _state.value = _state.value.copy(
             phase = AfkPhase.WAITING_DELAY,
             activeAppLabel = profile.label,
@@ -586,59 +602,38 @@ object AfkAutoChatAgent {
             lastIncoming = incomingText,
             lastError = ""
         )
-
-        val deadline = System.currentTimeMillis() + delayMs
-        val ticker = object : Runnable {
-            override fun run() {
-                if (sessionSeq.get() != activeToken || !_state.value.enabled) return
-                val remMs = deadline - System.currentTimeMillis()
-                if (remMs > 180L) {
-                    val remSec = ((remMs + 999L) / 1000L).toInt().coerceAtLeast(1)
-                    _state.value = _state.value.copy(countdownSec = remSec)
-                    handler.postDelayed(this, 450L)
-                } else {
-                    fetchAndSendReply(
-                        service = service,
-                        profile = profile,
-                        partner = partner,
-                        threadKey = threadKey,
-                        incomingText = incomingText,
-                        historyTurns = historyTurns,
-                        mood = mood,
-                        language = language,
-                        expectedToken = activeToken
-                    )
-                }
-            }
-        }
-        delayTickRunnable = ticker
-        handler.postDelayed(ticker, 450L)
-    }
-
-    private fun fetchAndSendReply(
-        service: AssistantAccessibilityService,
-        profile: ChatScreenInspector.MessengerProfile,
-        partner: String,
-        threadKey: String,
-        incomingText: String,
-        historyTurns: List<GeminiCommandInterpreter.ChatTurn>,
-        mood: AutoReplyIntelligence.ConversationMood,
-        language: AutoReplyIntelligence.DetectedLanguage,
-        expectedToken: Long
-    ) {
-        if (sessionSeq.get() != expectedToken || !_state.value.enabled) return
-        _state.value = _state.value.copy(phase = AfkPhase.THINKING_GEMINI, countdownSec = 0)
+        EmoKeyboardCoachHub.reportAiThinking(
+            sourceTag = "afk",
+            boardTitle = "VABTECHE",
+            subtitleBanglish = "Chat reply vabteche (${profile.label})...",
+            subtitleBangla = "চ্যাট রিপ্লাই ভাবছে (${profile.label})..."
+        )
 
         val snapshotState = _state.value
         val sentSnapshot = synchronized(recentSentReplies) { recentSentReplies.toList() }
-
-        // Exclude trailing identical incoming turn if already included at end of contextTurns
         val promptHistory = if (historyTurns.lastOrNull()?.isUser == true &&
             normalizeText(historyTurns.last().text) == normalizeText(incomingText)
         ) {
             historyTurns.dropLast(1)
         } else {
             historyTurns
+        }
+
+        // Parallel AI Pre-Generation: start Gemini Flash-Lite immediately alongside the natural delay!
+        var timerReady = false
+        var aiResultReady: GeminiCommandInterpreter.AfkReplyResult? = null
+
+        fun tryDeliverIfBothReady() {
+            val res = aiResultReady ?: return
+            if (!timerReady) return
+            deliverGeneratedReply(
+                service = service,
+                profile = profile,
+                threadKey = threadKey,
+                incomingText = incomingText,
+                result = res,
+                expectedToken = activeToken
+            )
         }
 
         GeminiCommandInterpreter.generateAfkReply(
@@ -652,78 +647,114 @@ object AfkAutoChatAgent {
             detectedLanguage = language,
             recentSentReplies = sentSnapshot
         ) { result ->
-            if (sessionSeq.get() != expectedToken || !_state.value.enabled) return@generateAfkReply
-            if (!result.ok || result.replyText.isBlank()) {
-                _state.value = _state.value.copy(
-                    phase = AfkPhase.WATCHING,
-                    lastError = result.errorEn ?: "Could not generate reply"
-                )
-                return@generateAfkReply
-            }
+            if (sessionSeq.get() != activeToken || !_state.value.enabled) return@generateAfkReply
+            aiResultReady = result
+            tryDeliverIfBothReady()
+        }
 
-            val currentPkg = service.foregroundPackage()
-            if (ChatScreenInspector.isBlockedNonChatApp(currentPkg)) {
-                _state.value = _state.value.copy(phase = AfkPhase.WATCHING)
-                return@generateAfkReply
-            }
-
-            _state.value = _state.value.copy(phase = AfkPhase.SENDING)
-            val editable = service.findEditable()
-            if (editable == null) {
-                _state.value = _state.value.copy(
-                    phase = AfkPhase.WATCHING,
-                    lastError = "Chat input box not visible"
-                )
-                return@generateAfkReply
-            }
-
-            val reply = result.replyText.trim()
-            sentFingerprints.add(normalizeText(reply))
-            val typed = service.enterText(editable, reply)
-            if (!typed) {
-                _state.value = _state.value.copy(
-                    phase = AfkPhase.WATCHING,
-                    lastError = "Could not enter reply into chat box"
-                )
-                return@generateAfkReply
-            }
-
-            handler.postDelayed({
-                if (sessionSeq.get() != expectedToken || !_state.value.enabled) return@postDelayed
-                val freshEditable = service.findEditable() ?: editable
-                val sent = service.submitFromInput(freshEditable, profile.sendHints)
-                if (sent) {
-                    synchronized(recentSentReplies) {
-                        recentSentReplies.add(reply)
-                        while (recentSentReplies.size > 8) recentSentReplies.removeAt(0)
-                    }
-                    synchronized(threadCache) {
-                        val existing = threadCache[threadKey]
-                        val updatedTurns = (existing?.turns.orEmpty() + listOf(
-                            GeminiCommandInterpreter.ChatTurn(isUser = true, text = incomingText),
-                            GeminiCommandInterpreter.ChatTurn(isUser = false, text = reply)
-                        )).takeLast(14)
-                        threadCache[threadKey] = ThreadContextReader.ThreadDigest(
-                            threadKey = threadKey,
-                            turns = updatedTurns,
-                            lastReadAtMs = System.currentTimeMillis(),
-                            hasScrolledHistory = existing?.hasScrolledHistory ?: false
-                        )
-                    }
-                    _state.value = _state.value.copy(
-                        phase = AfkPhase.WATCHING,
-                        lastReplySent = reply,
-                        repliesSentCount = _state.value.repliesSentCount + 1,
-                        lastError = ""
-                    )
+        val deadline = System.currentTimeMillis() + delayMs
+        val ticker = object : Runnable {
+            override fun run() {
+                if (sessionSeq.get() != activeToken || !_state.value.enabled) return
+                val remMs = deadline - System.currentTimeMillis()
+                if (remMs > 120L) {
+                    val remSec = ((remMs + 999L) / 1000L).toInt().coerceAtLeast(1)
+                    _state.value = _state.value.copy(countdownSec = remSec)
+                    handler.postDelayed(this, 320L)
                 } else {
-                    _state.value = _state.value.copy(
-                        phase = AfkPhase.WATCHING,
-                        lastError = "Could not press Send button"
+                    timerReady = true
+                    if (aiResultReady != null) {
+                        tryDeliverIfBothReady()
+                    } else {
+                        _state.value = _state.value.copy(phase = AfkPhase.THINKING_GEMINI, countdownSec = 0)
+                    }
+                }
+            }
+        }
+        delayTickRunnable = ticker
+        handler.postDelayed(ticker, 320L)
+    }
+
+    private fun deliverGeneratedReply(
+        service: AssistantAccessibilityService,
+        profile: ChatScreenInspector.MessengerProfile,
+        threadKey: String,
+        incomingText: String,
+        result: GeminiCommandInterpreter.AfkReplyResult,
+        expectedToken: Long
+    ) {
+        if (sessionSeq.get() != expectedToken || !_state.value.enabled) return
+        EmoKeyboardCoachHub.clearThinking("afk")
+        if (!result.ok || result.replyText.isBlank()) {
+            _state.value = _state.value.copy(
+                phase = AfkPhase.WATCHING,
+                lastError = result.errorEn ?: "Could not generate reply"
+            )
+            return
+        }
+
+        val currentPkg = service.foregroundPackage()
+        if (ChatScreenInspector.isBlockedNonChatApp(currentPkg)) {
+            _state.value = _state.value.copy(phase = AfkPhase.WATCHING)
+            return
+        }
+
+        _state.value = _state.value.copy(phase = AfkPhase.SENDING, countdownSec = 0)
+        val editable = service.findEditable()
+        if (editable == null) {
+            _state.value = _state.value.copy(
+                phase = AfkPhase.WATCHING,
+                lastError = "Chat input box not visible"
+            )
+            return
+        }
+
+        val reply = result.replyText.trim()
+        sentFingerprints.add(normalizeText(reply))
+        val typed = service.enterText(editable, reply)
+        if (!typed) {
+            _state.value = _state.value.copy(
+                phase = AfkPhase.WATCHING,
+                lastError = "Could not enter reply into chat box"
+            )
+            return
+        }
+
+        handler.postDelayed({
+            if (sessionSeq.get() != expectedToken || !_state.value.enabled) return@postDelayed
+            val freshEditable = service.findEditable() ?: editable
+            val sent = service.submitFromInput(freshEditable, profile.sendHints)
+            if (sent) {
+                synchronized(recentSentReplies) {
+                    recentSentReplies.add(reply)
+                    while (recentSentReplies.size > 8) recentSentReplies.removeAt(0)
+                }
+                synchronized(threadCache) {
+                    val existing = threadCache[threadKey]
+                    val updatedTurns = (existing?.turns.orEmpty() + listOf(
+                        GeminiCommandInterpreter.ChatTurn(isUser = true, text = incomingText),
+                        GeminiCommandInterpreter.ChatTurn(isUser = false, text = reply)
+                    )).takeLast(14)
+                    threadCache[threadKey] = ThreadContextReader.ThreadDigest(
+                        threadKey = threadKey,
+                        turns = updatedTurns,
+                        lastReadAtMs = System.currentTimeMillis(),
+                        hasScrolledHistory = existing?.hasScrolledHistory ?: false
                     )
                 }
-            }, 220L)
-        }
+                _state.value = _state.value.copy(
+                    phase = AfkPhase.WATCHING,
+                    lastReplySent = reply,
+                    repliesSentCount = _state.value.repliesSentCount + 1,
+                    lastError = ""
+                )
+            } else {
+                _state.value = _state.value.copy(
+                    phase = AfkPhase.WATCHING,
+                    lastError = "Could not press Send button"
+                )
+            }
+        }, 170L)
     }
 
     private fun cancelPendingDelay() {

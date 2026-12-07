@@ -60,6 +60,7 @@ class EmojiRepository(context: Context) {
             } catch (_: Exception) {
             }
         }
+        ensureDefaultsSeeded()
         val tonesRaw = prefs.getString(KEY_TONES, null)
         if (!tonesRaw.isNullOrBlank()) {
             try {
@@ -73,6 +74,18 @@ class EmojiRepository(context: Context) {
             } catch (_: Exception) {
             }
         }
+    }
+
+    private fun ensureDefaultsSeeded() {
+        var added = false
+        for (fallback in DEFAULT_RECENTS) {
+            if (recentList.size >= MAX_RECENTS) break
+            if (!recentList.contains(fallback)) {
+                recentList.add(fallback)
+                added = true
+            }
+        }
+        if (added) saveRecents()
     }
 
     fun recents(): List<String> = recentList.toList()
@@ -90,7 +103,7 @@ class EmojiRepository(context: Context) {
 
     fun clearRecents() {
         recentList.clear()
-        saveRecents()
+        ensureDefaultsSeeded()
     }
 
     fun emojisFor(category: EmojiCategory): List<String> {
@@ -152,6 +165,12 @@ class EmojiRepository(context: Context) {
         private const val KEY_TONES = "skin_tones"
         private const val MAX_RECENTS = 40
         private const val VARIATION_SELECTOR = '\uFE0F'
+
+        private val DEFAULT_RECENTS = listOf(
+            "😂", "❤️", "🤣", "👍", "😭", "🙏", "😘", "🥰",
+            "😍", "😊", "🔥", "😁", "🎉", "🥺", "✨", "😅",
+            "🙂", "😎", "🥳", "🤗", "💔", "🤩", "💯", "👋",
+        )
 
         private val SKIN_TONE_MODIFIERS = listOf("🏻", "🏼", "🏽", "🏾", "🏿")
         private val filteredCatalogCache = ConcurrentHashMap<EmojiCategory, List<String>>()

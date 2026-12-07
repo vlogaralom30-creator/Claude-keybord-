@@ -88,6 +88,7 @@ fun HomeTabContent(
   numRow: Boolean,
   bnDigits: Boolean,
   themeVersion: Int,
+  highlightUpdates: Boolean = false,
   onMicPermissionResult: (Boolean) -> Unit,
   onThemeVersionBump: () -> Unit,
   onNavigateToThemes: () -> Unit,
@@ -182,6 +183,12 @@ fun HomeTabContent(
           ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         )
       },
+    )
+
+    WebFeedNewsHubCard(
+      isBn = isBn,
+      highlightUpdates = highlightUpdates,
+      onShowSnackbar = onShowSnackbar,
     )
 
     ElevatedCard(

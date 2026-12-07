@@ -69,6 +69,8 @@ fun SizeTabContent(
   var previewText by rememberSaveable { mutableStateOf("") }
   var previewGuide by remember { mutableStateOf<Pair<Long, SetupGuidance.SetupGuide>?>(null) }
   var guideSeq by remember { mutableLongStateOf(0L) }
+  var drawerStyle by remember(themeVersion) { mutableStateOf(AssistantPrefs.toolDrawerStyle(context)) }
+  var autoCloseDrawer by remember(themeVersion) { mutableStateOf(AssistantPrefs.toolDrawerAutoClose(context)) }
 
   val micPermissionLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -180,6 +182,10 @@ fun SizeTabContent(
             onTranslate = {},
             onVoice = {},
             onAssistant = { EmoBrainHub.triggerTapHop() },
+            onToolDrawerStyleChanged = { nextStyle ->
+              drawerStyle = nextStyle
+              onThemeVersionBump()
+            },
           )
         }
       }
@@ -270,6 +276,71 @@ fun SizeTabContent(
             Text(if (isBn) (if (isLarge) "✓ বড় ও আরামদায়ক" else "বড় ও আরামদায়ক") else (if (isLarge) "✓ Comfort Large" else "Comfort Large"))
           }
         }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+            Text(
+              text = if (isBn) "অতিরিক্ত টুলস ড্রয়ার স্টাইল (^ / v)" else "Extra Tools Drawer Style (^ / v)",
+              style = MaterialTheme.typography.bodyLarge,
+              fontWeight = FontWeight.Medium,
+            )
+            Text(
+              text = drawerStyle.desc(isBn),
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          Surface(
+            color = MaterialTheme.colorScheme.tertiaryContainer,
+            shape = RoundedCornerShape(99.dp),
+          ) {
+            Text(
+              text = drawerStyle.shortTag(isBn),
+              style = MaterialTheme.typography.labelSmall,
+              fontWeight = FontWeight.SemiBold,
+              color = MaterialTheme.colorScheme.onTertiaryContainer,
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+          }
+        }
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          ToolDrawerStyle.entries.forEach { style ->
+            FilterChip(
+              selected = drawerStyle == style,
+              onClick = {
+                drawerStyle = style
+                AssistantPrefs.setToolDrawerStyle(context, style)
+                onThemeVersionBump()
+              },
+              label = { Text(style.shortTag(isBn)) },
+              modifier = Modifier.minimumInteractiveComponentSize().testTag("drawer_style_${style.id}"),
+            )
+          }
+        }
+        PreferenceToggleRow(
+          title = if (isBn) "টাইপ করলে ওভারলে ড্রয়ার নিজেই বন্ধ হবে" else "Auto-close overlay drawer while typing",
+          subtitle = if (isBn) {
+            "বটম শীট বা ফ্লোটিং ডেকে কোনো অক্ষর চাপলে টুলস ড্রয়ার গুটিয়ে যাবে"
+          } else {
+            "Automatically dismiss bottom sheet or floating deck when you tap a typing key"
+          },
+          checked = autoCloseDrawer,
+          testTag = "toggle_drawer_autoclose",
+          onCheckedChange = { checked ->
+            autoCloseDrawer = checked
+            AssistantPrefs.setToolDrawerAutoClose(context, checked)
+            onThemeVersionBump()
+          },
+        )
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
 

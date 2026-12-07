@@ -4,6 +4,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.Shader
+import com.banglakeys.app.EmoKeyboardCoachHub
 import kotlin.math.PI
 import kotlin.math.max
 import kotlin.math.sin
@@ -279,7 +280,15 @@ class EmoFrameAnimator(
         if (!privacyMode) {
             brain.tick()
         }
-        val activeMood = if (privacyMode) FaceId.CALM else brain.mood
+        val coachMsg = EmoKeyboardCoachHub.currentMessage(now)?.takeIf {
+            !privacyMode || it.id == "privacy_shield"
+        }
+        val coachFace = if (coachMsg != null) EmoKeyboardCoachHub.activeBoardFace(now) else null
+        val activeMood = when {
+            privacyMode -> FaceId.CALM
+            coachFace != null -> coachFace
+            else -> brain.mood
+        }
         if (activeMood != lastMood) {
             lastMood = activeMood
             moodChangedAtMs = now
@@ -376,7 +385,25 @@ class EmoFrameAnimator(
             ?: brainProp
             ?: targetMove.defaultProp.takeIf { it != EmoProp.NONE }
             ?: bodyState.activeProp
-        curPose = RobotBodyMotionEngine.lerpPose(curPose, rawTargetPose.copy(prop = activeProp), (dt * 9.5f).coerceIn(0.08f, 1f))
+        val boardAccent = when (coachMsg?.severity) {
+            EmoKeyboardCoachHub.CoachSeverity.LIMIT_EXHAUSTED -> 0xFFFF9800.toInt()
+            EmoKeyboardCoachHub.CoachSeverity.ERROR -> 0xFFFF4D6D.toInt()
+            EmoKeyboardCoachHub.CoachSeverity.MISSING_SETTING -> 0xFFFFB300.toInt()
+            EmoKeyboardCoachHub.CoachSeverity.THINKING -> 0xFF38E8FF.toInt()
+            EmoKeyboardCoachHub.CoachSeverity.COACHING_TIP -> 0xFF00E676.toInt()
+            EmoKeyboardCoachHub.CoachSeverity.READY -> 0xFF4CAF50.toInt()
+            null -> 0
+        }
+        val mergedTargetPose = rawTargetPose.copy(
+            prop = activeProp,
+            boardTitle = coachMsg?.boardTitle,
+            boardAccentHex = boardAccent,
+        )
+        curPose = RobotBodyMotionEngine.lerpPose(curPose, mergedTargetPose, (dt * 9.5f).coerceIn(0.08f, 1f))
+            .copy(
+                boardTitle = coachMsg?.boardTitle,
+                boardAccentHex = boardAccent,
+            )
 
         // Full-keyboard roaming ("pura keybord ghura") across key area without clipping edges
         val isIdlePlayMode = (now - lastInteractionMs > 2800L) && forcedMove == null && !isVoiceListening

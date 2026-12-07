@@ -36,6 +36,12 @@ object GeminiConfig {
         "gemini-2.0-flash"
     )
 
+    val FAST_FALLBACK_MODELS: List<String> = listOf(
+        "gemini-2.5-flash-lite",
+        "gemini-2.5-flash",
+        "gemini-2.0-flash"
+    )
+
     enum class KeySource {
         USER_SETTINGS,
         BUILD_CONFIG,

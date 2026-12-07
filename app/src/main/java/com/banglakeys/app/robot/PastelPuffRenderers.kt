@@ -228,7 +228,7 @@ object GhostiePuffRenderer {
             canvas.restoreToCount(layerSave)
         }
 
-        if (pose.prop != EmoProp.NONE) {
+        if (pose.prop != EmoProp.NONE || !pose.boardTitle.isNullOrBlank()) {
             EmoPropRenderer.draw(
                 canvas = canvas,
                 cx = cx,
@@ -241,6 +241,8 @@ object GhostiePuffRenderer {
                 isOldFace = false,
                 nowMs = nowMs,
                 anchor = PropAnchorSpec.GHOSTIE,
+                boardTitle = pose.boardTitle,
+                boardAccentColor = pose.boardAccentHex.takeIf { it != 0 } ?: 0xFF7C4DFF.toInt(),
             )
         }
         EmoParticles.draw(
@@ -504,7 +506,7 @@ object CloudieSkyRenderer {
             canvas.drawArc(rect, start, sweep, false, stroke)
         }
 
-        if (pose.prop != EmoProp.NONE) {
+        if (pose.prop != EmoProp.NONE || !pose.boardTitle.isNullOrBlank()) {
             EmoPropRenderer.draw(
                 canvas = canvas,
                 cx = cx,
@@ -517,6 +519,8 @@ object CloudieSkyRenderer {
                 isOldFace = false,
                 nowMs = nowMs,
                 anchor = PropAnchorSpec.CLOUDIE,
+                boardTitle = pose.boardTitle,
+                boardAccentColor = pose.boardAccentHex.takeIf { it != 0 } ?: 0xFF1E88E5.toInt(),
             )
         }
         EmoParticles.draw(

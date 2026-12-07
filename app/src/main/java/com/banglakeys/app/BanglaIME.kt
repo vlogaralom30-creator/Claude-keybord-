@@ -7,7 +7,9 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.inputmethodservice.InputMethodService
 import android.media.AudioManager
+import android.net.Uri
 import android.os.SystemClock
+import android.provider.Settings
 import android.text.InputType
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
@@ -43,8 +45,13 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
     private var lastAllowSecretBanner = true
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var bannerCollectorJob: Job? = null
+    private var tiktokBannerCollectorJob: Job? = null
+    private var tiktokStatesCollectorJob: Job? = null
     private var afkCollectorJob: Job? = null
-    private var renderedBannerEventId: Long = -1L
+    private var coachCollectorJob: Job? = null
+    private var renderedBannerSignature: String = ""
+    private var backspaceStreakCount = 0
+    private var lastBackspaceStreakMs = 0L
 
     private val buf = StringBuilder()      // active roman/word prefix buffer
     private var secretMode = false
@@ -108,7 +115,10 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
 
     override fun onDestroy() {
         bannerCollectorJob?.cancel()
+        tiktokBannerCollectorJob?.cancel()
+        tiktokStatesCollectorJob?.cancel()
         afkCollectorJob?.cancel()
+        coachCollectorJob?.cancel()
         serviceScope.cancel()
         stopSecretClipboardListener()
         clipboardMemory.stop()
@@ -146,7 +156,7 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
 
         banner.listener = object : SecretDecodeBannerView.Listener {
             override fun onReplyClicked(senderName: String) {
-                renderedBannerEventId = -1L
+                renderedBannerSignature = ""
                 SecretBannerStateHolder.dismiss()
                 SecretConfig.setActiveContact(this@BanglaIME, senderName)
                 enterSecretModeFor(senderName)
@@ -165,7 +175,7 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
             }
 
             override fun onOpenVaultClicked() {
-                renderedBannerEventId = -1L
+                renderedBannerSignature = ""
                 SecretBannerStateHolder.dismiss()
                 val i = Intent(this@BanglaIME, SecretComposeActivity::class.java)
                 i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -180,8 +190,26 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
                 }
             }
 
+            override fun onTikTokDownloadClicked(rawUrl: String) {
+                TikTokDownloadCoordinator.startDownload(this@BanglaIME, rawUrl)
+            }
+
+            override fun onTikTokCancelClicked(key: String) {
+                TikTokDownloadCoordinator.cancelDownload(key)
+            }
+
+            override fun onTikTokOpenMediaClicked(uriString: String, isVideo: Boolean) {
+                TikTokDownloadCoordinator.dismissBanner()
+                TikTokDownloadCoordinator.openSavedMedia(this@BanglaIME, uriString, isVideo)
+            }
+
+            override fun onTikTokDismissed(key: String) {
+                renderedBannerSignature = ""
+                TikTokDownloadCoordinator.dismissBanner(key)
+            }
+
             override fun onDismissed() {
-                renderedBannerEventId = -1L
+                renderedBannerSignature = ""
                 SecretBannerStateHolder.dismiss()
             }
         }
@@ -248,6 +276,18 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
             override fun onDecodeCipher(text: String) {
                 SecretClipboardMonitorService.inspectNow(this@BanglaIME, text, force = true)
             }
+
+            override fun onDownloadTikTok(rawText: String) {
+                TikTokDownloadCoordinator.startDownload(this@BanglaIME, rawText)
+            }
+
+            override fun onCancelTikTokDownload(key: String) {
+                TikTokDownloadCoordinator.cancelDownload(key)
+            }
+
+            override fun onOpenDownloadedTikTok(uriString: String, isVideo: Boolean) {
+                TikTokDownloadCoordinator.openSavedMedia(this@BanglaIME, uriString, isVideo)
+            }
         }
 
         ev.listener = object : EmojiPanelView.Listener {
@@ -279,6 +319,55 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
                         updateAutoShift()
                     }
                 }
+            }
+
+            override fun onStickerSelected(
+                sticker: EmoStickerSpec,
+                activeForm: com.banglakeys.app.robot.EmoForm,
+            ) {
+                onFeedback()
+                when {
+                    noteEditMode -> {
+                        commitNoteEditRoman()
+                        noteEditBuf.append(sticker.fallbackText)
+                        updateNoteEditStrip()
+                    }
+                    secretMode -> {
+                        commitSecretRoman()
+                        secretBuf.append(sticker.fallbackText)
+                        updateSecretStrip()
+                    }
+                    else -> {
+                        commitComposing()
+                        when (
+                            EmoStickerDelivery.sendOrFallback(
+                                this@BanglaIME,
+                                currentInputConnection,
+                                currentInputEditorInfo,
+                                sticker,
+                                activeForm,
+                            )
+                        ) {
+                            is StickerSendResult.SentRichImage -> {
+                                kv?.notifyEmoSend(false)
+                            }
+                            is StickerSendResult.SentCaptionFallback -> {
+                                kv?.notifyEmoWord(sticker.fallbackText, !allowLearn)
+                                refreshStrip()
+                                updateAutoShift()
+                            }
+                            StickerSendResult.NoInputConnection -> Unit
+                        }
+                    }
+                }
+            }
+
+            override fun onShareSticker(
+                sticker: EmoStickerSpec,
+                activeForm: com.banglakeys.app.robot.EmoForm,
+            ) {
+                onFeedback()
+                EmoStickerDelivery.shareStickerImage(this@BanglaIME, sticker, activeForm)
             }
 
             override fun onBackspace() {
@@ -321,8 +410,20 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
         emojiPanelView = ev
         bannerCollectorJob?.cancel()
         bannerCollectorJob = serviceScope.launch {
-            SecretBannerStateHolder.events.collectLatest { event ->
-                renderBannerEvent(event)
+            SecretBannerStateHolder.events.collectLatest {
+                renderCombinedBanner()
+            }
+        }
+        tiktokBannerCollectorJob?.cancel()
+        tiktokBannerCollectorJob = serviceScope.launch {
+            TikTokDownloadCoordinator.activeBanner.collectLatest {
+                renderCombinedBanner()
+            }
+        }
+        tiktokStatesCollectorJob?.cancel()
+        tiktokStatesCollectorJob = serviceScope.launch {
+            TikTokDownloadCoordinator.states.collectLatest { states ->
+                panelView?.setTikTokStates(states)
             }
         }
         afkCollectorJob?.cancel()
@@ -335,6 +436,12 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
                     afk.reasonDisplay(isBn)
                 }
                 kv?.setAfkStatus(afk.enabled, pillLabel)
+            }
+        }
+        coachCollectorJob?.cancel()
+        coachCollectorJob = serviceScope.launch {
+            EmoKeyboardCoachHub.activeMessage.collectLatest {
+                kv?.invalidate()
             }
         }
         loadPrefs()
@@ -395,6 +502,24 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
         allowLearn = !codeLike && !noLearning
         lastAllowSecretBanner = !isPassword && !isNumericField
         kv?.setEmoPrivacyMode(isPassword)
+        backspaceStreakCount = 0
+        val cachedFeed = WebFeedRepository.loadCached(this)
+        EmoKeyboardCoachHub.onForegroundAppChanged(
+            ctx = this,
+            packageName = info?.packageName,
+            isPasswordOrSensitive = isPassword,
+        )
+        if (!isPassword && cachedFeed != null) {
+            WebFeedRepository.publishUnreadAnnouncementIfNeeded(this, cachedFeed)
+        }
+        if (!isPassword) {
+            serviceScope.launch {
+                val synced = WebFeedRepository.syncIfDue(this@BanglaIME, force = false)
+                if (synced.items.isNotEmpty()) {
+                    kv?.postInvalidate()
+                }
+            }
+        }
 
         bangla = userBangla && !codeLike
         symbols = 0
@@ -411,15 +536,16 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
         updateAutoShift()
 
         if (!lastAllowSecretBanner) {
-            renderedBannerEventId = -1L
+            renderedBannerSignature = ""
             SecretBannerStateHolder.dismiss()
+            TikTokDownloadCoordinator.dismissBanner()
             secretBannerView?.hide()
         } else {
             if (SecretConfig.clipboardMonitorEnabled(this) && !SecretClipboardMonitorService.running.value) {
                 SecretClipboardMonitorService.start(this)
             }
-            renderBannerEvent(SecretBannerStateHolder.activeEvent())
-            checkClipboardForSecret(force = false)
+            renderCombinedBanner()
+            checkClipboardForSecretAndMedia(force = false)
         }
     }
 
@@ -427,7 +553,7 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
         if (voice.listening) voice.stop()
         translateRequestId++
         translating = false
-        renderedBannerEventId = -1L
+        renderedBannerSignature = ""
         secretBannerView?.hide()
         secretMode = false
         secretBuf.setLength(0)
@@ -482,6 +608,7 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
         bnDigitsPref = prefs.getBoolean("bndigits", true)
         bnLayout = prefs.getString("bn_layout", "phonetic") ?: "phonetic"
         heightPct = prefs.getInt("height", 100)
+        kv?.setToolDrawerStyle(AssistantPrefs.toolDrawerStyle(this))
         reloadAllThemeViews()
     }
 
@@ -620,6 +747,7 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
     // ---------------- KeyboardView.Listener ----------------
 
     override fun onText(text: String) {
+        backspaceStreakCount = 0
         if (noteEditMode) {
             val ch = text.singleOrNull()
             val phoneticBn = isAvroActive() && symbols == 0
@@ -726,6 +854,13 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
         }
         if (allowLearn) {
             EmoLearningStore.recordBackspace(this)
+        }
+        val nowDel = SystemClock.uptimeMillis()
+        backspaceStreakCount = if (nowDel - lastBackspaceStreakMs <= 1600L) backspaceStreakCount + 1 else 1
+        lastBackspaceStreakMs = nowDel
+        if (backspaceStreakCount >= 4 && allowSuggest) {
+            backspaceStreakCount = 0
+            EmoKeyboardCoachHub.onBackspaceBurst(this)
         }
         if (buf.isNotEmpty()) {
             buf.setLength(buf.length - 1)
@@ -1238,8 +1373,8 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
         if (secretClipManager != null) return
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
         val l = ClipboardManager.OnPrimaryClipChangedListener {
-            if (lastAllowSecretBanner && SecretConfig.clipboardMonitorEnabled(this)) {
-                checkClipboardForSecret(force = false)
+            if (lastAllowSecretBanner) {
+                checkClipboardForSecretAndMedia(force = false)
             }
         }
         secretClipManager = cm
@@ -1254,41 +1389,43 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
         secretClipListener = null
     }
 
-    private fun checkClipboardForSecret(force: Boolean = false) {
+    private fun checkClipboardForSecretAndMedia(force: Boolean = false) {
         if (!lastAllowSecretBanner) return
-        if (!force && !SecretConfig.clipboardMonitorEnabled(this)) return
         try {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
             val clip = cm.primaryClip ?: return
             if (clip.itemCount == 0) return
             val text = clip.getItemAt(0).coerceToText(this)?.toString()
             if (text.isNullOrBlank()) return
-            SecretClipboardMonitorService.inspectNow(this, text, force = force)
+            val matchedTikTok = TikTokDownloadCoordinator.onClipboardTextDetected(
+                context = this,
+                rawText = text,
+                force = force,
+            )
+            if (!matchedTikTok && (force || SecretConfig.clipboardMonitorEnabled(this))) {
+                SecretClipboardMonitorService.inspectNow(this, text, force = force)
+            }
         } catch (_: Exception) {
         }
     }
 
-    private fun renderBannerEvent(event: SecretBannerStateHolder.BannerEvent) {
+    private fun renderCombinedBanner() {
         val banner = secretBannerView ?: return
         if (!lastAllowSecretBanner) {
-            renderedBannerEventId = -1L
+            renderedBannerSignature = ""
             banner.hide()
             return
         }
         val nowMs = System.currentTimeMillis()
-        when (event) {
-            is SecretBannerStateHolder.BannerEvent.Hidden -> {
-                renderedBannerEventId = -1L
-                banner.hide()
-            }
+        when (val event = SecretBannerStateHolder.activeEvent(nowMs)) {
             is SecretBannerStateHolder.BannerEvent.Decoded -> {
                 val remaining = event.expiresAtMs - nowMs
+                val sig = "secret_dec:${event.id}"
                 if (remaining <= 0L) {
-                    renderedBannerEventId = -1L
                     SecretBannerStateHolder.dismiss()
-                    banner.hide()
-                } else if (renderedBannerEventId != event.id || banner.visibility != View.VISIBLE) {
-                    renderedBannerEventId = event.id
+                    renderCombinedBanner()
+                } else if (renderedBannerSignature != sig || banner.visibility != View.VISIBLE) {
+                    renderedBannerSignature = sig
                     banner.showDecoded(
                         senderName = event.senderName,
                         plainText = event.plainText,
@@ -1296,21 +1433,46 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
                         durationMs = remaining,
                     )
                 }
+                return
             }
             is SecretBannerStateHolder.BannerEvent.Unrecognized -> {
                 val remaining = event.expiresAtMs - nowMs
+                val sig = "secret_unk:${event.id}"
                 if (remaining <= 0L) {
-                    renderedBannerEventId = -1L
                     SecretBannerStateHolder.dismiss()
-                    banner.hide()
-                } else if (renderedBannerEventId != event.id || banner.visibility != View.VISIBLE) {
-                    renderedBannerEventId = event.id
+                    renderCombinedBanner()
+                } else if (renderedBannerSignature != sig || banner.visibility != View.VISIBLE) {
+                    renderedBannerSignature = sig
                     banner.showUnrecognized(
                         cipherText = event.cipherText,
                         durationMs = remaining,
                     )
                 }
+                return
             }
+            is SecretBannerStateHolder.BannerEvent.Hidden -> Unit
+        }
+
+        val tikTok = TikTokDownloadCoordinator.activeBannerIfValid(nowMs)
+        if (tikTok != null) {
+            val sig = "tiktok:${tikTok.id}:${tikTok.kind}:${tikTok.shortTitle}:${tikTok.status}"
+            if (renderedBannerSignature != sig || banner.visibility != View.VISIBLE) {
+                renderedBannerSignature = sig
+                val remaining = (tikTok.expiresAtMs - nowMs).coerceAtLeast(3_000L)
+                banner.showTikTokLink(
+                    SecretDecodeBannerView.BannerState.TikTokLink(
+                        key = tikTok.key,
+                        rawUrl = tikTok.rawUrl,
+                        shortTitle = tikTok.shortTitle,
+                        kind = tikTok.kind,
+                        status = tikTok.status,
+                        durationMs = remaining,
+                    )
+                )
+            }
+        } else if (banner.currentState() !is SecretDecodeBannerView.BannerState.SetupGuide) {
+            renderedBannerSignature = ""
+            banner.hide()
         }
     }
 
@@ -1327,7 +1489,7 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
     }
 
     private fun showGuideBanner(guide: SetupGuidance.SetupGuide) {
-        renderedBannerEventId = -1L
+        renderedBannerSignature = "guide:${guide.title}"
         host?.setMode(KeyboardHostLayout.HostMode.KEYBOARD)
         secretBannerView?.showGuide(guide)
     }
@@ -1342,12 +1504,13 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
                 secretMode = false
                 kv?.setSecretMode(false)
                 kv?.setComposing("")
+                EmoKeyboardCoachHub.reportMissingSetting(EmoKeyboardCoachHub.MissingSettingKind.SECRET_SETUP)
                 showGuideBanner(guide)
                 return
             }
             val targetName = secretTarget()?.first ?: contacts.keys.first()
             enterSecretModeFor(targetName)
-            checkClipboardForSecret(force = false)
+            checkClipboardForSecretAndMedia(force = false)
         } else {
             onSecretCancel()
         }
@@ -1456,6 +1619,12 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
     override fun onAssistant() {
         val guide = SetupGuidance.assistantGuide(this)
         if (guide != null) {
+            val missing = if (!AssistantSetup.isAccessibilityOn(this)) {
+                EmoKeyboardCoachHub.MissingSettingKind.ACCESSIBILITY
+            } else {
+                EmoKeyboardCoachHub.MissingSettingKind.MICROPHONE
+            }
+            EmoKeyboardCoachHub.reportMissingSetting(missing)
             showGuideBanner(guide)
             return
         }
@@ -1476,6 +1645,7 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
         if (!allowSuggest) return
         val summary = GeminiConfig.poolSummary(this)
         if (!GeminiConfig.hasKey(this) && summary.totalUserKeys == 0) {
+            EmoKeyboardCoachHub.reportMissingSetting(EmoKeyboardCoachHub.MissingSettingKind.API_KEY)
             Toast.makeText(
                 this,
                 AppLocale.pick(
@@ -1501,6 +1671,12 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
             .orEmpty()
 
         kv?.setAiReplyState(active = true, loading = true)
+        EmoKeyboardCoachHub.reportAiThinking(
+            sourceTag = "smart_reply",
+            boardTitle = "VABTECHE",
+            subtitleBanglish = "Chat reply vabteche... Flash-Lite mode e ready korchi ✨",
+            subtitleBangla = "চ্যাট রিপ্লাই ভাবছে... Flash-Lite মোডে তৈরি হচ্ছে ✨",
+        )
         GeminiCommandInterpreter.suggestChatReplies(
             ctx = this,
             incomingMessages = incoming,
@@ -1508,10 +1684,14 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
             draftText = draftBeforeCursor,
             isBanglaKeyboard = bangla
         ) { res ->
+            EmoKeyboardCoachHub.clearThinking("smart_reply")
             if (res.ok && res.replies.isNotEmpty()) {
                 kv?.setAiReplyState(active = true, loading = false, replies = res.replies)
             } else {
                 kv?.setAiReplyState(active = false)
+                if (EmoKeyboardCoachHub.currentMessage() == null) {
+                    EmoKeyboardCoachHub.reportAiError(res.errorEn, res.errorBn)
+                }
                 val errMsg = if (AppLocale.isBangla(this)) {
                     res.errorBn ?: "রিপ্লাই সাজেশন পাওয়া যায়নি"
                 } else {
@@ -1543,26 +1723,40 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
         val afk = AfkAutoChatAgent.state.value
         kv?.setAfkStatus(afk.enabled, afk.reasonDisplay(AppLocale.isBangla(this)))
         if (turningOn && ok) {
-            if (!AssistantSetup.isAccessibilityOn(this)) {
-                Toast.makeText(
-                    this,
-                    AppLocale.pick(
+            val summary = GeminiConfig.poolSummary(this)
+            when {
+                !AssistantSetup.isAccessibilityOn(this) -> {
+                    EmoKeyboardCoachHub.reportMissingSetting(EmoKeyboardCoachHub.MissingSettingKind.ACCESSIBILITY)
+                    Toast.makeText(
                         this,
-                        "AFK ON — enable EMO Accessibility Service to auto-read chats",
-                        "AFK চালু — চ্যাট অটো-পড়তে EMO Accessibility চালু করুন"
-                    ),
-                    Toast.LENGTH_LONG
-                ).show()
-            } else {
-                Toast.makeText(
-                    this,
-                    AppLocale.pick(
+                        AppLocale.pick(
+                            this,
+                            "AFK ON — enable EMO Accessibility Service to auto-read chats",
+                            "AFK চালু — চ্যাট অটো-পড়তে EMO Accessibility চালু করুন"
+                        ),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+                !GeminiConfig.hasKey(this) && summary.totalUserKeys == 0 -> {
+                    EmoKeyboardCoachHub.reportMissingSetting(EmoKeyboardCoachHub.MissingSettingKind.API_KEY)
+                }
+                else -> {
+                    EmoKeyboardCoachHub.reportSuccessOrReady(
+                        boardTitle = "AFK ON ✓",
+                        banglish = "AFK active! Msg ashlei Flash-Lite auto-reply dibe (${afk.reasonDisplay(false)})",
+                        bangla = "AFK চালু! মেসেজ এলেই Flash-Lite অটো-উত্তর দেবে (${afk.reasonDisplay(true)})",
+                        durationMs = 4_200L,
+                    )
+                    Toast.makeText(
                         this,
-                        "🤖 AFK Auto-Reply ON (${afk.reasonDisplay(false)})",
-                        "🤖 AFK অটো-রিপ্লাই চালু (${afk.reasonDisplay(true)})"
-                    ),
-                    Toast.LENGTH_SHORT
-                ).show()
+                        AppLocale.pick(
+                            this,
+                            "🤖 AFK Auto-Reply ON (${afk.reasonDisplay(false)})",
+                            "🤖 AFK অটো-রিপ্লাই চালু (${afk.reasonDisplay(true)})"
+                        ),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
             }
         }
         refreshStrip()
@@ -1572,6 +1766,81 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
         if (AfkAutoChatAgent.isEnabled()) {
             AfkAutoChatAgent.onUserTouchOrTyping(this)
         }
+    }
+
+    override fun onCoachFixAction(action: EmoKeyboardCoachHub.FixAction) {
+        when (action) {
+            EmoKeyboardCoachHub.FixAction.OPEN_API_VAULT -> {
+                val i = Intent(this, AssistantActivity::class.java)
+                    .putExtra(AssistantActivity.EXTRA_OPEN_API_VAULT, true)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                runCatching { startActivity(i) }
+            }
+            EmoKeyboardCoachHub.FixAction.OPEN_ASSISTANT_SETUP -> {
+                SetupGuidance.openAction(this, SetupGuidance.GuideAction.OPEN_ASSISTANT_SETUP, fromService = true)
+            }
+            EmoKeyboardCoachHub.FixAction.OPEN_ACCESSIBILITY -> {
+                val i = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                val opened = runCatching { startActivity(i) }.isSuccess
+                if (!opened) {
+                    SetupGuidance.openAction(this, SetupGuidance.GuideAction.OPEN_ASSISTANT_SETUP, fromService = true)
+                }
+            }
+            EmoKeyboardCoachHub.FixAction.OPEN_OVERLAY -> {
+                val i = Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:$packageName"),
+                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                val opened = runCatching { startActivity(i) }.isSuccess
+                if (!opened) {
+                    SetupGuidance.openAction(this, SetupGuidance.GuideAction.OPEN_ASSISTANT_SETUP, fromService = true)
+                }
+            }
+            EmoKeyboardCoachHub.FixAction.REQUEST_MIC -> {
+                SetupGuidance.openAction(this, SetupGuidance.GuideAction.REQUEST_VOICE_PERMISSION, fromService = true)
+            }
+            EmoKeyboardCoachHub.FixAction.OPEN_WIFI -> {
+                SetupGuidance.openAction(this, SetupGuidance.GuideAction.OPEN_WIFI_SETTINGS, fromService = true)
+            }
+            EmoKeyboardCoachHub.FixAction.OPEN_SECRET_SETTINGS -> {
+                SetupGuidance.openAction(this, SetupGuidance.GuideAction.OPEN_SECRET_SETTINGS, fromService = true)
+            }
+            EmoKeyboardCoachHub.FixAction.TOGGLE_AFK -> onAfkToggle()
+            EmoKeyboardCoachHub.FixAction.TRIGGER_AI_REPLY -> onAiReplyClick()
+            EmoKeyboardCoachHub.FixAction.START_VOICE -> onAssistant()
+            EmoKeyboardCoachHub.FixAction.OPEN_THEMES_COACH -> {
+                val i = Intent(this, com.example.MainActivity::class.java)
+                    .putExtra(com.example.MainActivity.EXTRA_OPEN_TAB, com.example.MainActivity.TAB_THEMES)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                runCatching { startActivity(i) }
+            }
+            EmoKeyboardCoachHub.FixAction.OPEN_UPDATES_HUB -> {
+                WebFeedRepository.markAllSeen(this)
+                val i = Intent(this, com.example.MainActivity::class.java)
+                    .putExtra(com.example.MainActivity.EXTRA_OPEN_TAB, com.example.MainActivity.TAB_HOME)
+                    .putExtra(com.example.MainActivity.EXTRA_OPEN_UPDATES, true)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                runCatching { startActivity(i) }
+            }
+            EmoKeyboardCoachHub.FixAction.OPEN_TIKTOK_MEDIA -> {
+                TikTokDownloadCoordinator.openSavedMedia(this)
+            }
+            EmoKeyboardCoachHub.FixAction.NONE -> Unit
+        }
+    }
+
+    override fun onCoachDismiss() {
+        EmoKeyboardCoachHub.dismissCurrent()
+        kv?.invalidate()
+    }
+
+    override fun onToolDrawerStyleChanged(style: ToolDrawerStyle) {
+        Toast.makeText(
+            this,
+            "✨ ${style.label(AppLocale.isBangla(this))}",
+            Toast.LENGTH_SHORT,
+        ).show()
     }
 
     override fun onVoice() {

@@ -216,11 +216,18 @@ class SecretMessagingUnitTest {
       up.recycle()
     }
 
-    // Idle mode: Lock quick action dispatches onSecretToggle
+    // Idle mode: Expand drawer and tap Lock quick action -> dispatches onSecretToggle
+    kv.setToolDrawerExpanded(true, animate = false)
+    kv.measure(
+      View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+      View.MeasureSpec.makeMeasureSpec(1400, View.MeasureSpec.AT_MOST)
+    )
+    kv.layout(0, 0, kv.measuredWidth, kv.measuredHeight)
     val secretActionRect = kv.stripQuickActionRects()[KeyboardView.QuickAction.SECRET]
     assertNotNull(secretActionRect)
     tap(secretActionRect!!.centerX(), secretActionRect.centerY())
     assertEquals(1, secretToggleCount)
+    kv.setToolDrawerExpanded(false, animate = false)
 
     // Secret Compose Header (empty buffer): Contact cycle pill + Exit pill
     kv.setSecretMode(true, "রহিম")

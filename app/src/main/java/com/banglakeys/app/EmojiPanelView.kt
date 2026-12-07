@@ -17,27 +17,38 @@ import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.banglakeys.app.robot.EmoForm
 import kotlin.math.min
 
 /**
- * Theme-synced, fixed-height Emoji Picker panel:
- *  - Top compact header showing active category title (+ Clear pill in Recent tab)
- *  - Responsive scrollable emoji grid (7+ columns in portrait, wider in landscape)
- *  - Bottom category bar: ABC (back) | 9 scrollable category tabs | Hold-to-repeat ⌫ Backspace
- *  - Long-press skin-tone variant overlay on supported People & Body emojis
+ * Theme-synced, fixed-height Emoji & Emo Stickers panel:
+ *  - Top bar: ABC (back) | Scrollable Emoji Categories or Sticker Packs | Hold-to-repeat ⌫ Backspace
+ *  - Header bar: Active category/pack title + compact hint + segmented [😀 Emoji | 🤖 Stickers] switch
+ *  - Responsive scrollable Emoji grid OR die-cut EMO Sticker grid synced to the active EMO robot
+ *  - Always-populated Recent tabs (Emoji & Stickers) reordering continuously by MRU usage
+ *  - Long-press skin-tone popup on People emojis; long-press Share/Caption card on Emo Stickers
  */
 class EmojiPanelView(
     context: Context,
     val repo: EmojiRepository = EmojiRepository(context),
+    val stickerRepo: EmoStickerRepository = EmoStickerRepository(context),
 ) : FrameLayout(context) {
+
+    enum class PanelTab {
+        EMOJI,
+        STICKERS,
+    }
 
     interface Listener {
         fun onBackToKeyboard()
         fun onEmojiSelected(emoji: String)
         fun onBackspace()
+        fun onStickerSelected(sticker: EmoStickerSpec, activeForm: EmoForm) {}
+        fun onShareSticker(sticker: EmoStickerSpec, activeForm: EmoForm) {}
     }
 
     var listener: Listener? = null
@@ -47,9 +58,15 @@ class EmojiPanelView(
     private fun dpF(v: Float): Float = v * d
 
     private var theme: KeyboardTheme = ThemeStore.resolve(context)
+    private var activeEmoForm: EmoForm = ThemeStore.resolveActiveEmoForm(context)
+    private var activeTab: PanelTab = PanelTab.EMOJI
     private var activeCategory: EmojiCategory =
         if (repo.hasRecents()) EmojiCategory.RECENT else EmojiCategory.SMILEYS
+    private var activeStickerPack: EmoStickerPack =
+        if (stickerRepo.hasRecents()) EmoStickerPack.RECENT else EmoStickerPack.MY_EMO
+
     private var colCount = computeCols(resources.displayMetrics.widthPixels)
+    private var stickerColCount = computeStickerCols(resources.displayMetrics.widthPixels)
     private var pendingRebuildOnLayout = false
 
     private fun computeCols(panelWidthPx: Int): Int {
@@ -57,10 +74,18 @@ class EmojiPanelView(
         return ((effectiveW - dp(12f)) / dp(46f)).coerceIn(7, 12)
     }
 
+    private fun computeStickerCols(panelWidthPx: Int): Int {
+        val effectiveW = if (panelWidthPx > 0) panelWidthPx else resources.displayMetrics.widthPixels
+        return ((effectiveW - dp(16f)) / dp(92f)).coerceIn(3, 6)
+    }
+
     private val rootCol: LinearLayout
     private val headerRow: LinearLayout
     private val categoryTitleView: TextView
     private val hintOrClearBtn: TextView
+    private val modeSwitchBox: LinearLayout
+    private val modeEmojiBtn: TextView
+    private val modeStickersBtn: TextView
     private val topDivider: View
     private val scrollView: ScrollView
     private val gridContainer: LinearLayout
@@ -73,7 +98,8 @@ class EmojiPanelView(
 
     private val toneScrim: FrameLayout
     private val toneCard: LinearLayout
-    private val tabButtons = LinkedHashMap<EmojiCategory, TextView>()
+    private val emojiTabButtons = LinkedHashMap<EmojiCategory, TextView>()
+    private val stickerTabButtons = LinkedHashMap<EmoStickerPack, TextView>()
 
     private val handler = Handler(Looper.getMainLooper())
     private var repeatActive = false
@@ -94,12 +120,12 @@ class EmojiPanelView(
         headerRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12f), dp(4f), dp(10f), dp(4f))
-            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(34f))
+            setPadding(dp(10f), dp(3f), dp(8f), dp(3f))
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(36f))
         }
 
         categoryTitleView = TextView(context).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -107,16 +133,54 @@ class EmojiPanelView(
         }
 
         hintOrClearBtn = TextView(context).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            minHeight = dp(26f)
-            setPadding(dp(9f), dp(2f), dp(9f), dp(2f))
+            minHeight = dp(24f)
+            setPadding(dp(6f), dp(1f), dp(6f), dp(1f))
             tag = "emoji_clear_recent_btn"
+        }
+
+        modeEmojiBtn = TextView(context).apply {
+            text = "😀 Emoji"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            maxLines = 1
+            minHeight = dp(26f)
+            setPadding(dp(8f), dp(2f), dp(8f), dp(2f))
+            tag = "emoji_mode_emoji_btn"
+            setOnClickListener { switchPanelTab(PanelTab.EMOJI) }
+        }
+
+        modeStickersBtn = TextView(context).apply {
+            text = "🤖 Stickers"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            maxLines = 1
+            minHeight = dp(26f)
+            setPadding(dp(8f), dp(2f), dp(8f), dp(2f))
+            tag = "emoji_mode_stickers_btn"
+            setOnClickListener { switchPanelTab(PanelTab.STICKERS) }
+        }
+
+        modeSwitchBox = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2f), dp(2f), dp(2f), dp(2f))
+            tag = "emoji_sticker_mode_switch"
+            layoutParams = LinearLayout.LayoutParams(
+                LayoutParams.WRAP_CONTENT,
+                dp(30f),
+            ).apply { marginStart = dp(6f) }
+            addView(modeEmojiBtn)
+            addView(modeStickersBtn)
         }
 
         headerRow.addView(categoryTitleView)
         headerRow.addView(hintOrClearBtn)
+        headerRow.addView(modeSwitchBox)
 
         topDivider = View(context).apply {
             layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(1f).coerceAtLeast(1))
@@ -124,7 +188,7 @@ class EmojiPanelView(
 
         gridContainer = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(6f), dp(4f), dp(6f), dp(6f))
+            setPadding(dp(6f), dp(4f), dp(6f), dp(12f))
         }
 
         scrollView = ScrollView(context).apply {
@@ -141,6 +205,7 @@ class EmojiPanelView(
         bottomBar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            tag = "emoji_top_bar"
             setPadding(dp(6f), dp(4f), dp(6f), dp(4f))
             layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(48f))
         }
@@ -185,8 +250,32 @@ class EmojiPanelView(
                 }
                 setOnClickListener { selectCategory(cat) }
             }
-            tabButtons[cat] = tabBtn
+            emojiTabButtons[cat] = tabBtn
             tabRow.addView(tabBtn)
+        }
+
+        for (pack in EmoStickerPack.values()) {
+            val packBtn = TextView(context).apply {
+                text = pack.icon
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+                gravity = Gravity.CENTER
+                minWidth = dp(42f)
+                minHeight = dp(38f)
+                setPadding(dp(8f), dp(2f), dp(8f), dp(2f))
+                contentDescription = pack.title(AppLocale.isBangla(context))
+                tag = "sticker_tab_${pack.id}"
+                visibility = View.GONE
+                layoutParams = LinearLayout.LayoutParams(
+                    LayoutParams.WRAP_CONTENT,
+                    dp(38f)
+                ).apply {
+                    marginStart = dp(2f)
+                    marginEnd = dp(2f)
+                }
+                setOnClickListener { selectStickerPack(pack) }
+            }
+            stickerTabButtons[pack] = packBtn
+            tabRow.addView(packBtn)
         }
 
         tabScroll = HorizontalScrollView(context).apply {
@@ -234,17 +323,17 @@ class EmojiPanelView(
         bottomBar.addView(tabScroll)
         bottomBar.addView(backspaceBtn)
 
+        rootCol.addView(bottomBar)
+        rootCol.addView(bottomDivider)
         rootCol.addView(headerRow)
         rootCol.addView(topDivider)
         rootCol.addView(scrollView)
-        rootCol.addView(bottomDivider)
-        rootCol.addView(bottomBar)
         addView(rootCol)
 
         toneCard = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(dp(8f), dp(6f), dp(8f), dp(6f))
+            setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
             elevation = dpF(8f)
             layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
                 gravity = Gravity.CENTER
@@ -271,8 +360,10 @@ class EmojiPanelView(
         super.onSizeChanged(w, h, oldw, oldh)
         if (w > 0) {
             val newCols = computeCols(w)
-            if (newCols != colCount || gridContainer.childCount == 0) {
+            val newStickerCols = computeStickerCols(w)
+            if (newCols != colCount || newStickerCols != stickerColCount || gridContainer.childCount == 0) {
                 colCount = newCols
+                stickerColCount = newStickerCols
                 if (!pendingRebuildOnLayout) {
                     pendingRebuildOnLayout = true
                     post {
@@ -296,34 +387,75 @@ class EmojiPanelView(
 
     fun reloadTheme() {
         theme = ThemeStore.resolve(context)
+        activeEmoForm = ThemeStore.resolveActiveEmoForm(context)
         applyThemeColors()
         renderAll()
     }
 
-    fun openPanel(preferredCategory: EmojiCategory? = null) {
+    fun openPanel(preferredCategory: EmojiCategory? = null, preferredTab: PanelTab = PanelTab.EMOJI) {
         repo.reload()
+        stickerRepo.reload()
+        activeEmoForm = ThemeStore.resolveActiveEmoForm(context)
         dismissTonePopup()
         val w = if (width > 0) width else resources.displayMetrics.widthPixels
         colCount = computeCols(w)
+        stickerColCount = computeStickerCols(w)
+        activeTab = preferredTab
         activeCategory = preferredCategory
             ?: if (repo.hasRecents()) EmojiCategory.RECENT else EmojiCategory.SMILEYS
+        if (preferredTab == PanelTab.STICKERS && stickerRepo.hasRecents()) {
+            activeStickerPack = EmoStickerPack.RECENT
+        }
         renderAll()
         scrollView.scrollTo(0, 0)
         scrollView.post {
             scrollView.scrollTo(0, 0)
             gridContainer.requestLayout()
             scrollView.requestLayout()
-            tabButtons[activeCategory]?.let { btn ->
+            val selectedTabView = if (activeTab == PanelTab.STICKERS) {
+                stickerTabButtons[activeStickerPack]
+            } else {
+                emojiTabButtons[activeCategory]
+            }
+            selectedTabView?.let { btn ->
                 val targetX = (btn.left - (tabScroll.width - btn.width) / 2).coerceAtLeast(0)
                 tabScroll.scrollTo(targetX, 0)
             }
         }
     }
 
+    fun currentPanelTab(): PanelTab = activeTab
+
     fun currentCategory(): EmojiCategory = activeCategory
+
+    fun currentStickerPack(): EmoStickerPack = activeStickerPack
+
+    fun switchPanelTab(tab: PanelTab) {
+        dismissTonePopup()
+        if (activeTab == tab) return
+        activeTab = tab
+        if (tab == PanelTab.STICKERS) {
+            stickerRepo.reload()
+            activeEmoForm = ThemeStore.resolveActiveEmoForm(context)
+        } else {
+            repo.reload()
+        }
+        scrollView.scrollTo(0, 0)
+        renderAll()
+        tabScroll.post {
+            val btn = if (tab == PanelTab.STICKERS) stickerTabButtons[activeStickerPack] else emojiTabButtons[activeCategory]
+            if (btn != null) {
+                val targetX = (btn.left - (tabScroll.width - btn.width) / 2).coerceAtLeast(0)
+                tabScroll.scrollTo(targetX, 0)
+            } else {
+                tabScroll.scrollTo(0, 0)
+            }
+        }
+    }
 
     fun selectCategory(category: EmojiCategory) {
         dismissTonePopup()
+        activeTab = PanelTab.EMOJI
         if (category == EmojiCategory.RECENT) {
             repo.reload()
         }
@@ -332,7 +464,27 @@ class EmojiPanelView(
             scrollView.scrollTo(0, 0)
         }
         renderAll()
-        tabButtons[category]?.let { btn ->
+        emojiTabButtons[category]?.let { btn ->
+            tabScroll.post {
+                val targetX = (btn.left - (tabScroll.width - btn.width) / 2).coerceAtLeast(0)
+                tabScroll.smoothScrollTo(targetX, 0)
+            }
+        }
+    }
+
+    fun selectStickerPack(pack: EmoStickerPack) {
+        dismissTonePopup()
+        activeTab = PanelTab.STICKERS
+        activeEmoForm = ThemeStore.resolveActiveEmoForm(context)
+        if (pack == EmoStickerPack.RECENT) {
+            stickerRepo.reload()
+        }
+        if (activeStickerPack != pack) {
+            activeStickerPack = pack
+            scrollView.scrollTo(0, 0)
+        }
+        renderAll()
+        stickerTabButtons[pack]?.let { btn ->
             tabScroll.post {
                 val targetX = (btn.left - (tabScroll.width - btn.width) / 2).coerceAtLeast(0)
                 tabScroll.smoothScrollTo(targetX, 0)
@@ -355,8 +507,10 @@ class EmojiPanelView(
     private fun panelBgColor(): Int =
         if (needsDarkSurface) 0xEB15171E.toInt() else theme.bg
 
-    private fun cellFillColor(): Int =
-        if (needsDarkSurface) 0x00000000 else 0x00000000
+    private fun cellFillColor(): Int = 0x00000000
+
+    private fun stickerCardFillColor(): Int =
+        if (needsDarkSurface) 0x33FFFFFF else mixColor(theme.bg, theme.fn, 0.55f)
 
     private fun cardSurfaceColor(): Int =
         if (needsDarkSurface) 0xF0242733.toInt() else theme.popup
@@ -389,6 +543,13 @@ class EmojiPanelView(
         backspaceBtn.setTextColor(theme.text)
         backspaceBtn.background = pillRipple(theme.actionBg, strokeColor(), 10f)
 
+        modeSwitchBox.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dpF(15f)
+            setColor(if (needsDarkSurface) 0x26FFFFFF else mixColor(theme.bg, theme.fn, 0.65f))
+            setStroke(dp(1f).coerceAtLeast(1), withAlpha(strokeColor(), 160))
+        }
+
         toneScrim.setBackgroundColor(0x66000000)
         toneCard.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
@@ -406,31 +567,45 @@ class EmojiPanelView(
 
     private fun renderHeader() {
         val isBn = AppLocale.isBangla(context)
-        categoryTitleView.text = activeCategory.title(isBn)
-        tabButtons.forEach { (cat, btn) ->
-            btn.contentDescription = cat.title(isBn)
+        modeEmojiBtn.text = if (isBn) "😀 ইমোজি" else "😀 Emoji"
+        modeStickersBtn.text = if (isBn) "🤖 স্টিকার" else "🤖 Stickers"
+
+        val emojiSelected = activeTab == PanelTab.EMOJI
+        modeEmojiBtn.background = if (emojiSelected) {
+            pillRipple(theme.accent, 0, 13f)
+        } else {
+            pillRipple(0x00000000, 0, 13f)
         }
-        when {
-            activeCategory == EmojiCategory.RECENT && repo.hasRecents() -> {
-                hintOrClearBtn.visibility = View.VISIBLE
-                hintOrClearBtn.text = if (isBn) "মুছুন" else "Clear"
-                hintOrClearBtn.setTextColor(theme.accent)
-                hintOrClearBtn.background = pillRipple(theme.actionBg, strokeColor(), 8f)
-                hintOrClearBtn.setOnClickListener {
-                    repo.clearRecents()
-                    renderHeader()
-                    renderGrid()
-                }
+        modeEmojiBtn.setTextColor(if (emojiSelected) theme.onAccent else theme.hint)
+
+        val stickersSelected = activeTab == PanelTab.STICKERS
+        modeStickersBtn.background = if (stickersSelected) {
+            pillRipple(theme.accent, 0, 13f)
+        } else {
+            pillRipple(0x00000000, 0, 13f)
+        }
+        modeStickersBtn.setTextColor(if (stickersSelected) theme.onAccent else theme.hint)
+
+        if (activeTab == PanelTab.STICKERS) {
+            categoryTitleView.text = activeStickerPack.title(isBn)
+            stickerTabButtons.forEach { (pack, btn) ->
+                btn.contentDescription = pack.title(isBn)
             }
-            activeCategory == EmojiCategory.PEOPLE -> {
+            hintOrClearBtn.visibility = View.GONE
+            hintOrClearBtn.setOnClickListener(null)
+        } else {
+            categoryTitleView.text = activeCategory.title(isBn)
+            emojiTabButtons.forEach { (cat, btn) ->
+                btn.contentDescription = cat.title(isBn)
+            }
+            if (activeCategory == EmojiCategory.PEOPLE) {
                 hintOrClearBtn.visibility = View.VISIBLE
-                hintOrClearBtn.text = if (isBn) "রঙের জন্য চেপে ধরুন" else "Hold for skin tone"
+                hintOrClearBtn.text = if (isBn) "রঙ: চেপে ধরুন" else "Hold: tone"
                 hintOrClearBtn.setTextColor(theme.hint)
                 hintOrClearBtn.background = null
                 hintOrClearBtn.setOnClickListener(null)
                 hintOrClearBtn.isClickable = false
-            }
-            else -> {
+            } else {
                 hintOrClearBtn.visibility = View.GONE
                 hintOrClearBtn.setOnClickListener(null)
             }
@@ -438,18 +613,42 @@ class EmojiPanelView(
     }
 
     private fun renderTabs() {
-        for ((cat, btn) in tabButtons) {
-            val selected = cat == activeCategory
-            btn.background = if (selected) {
-                pillRipple(theme.badgeBg, theme.accent, 10f, 1.4f)
-            } else {
-                pillRipple(0x00000000, 0, 10f)
+        val isStickers = activeTab == PanelTab.STICKERS
+        for ((cat, btn) in emojiTabButtons) {
+            btn.visibility = if (isStickers) View.GONE else View.VISIBLE
+            if (!isStickers) {
+                val selected = cat == activeCategory
+                btn.background = if (selected) {
+                    pillRipple(theme.badgeBg, theme.accent, 10f, 1.4f)
+                } else {
+                    pillRipple(0x00000000, 0, 10f)
+                }
+                btn.alpha = if (selected) 1f else 0.72f
             }
-            btn.alpha = if (selected) 1f else 0.72f
+        }
+        for ((pack, btn) in stickerTabButtons) {
+            btn.visibility = if (isStickers) View.VISIBLE else View.GONE
+            if (isStickers) {
+                val selected = pack == activeStickerPack
+                btn.background = if (selected) {
+                    pillRipple(theme.badgeBg, theme.accent, 10f, 1.4f)
+                } else {
+                    pillRipple(0x00000000, 0, 10f)
+                }
+                btn.alpha = if (selected) 1f else 0.72f
+            }
         }
     }
 
     private fun renderGrid() {
+        if (activeTab == PanelTab.STICKERS) {
+            renderStickerGrid()
+        } else {
+            renderEmojiGrid()
+        }
+    }
+
+    private fun renderEmojiGrid() {
         gridContainer.removeAllViews()
         val items = repo.emojisFor(activeCategory)
 
@@ -550,9 +749,106 @@ class EmojiPanelView(
         scrollView.requestLayout()
     }
 
+    private fun renderStickerGrid() {
+        gridContainer.removeAllViews()
+        val items = stickerRepo.stickersFor(activeStickerPack)
+        val cols = stickerColCount.coerceAtLeast(3)
+        val currentForm = activeEmoForm
+        val immediateCount = cols * 2
+
+        val cardBgTemplate = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dpF(14f)
+            setColor(stickerCardFillColor())
+            setStroke(dp(1f).coerceAtLeast(1), withAlpha(strokeColor(), 95))
+        }
+        val pressColorList = ColorStateList.valueOf(theme.press)
+
+        var i = 0
+        while (i < items.size) {
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LayoutParams.MATCH_PARENT,
+                    LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(6f) }
+            }
+            for (c in 0 until cols) {
+                val idx = i + c
+                if (idx < items.size) {
+                    val spec = items[idx]
+                    val resolvedForm = spec.resolveForm(currentForm)
+                    val renderKey = EmoStickerRenderer.cacheKey(spec, resolvedForm, 168)
+                    val bgCopy = cardBgTemplate.constantState?.newDrawable()?.mutate() ?: cardBgTemplate
+
+                    val tile = LinearLayout(context).apply {
+                        orientation = LinearLayout.VERTICAL
+                        gravity = Gravity.CENTER
+                        setPadding(dp(4f), dp(4f), dp(4f), dp(4f))
+                        isClickable = true
+                        isFocusable = true
+                        contentDescription = "${spec.captionText} ${spec.titleBn}"
+                        tag = "sticker_cell_${activeStickerPack.id}_$idx"
+                        background = RippleDrawable(pressColorList, bgCopy, null)
+                        layoutParams = LinearLayout.LayoutParams(0, dp(88f), 1f).apply {
+                            marginStart = dp(3f)
+                            marginEnd = dp(3f)
+                        }
+                    }
+
+                    val artView = ImageView(context).apply {
+                        scaleType = ImageView.ScaleType.FIT_CENTER
+                        contentDescription = null
+                        tag = renderKey
+                        layoutParams = LinearLayout.LayoutParams(
+                            LayoutParams.MATCH_PARENT,
+                            LayoutParams.MATCH_PARENT,
+                        )
+                    }
+
+                    val cached = EmoStickerRenderer.cachedThumbnail(spec, currentForm, 168)
+                    if (cached != null) {
+                        artView.setImageBitmap(cached)
+                    } else if (idx < immediateCount) {
+                        artView.setImageBitmap(EmoStickerRenderer.getOrRenderThumbnail(spec, currentForm, 168))
+                    } else {
+                        EmoStickerRenderer.loadThumbnailAsync(spec, currentForm, 168) { bmp ->
+                            if (artView.tag == renderKey) {
+                                artView.setImageBitmap(bmp)
+                            }
+                        }
+                    }
+
+                    tile.addView(artView)
+                    tile.setOnClickListener {
+                        stickerRepo.recordRecent(spec.id)
+                        listener?.onStickerSelected(spec, currentForm)
+                    }
+                    tile.setOnLongClickListener {
+                        showStickerActionPopup(spec, currentForm)
+                        true
+                    }
+                    row.addView(tile)
+                } else {
+                    row.addView(View(context).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, dp(88f), 1f).apply {
+                            marginStart = dp(3f)
+                            marginEnd = dp(3f)
+                        }
+                    })
+                }
+            }
+            gridContainer.addView(row)
+            i += cols
+        }
+        gridContainer.requestLayout()
+        scrollView.requestLayout()
+    }
+
     private fun showTonePopup(emoji: String) {
         val variants = repo.skinToneVariants(emoji)
         if (variants.isEmpty()) return
+        toneCard.orientation = LinearLayout.HORIZONTAL
         toneCard.removeAllViews()
 
         val current = repo.preferredEmoji(emoji)
@@ -591,6 +887,92 @@ class EmojiPanelView(
             }
             toneCard.addView(btn)
         }
+        toneScrim.visibility = View.VISIBLE
+    }
+
+    private fun showStickerActionPopup(spec: EmoStickerSpec, activeForm: EmoForm) {
+        val isBn = AppLocale.isBangla(context)
+        val resolved = spec.resolveForm(activeForm)
+        toneCard.orientation = LinearLayout.VERTICAL
+        toneCard.removeAllViews()
+
+        val previewRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2f), dp(2f), dp(2f), dp(8f))
+        }
+        val thumb = ImageView(context).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = null
+            setImageBitmap(EmoStickerRenderer.getOrRenderThumbnail(spec, activeForm, 168))
+            layoutParams = LinearLayout.LayoutParams(dp(56f), dp(56f)).apply {
+                marginEnd = dp(10f)
+            }
+        }
+        val titleCol = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        titleCol.addView(TextView(context).apply {
+            text = spec.fallbackText
+            setTextColor(theme.text)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.DEFAULT_BOLD
+        })
+        titleCol.addView(TextView(context).apply {
+            text = if (isBn) "${resolved.badge} ${resolved.titleBn}" else "${resolved.badge} ${resolved.titleEn}"
+            setTextColor(theme.hint)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+        })
+        previewRow.addView(thumb)
+        previewRow.addView(titleCol)
+        toneCard.addView(previewRow)
+
+        val btnRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+
+        val shareBtn = TextView(context).apply {
+            text = if (isBn) "📤 ইমেজ শেয়ার" else "📤 Share Image"
+            setTextColor(theme.onAccent)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            minHeight = dp(40f)
+            setPadding(dp(12f), dp(6f), dp(12f), dp(6f))
+            background = pillRipple(theme.accent, theme.accent, 11f)
+            tag = "sticker_action_share"
+            layoutParams = LinearLayout.LayoutParams(
+                LayoutParams.WRAP_CONTENT,
+                LayoutParams.WRAP_CONTENT,
+            ).apply { marginEnd = dp(8f) }
+            setOnClickListener {
+                stickerRepo.recordRecent(spec.id)
+                dismissTonePopup()
+                listener?.onShareSticker(spec, activeForm)
+            }
+        }
+
+        val captionBtn = TextView(context).apply {
+            text = if (isBn) "💬 ক্যাপশন পাঠান" else "💬 Send Caption"
+            setTextColor(theme.text)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            minHeight = dp(40f)
+            setPadding(dp(12f), dp(6f), dp(12f), dp(6f))
+            background = pillRipple(theme.actionBg, strokeColor(), 11f)
+            tag = "sticker_action_caption"
+            setOnClickListener {
+                stickerRepo.recordRecent(spec.id)
+                dismissTonePopup()
+                listener?.onEmojiSelected(spec.fallbackText)
+            }
+        }
+
+        btnRow.addView(shareBtn)
+        btnRow.addView(captionBtn)
+        toneCard.addView(btnRow)
         toneScrim.visibility = View.VISIBLE
     }
 

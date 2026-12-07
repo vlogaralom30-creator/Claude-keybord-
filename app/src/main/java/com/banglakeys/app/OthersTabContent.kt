@@ -406,6 +406,9 @@ fun OthersTabContent(
       }
     }
 
+    // 5.5 Website Feed & Custom Domain Sync Card
+    WebFeedPortalSettingsCard(isBn = isBn)
+
     // 6. Keyboard Verified Info Card (no secret cipher details exposed)
     KeyboardInfoCard(isBn = isBn)
 

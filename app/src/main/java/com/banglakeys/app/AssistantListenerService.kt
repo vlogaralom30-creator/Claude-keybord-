@@ -708,6 +708,12 @@ class AssistantListenerService : Service() {
 
         if (GeminiConfig.hasKey(applicationContext) && queryText.isNotBlank()) {
             geminiInFlight = true
+            EmoKeyboardCoachHub.reportAiThinking(
+                sourceTag = "jarvis",
+                boardTitle = "JARVIS...",
+                subtitleBanglish = "Jarvis vabteche: \"${queryText.take(28)}\"",
+                subtitleBangla = "Jarvis ভাবছে: \"${queryText.take(28)}\"",
+            )
             overlay.render(
                 CommandOverlayManager.OverlayState.Listening(
                     partialText = AppLocale.pick(this, "Jarvis thinking…", "Jarvis বুঝছে…"),
@@ -724,6 +730,7 @@ class AssistantListenerService : Service() {
                 history = JarvisConversationMemory.snapshot()
             ) { outcome ->
                 geminiInFlight = false
+                EmoKeyboardCoachHub.clearThinking("jarvis")
                 if (!running) return@interpretJarvisTurn
                 when (outcome) {
                     is GeminiCommandInterpreter.JarvisTurnOutcome.Tasks -> {

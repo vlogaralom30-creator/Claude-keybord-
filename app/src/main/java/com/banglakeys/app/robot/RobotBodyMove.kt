@@ -183,6 +183,8 @@ data class RobotBodyPose(
     val abilityGlow: Float = 0f,
     val phaseAlpha: Float = 1f,
     val secondaryMotionPhase: Float = 0f,
+    val boardTitle: String? = null,
+    val boardAccentHex: Int = 0,
 )
 
 /**
@@ -929,6 +931,8 @@ object RobotBodyMotionEngine {
             abilityGlow = mix(a.abilityGlow, b.abilityGlow),
             phaseAlpha = mix(a.phaseAlpha, b.phaseAlpha),
             secondaryMotionPhase = b.secondaryMotionPhase,
+            boardTitle = if (k < 0.5f) a.boardTitle else b.boardTitle,
+            boardAccentHex = if (k < 0.5f) a.boardAccentHex else b.boardAccentHex,
         )
     }
 }

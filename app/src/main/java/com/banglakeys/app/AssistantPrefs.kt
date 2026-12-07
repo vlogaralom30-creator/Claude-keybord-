@@ -62,6 +62,18 @@ object AssistantPrefs {
     private const val KEY_JARVIS_FOLLOWUP_LISTEN = "jarvis_followup_listen_enabled"
     private const val KEY_JARVIS_VOICE_STYLE = "jarvis_voice_style"
     private const val KEY_JARVIS_SPEECH_RATE = "jarvis_speech_rate"
+    private const val KEY_FAST_AI_MODE = "fast_ai_mode_enabled"
+    private const val KEY_EMO_KEYBOARD_COACH = "emo_keyboard_coach_enabled"
+    private const val KEY_TOOL_DRAWER_STYLE = "tool_drawer_style"
+    private const val KEY_TOOL_DRAWER_AUTO_CLOSE = "tool_drawer_auto_close"
+    private const val KEY_FEED_BASE_URL = "web_feed_base_url"
+    private const val KEY_FEED_CACHE_JSON = "web_feed_cache_json"
+    private const val KEY_FEED_ETAG = "web_feed_etag"
+    private const val KEY_FEED_LAST_CHECK_MS = "web_feed_last_check_ms"
+    private const val KEY_FEED_SEEN_SIG = "web_feed_seen_signature"
+    private const val KEY_FEED_NOTIFY_IN_KEYBOARD = "web_feed_notify_in_keyboard"
+
+    const val DEFAULT_FEED_BASE_URL = "https://wondrous-klepon-e2e6bb.netlify.app"
 
     const val MIN_FLOW_TIMEOUT_SEC = 2
     const val MAX_FLOW_TIMEOUT_SEC = 15
@@ -370,5 +382,90 @@ object AssistantPrefs {
 
     fun setJarvisSpeechRate(ctx: Context, rate: Float) {
         prefs(ctx).edit().putFloat(KEY_JARVIS_SPEECH_RATE, rate.coerceIn(0.75f, 1.35f)).apply()
+    }
+
+    /** Fast Flash-Lite first + zero thinking delay for low-latency Auto-Reply, Smart Replies, and Jarvis. */
+    fun fastAiModeEnabled(ctx: Context): Boolean =
+        prefs(ctx).getBoolean(KEY_FAST_AI_MODE, true)
+
+    fun setFastAiModeEnabled(ctx: Context, enabled: Boolean) {
+        prefs(ctx).edit().putBoolean(KEY_FAST_AI_MODE, enabled).apply()
+    }
+
+    /** Live Keyboard EMO Board + Scrolling Subtitles + App-Matched Coach Tips. */
+    fun emoKeyboardCoachEnabled(ctx: Context): Boolean =
+        prefs(ctx).getBoolean(KEY_EMO_KEYBOARD_COACH, true)
+
+    fun setEmoKeyboardCoachEnabled(ctx: Context, enabled: Boolean) {
+        prefs(ctx).edit().putBoolean(KEY_EMO_KEYBOARD_COACH, enabled).apply()
+    }
+
+    /** Preferred expandable Extra Tools Drawer style (Top Bar, Bottom Sheet, Side Rail, Floating Deck). */
+    fun toolDrawerStyle(ctx: Context): ToolDrawerStyle =
+        ToolDrawerStyle.fromId(prefs(ctx).getString(KEY_TOOL_DRAWER_STYLE, ToolDrawerStyle.TOP_BAR.id))
+
+    fun setToolDrawerStyle(ctx: Context, style: ToolDrawerStyle) {
+        prefs(ctx).edit().putString(KEY_TOOL_DRAWER_STYLE, style.id).apply()
+    }
+
+    /** Whether tapping an overlay/momentary tool automatically collapses the drawer. */
+    fun toolDrawerAutoClose(ctx: Context): Boolean =
+        prefs(ctx).getBoolean(KEY_TOOL_DRAWER_AUTO_CLOSE, true)
+
+    fun setToolDrawerAutoClose(ctx: Context, enabled: Boolean) {
+        prefs(ctx).edit().putBoolean(KEY_TOOL_DRAWER_AUTO_CLOSE, enabled).apply()
+    }
+
+    /** Custom or default Netlify portal base URL (editable in app settings when domain updates). */
+    fun webFeedBaseUrl(ctx: Context): String =
+        prefs(ctx).getString(KEY_FEED_BASE_URL, DEFAULT_FEED_BASE_URL)
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+            ?: DEFAULT_FEED_BASE_URL
+
+    fun setWebFeedBaseUrl(ctx: Context, url: String?) {
+        val cleaned = url?.trim().orEmpty()
+        prefs(ctx).edit().apply {
+            if (cleaned.isBlank()) remove(KEY_FEED_BASE_URL)
+            else putString(KEY_FEED_BASE_URL, cleaned)
+        }.apply()
+    }
+
+    fun webFeedCacheJson(ctx: Context): String? =
+        prefs(ctx).getString(KEY_FEED_CACHE_JSON, null)?.takeIf { it.isNotBlank() }
+
+    fun setWebFeedCacheJson(ctx: Context, raw: String?) {
+        prefs(ctx).edit().apply {
+            if (raw.isNullOrBlank()) remove(KEY_FEED_CACHE_JSON)
+            else putString(KEY_FEED_CACHE_JSON, raw)
+        }.apply()
+    }
+
+    fun webFeedEtag(ctx: Context): String =
+        prefs(ctx).getString(KEY_FEED_ETAG, "") ?: ""
+
+    fun setWebFeedEtag(ctx: Context, etag: String) {
+        prefs(ctx).edit().putString(KEY_FEED_ETAG, etag).apply()
+    }
+
+    fun webFeedLastCheckMs(ctx: Context): Long =
+        prefs(ctx).getLong(KEY_FEED_LAST_CHECK_MS, 0L)
+
+    fun setWebFeedLastCheckMs(ctx: Context, timeMs: Long) {
+        prefs(ctx).edit().putLong(KEY_FEED_LAST_CHECK_MS, timeMs).apply()
+    }
+
+    fun webFeedSeenSignature(ctx: Context): String =
+        prefs(ctx).getString(KEY_FEED_SEEN_SIG, "") ?: ""
+
+    fun setWebFeedSeenSignature(ctx: Context, sig: String) {
+        prefs(ctx).edit().putString(KEY_FEED_SEEN_SIG, sig).apply()
+    }
+
+    fun webFeedNotifyInKeyboard(ctx: Context): Boolean =
+        prefs(ctx).getBoolean(KEY_FEED_NOTIFY_IN_KEYBOARD, true)
+
+    fun setWebFeedNotifyInKeyboard(ctx: Context, enabled: Boolean) {
+        prefs(ctx).edit().putBoolean(KEY_FEED_NOTIFY_IN_KEYBOARD, enabled).apply()
     }
 }

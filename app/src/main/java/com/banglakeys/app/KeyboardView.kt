@@ -101,6 +101,9 @@ class KeyboardView(context: Context) : View(context) {
         fun onAiReplyDismiss() {}
         fun onAfkToggle() {}
         fun onKeyInteractionForAfk() {}
+        fun onCoachFixAction(action: EmoKeyboardCoachHub.FixAction) {}
+        fun onCoachDismiss() {}
+        fun onToolDrawerStyleChanged(style: ToolDrawerStyle) {}
     }
 
     var listener: Listener? = null
@@ -109,6 +112,7 @@ class KeyboardView(context: Context) : View(context) {
     private class Box(val key: Key, val rect: RectF)
 
     private sealed class StripHit {
+        object ExpandToggle : StripHit()
         object Composing : StripHit()
         object NoteCancel : StripHit()
         object NoteSave : StripHit()
@@ -118,6 +122,8 @@ class KeyboardView(context: Context) : View(context) {
         object AiReplyBtn : StripHit()
         object AiReplyCancel : StripHit()
         object AfkToggle : StripHit()
+        object CoachFix : StripHit()
+        object CoachDismiss : StripHit()
         data class AiChoice(val index: Int) : StripHit()
         data class Word(val index: Int) : StripHit()
         data class Action(val action: QuickAction) : StripHit()
@@ -126,7 +132,9 @@ class KeyboardView(context: Context) : View(context) {
     private class Ptr(
         var box: Box?,
         val inStrip: Boolean,
-        var stripHit: StripHit? = null
+        var stripHit: StripHit? = null,
+        val inDrawer: Boolean = false,
+        var drawerHit: KeyboardToolDrawerRenderer.Hit? = null,
     ) {
         var consumed = false
         var runnable: Runnable? = null
@@ -152,6 +160,7 @@ class KeyboardView(context: Context) : View(context) {
     private var noteEditMode = false
     private var secretMode = false
     private var secretContact: String? = null
+    private var expandToggleRect = RectF()
     private var composingRect = RectF()
     private var noteCancelRect = RectF()
     private var noteSaveRect = RectF()
@@ -163,6 +172,10 @@ class KeyboardView(context: Context) : View(context) {
     private var aiReplyStatusRect = RectF()
     private var aiReplyChoiceRects: List<RectF> = emptyList()
     private var afkToggleRect = RectF()
+    private var coachBannerRect = RectF()
+    private var coachFixRect = RectF()
+    private var coachDismissRect = RectF()
+    private var lastCoachStripSig = ""
     private var suggestionRects: List<RectF> = emptyList()
     private var quickActionRects: LinkedHashMap<QuickAction, RectF> = LinkedHashMap()
     private var stripDirty = true
@@ -197,6 +210,7 @@ class KeyboardView(context: Context) : View(context) {
     private val path = Path()
     private val popupRect = RectF()
     private val fx = KeyEffects(d)
+    private val toolDrawer = KeyboardToolDrawerRenderer(d, fontD)
 
     private var bgC = 0
     private var keyC = 0
@@ -249,6 +263,7 @@ class KeyboardView(context: Context) : View(context) {
     private val innerRect = RectF()
 
     private val stripH: Float get() = 48f * d
+    private val stripTopY: Float get() = toolDrawer.topOffsetPx()
     private val vPad: Float get() = 4f * d
     private val hPad: Float get() = 3f * d
     private val gap: Float get() = 3.2f * d * gapScale
@@ -375,8 +390,63 @@ class KeyboardView(context: Context) : View(context) {
 
     fun stripSuggestionRects(): List<RectF> = suggestionRects.map { RectF(it) }
 
-    fun stripQuickActionRects(): Map<QuickAction, RectF> =
-        quickActionRects.mapValues { RectF(it.value) }
+    fun stripExpandToggleRect(): RectF = RectF(expandToggleRect)
+
+    fun stripQuickActionRects(): Map<QuickAction, RectF> {
+        val out = LinkedHashMap<QuickAction, RectF>(quickActionRects.size + 8)
+        for ((k, v) in quickActionRects) out[k] = RectF(v)
+        if (toolDrawer.isVisible()) {
+            for ((item, rect) in toolDrawer.tileRectsSnapshot()) {
+                toQuickAction(item)?.let { qa ->
+                    out.putIfAbsent(qa, RectF(rect))
+                }
+            }
+        }
+        return out
+    }
+
+    fun setToolDrawerExpanded(expanded: Boolean, animate: Boolean = isAttachedToWindow) {
+        toolDrawer.setExpanded(expanded, animate = animate)
+        stripDirty = true
+        if (toolDrawer.style == ToolDrawerStyle.TOP_BAR) {
+            requestLayout()
+        }
+        if (width > 0) {
+            layoutKeys()
+            updateStripRects()
+        }
+        invalidate()
+    }
+
+    fun isToolDrawerExpanded(): Boolean = toolDrawer.expanded
+
+    fun setToolDrawerStyle(style: ToolDrawerStyle) {
+        if (toolDrawer.style != style) {
+            toolDrawer.style = style
+            AssistantPrefs.setToolDrawerStyle(context, style)
+            stripDirty = true
+            requestLayout()
+            if (width > 0) {
+                layoutKeys()
+                updateStripRects()
+            }
+            invalidate()
+        }
+    }
+
+    fun getToolDrawerStyle(): ToolDrawerStyle = toolDrawer.style
+
+    fun cycleToolDrawerStyle() {
+        val next = toolDrawer.style.next()
+        setToolDrawerStyle(next)
+        listener?.onToolDrawerStyleChanged(next)
+    }
+
+    fun drawerStyleChipRectForTest(): RectF = toolDrawer.styleChipRectSnapshot()
+
+    fun drawerContainerRectForTest(): RectF = toolDrawer.containerRectSnapshot()
+
+    fun drawerCloseRectForTest(): RectF = toolDrawer.closeRectSnapshot()
 
     fun setEmoPrivacyMode(restricted: Boolean) {
         emoAnimator.privacyMode = restricted
@@ -464,6 +534,7 @@ class KeyboardView(context: Context) : View(context) {
 
     private fun applyTheme() {
         refreshSizingPrefs()
+        toolDrawer.style = AssistantPrefs.toolDrawerStyle(context)
         val t = ThemeStore.resolve(context)
         theme = t
         fx.kind = KeyEffects.kindFor(t)
@@ -581,7 +652,7 @@ class KeyboardView(context: Context) : View(context) {
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
-        val h = (stripH + vPad * 2 + rowH() * max(rows.size, 1)).toInt()
+        val h = (stripTopY + stripH + vPad * 2 + rowH() * max(rows.size, 1)).toInt()
         setMeasuredDimension(w, h)
     }
 
@@ -602,15 +673,20 @@ class KeyboardView(context: Context) : View(context) {
             return
         }
         val rh = rowH()
+        val sideInset = toolDrawer.sideRailInsetPx(w)
+        val leftBound = hPad + sideInset
+        val rightBound = (w - hPad).coerceAtLeast(leftBound + 40f * d)
+        val usableW = (rightBound - leftBound).coerceAtLeast(40f * d)
+        val keyAreaTop = stripTopY + stripH + vPad
         when (panelMode) {
             PanelMode.KEYS -> {
                 val out = ArrayList<List<Box>>()
                 for ((ri, row) in rows.withIndex()) {
                     var total = 0f
                     for (k in row) total += k.weight
-                    val unit = (w - hPad * 2) / total
-                    var x = hPad
-                    val top = stripH + vPad + ri * rh
+                    val unit = usableW / total
+                    var x = leftBound
+                    val top = keyAreaTop + ri * rh
                     val list = ArrayList<Box>()
                     for (k in row) {
                         val kw = unit * k.weight
@@ -626,18 +702,16 @@ class KeyboardView(context: Context) : View(context) {
                 }
                 boxRows = out
             }
-            PanelMode.TEXT_EDIT -> layoutTextEditPanel(w, rh * max(rows.size, 1))
-            PanelMode.NUMBER_PAD -> layoutNumberPadPanel(w, rh * max(rows.size, 1))
+            PanelMode.TEXT_EDIT -> layoutTextEditPanel(leftBound, rightBound, usableW, keyAreaTop, rh * max(rows.size, 1))
+            PanelMode.NUMBER_PAD -> layoutNumberPadPanel(leftBound, usableW, keyAreaTop, rh * max(rows.size, 1))
         }
     }
 
     private fun boxCell(key: Key, left: Float, top: Float, right: Float, bottom: Float): Box =
         Box(key, RectF(left + gap / 2f, top + gap / 2f, right - gap / 2f, bottom - gap / 2f))
 
-    private fun layoutTextEditPanel(w: Float, areaH: Float) {
+    private fun layoutTextEditPanel(leftBound: Float, rightBound: Float, usableW: Float, areaTop: Float, areaH: Float) {
         val isBn = AppLocale.isBangla(context)
-        val areaTop = stripH + vPad
-        val usableW = (w - hPad * 2f).coerceAtLeast(40f * d)
         val rowH = areaH / 4f
         val y0 = areaTop
         val y1 = areaTop + rowH
@@ -649,7 +723,7 @@ class KeyboardView(context: Context) : View(context) {
         val colWeights = floatArrayOf(0.86f, 1.34f, 0.86f, 1.34f)
         val sumW = colWeights.sum()
         val xs = FloatArray(5)
-        xs[0] = hPad
+        xs[0] = leftBound
         for (i in 0 until 4) {
             xs[i + 1] = xs[i] + usableW * (colWeights[i] / sumW)
         }
@@ -671,17 +745,14 @@ class KeyboardView(context: Context) : View(context) {
 
         val bColW = usableW / 3f
         val bottomRow = listOf(
-            boxCell(Key("|<", KeyType.EDIT_HOME), hPad, y3, hPad + bColW, y4),
-            boxCell(Key(">|", KeyType.EDIT_END), hPad + bColW, y3, hPad + bColW * 2f, y4),
-            boxCell(Key("⌫", KeyType.DELETE), hPad + bColW * 2f, y3, w - hPad, y4),
+            boxCell(Key("|<", KeyType.EDIT_HOME), leftBound, y3, leftBound + bColW, y4),
+            boxCell(Key(">|", KeyType.EDIT_END), leftBound + bColW, y3, leftBound + bColW * 2f, y4),
+            boxCell(Key("⌫", KeyType.DELETE), leftBound + bColW * 2f, y3, rightBound, y4),
         )
         boxRows = listOf(topRow, midRow, lowRow, bottomRow)
     }
 
-    private fun layoutNumberPadPanel(w: Float, areaH: Float) {
-        val areaTop = stripH + vPad
-        val usableW = (w - hPad * 2f).coerceAtLeast(40f * d)
-
+    private fun layoutNumberPadPanel(leftBound: Float, usableW: Float, areaTop: Float, areaH: Float) {
         // Top mini strip of alternate-script digits (Bangla ১-০ by default, or 1-0 when main is Bangla)
         val miniH = min(areaH * 0.19f, 40f * d)
         val altDigits = if (numPadBnDigits) "1234567890" else "১২৩৪৫৬৭৮৯০"
@@ -689,9 +760,9 @@ class KeyboardView(context: Context) : View(context) {
         val miniRow = altDigits.mapIndexed { i, ch ->
             boxCell(
                 Key(ch.toString(), KeyType.CHAR),
-                hPad + i * miniW,
+                leftBound + i * miniW,
                 areaTop,
-                hPad + (i + 1) * miniW,
+                leftBound + (i + 1) * miniW,
                 areaTop + miniH
             )
         }
@@ -702,7 +773,7 @@ class KeyboardView(context: Context) : View(context) {
         val colWeights = floatArrayOf(0.84f, 1.24f, 1.24f, 1.24f, 1.04f)
         val sumW = colWeights.sum()
         val xs = FloatArray(6)
-        xs[0] = hPad
+        xs[0] = leftBound
         for (i in 0 until 5) {
             xs[i + 1] = xs[i] + usableW * (colWeights[i] / sumW)
         }
@@ -757,6 +828,7 @@ class KeyboardView(context: Context) : View(context) {
     private fun updateStripRects() {
         val totalW = width.toFloat()
         if (totalW <= 0f) {
+            expandToggleRect.setEmpty()
             composingRect.setEmpty()
             noteCancelRect.setEmpty()
             noteSaveRect.setEmpty()
@@ -765,17 +837,23 @@ class KeyboardView(context: Context) : View(context) {
             emoRecallRect.setEmpty()
             suggestionRects = emptyList()
             quickActionRects.clear()
+            toolDrawer.updateLayout(0f, 0f, stripH, AppLocale.isBangla(context))
             return
         }
         stripDirty = false
 
+        val isBn = AppLocale.isBangla(context)
+        toolDrawer.updateLayout(totalW, height.toFloat(), stripH, isBn)
+
         val outerPad = 8f * d
         val pillGap = 6f * d
         val vInset = 6f * d
-        val top = vInset
-        val bottom = stripH - vInset
+        val sTop = stripTopY
+        val top = sTop + vInset
+        val bottom = sTop + stripH - vInset
 
         quickActionRects.clear()
+        expandToggleRect.setEmpty()
         noteCancelRect.setEmpty()
         noteSaveRect.setEmpty()
         secretContactRect.setEmpty()
@@ -786,6 +864,12 @@ class KeyboardView(context: Context) : View(context) {
         aiReplyStatusRect.setEmpty()
         aiReplyChoiceRects = emptyList()
         afkToggleRect.setEmpty()
+        coachBannerRect.setEmpty()
+        coachFixRect.setEmpty()
+        coachDismissRect.setEmpty()
+
+        val activeCoach = activeCoachMessageForStrip()
+        lastCoachStripSig = coachSignature(activeCoach)
 
         if (noteEditMode) {
             suggestionRects = emptyList()
@@ -862,8 +946,13 @@ class KeyboardView(context: Context) : View(context) {
             totalW - outerPad
         }
 
+        // বাম পাশে ^ / v Extra Tools Expand/Collapse পিল
+        val toggleW = 30f * d
+        expandToggleRect.set(outerPad, top, outerPad + toggleW, bottom)
+        val afterToggleX = expandToggleRect.right + 5f * d
+
         if (composing.isNotEmpty()) {
-            // টাইপিং মোড: বামে Live Composing Badge + ডানে সর্বোচ্চ ৩টি Word Pill
+            // টাইপিং মোড: বামে [^/v] + Live Composing Badge + ডানে সর্বোচ্চ ৩টি Word Pill
             val visCount = min(suggestions.size, 3)
             stripTextPaint.textSize = 15f * fontD
             stripTextPaint.typeface = Typeface.DEFAULT_BOLD
@@ -871,17 +960,17 @@ class KeyboardView(context: Context) : View(context) {
             val badgePadding = 20f * d
 
             if (visCount == 0) {
-                val maxBadgeArea = (rightEdge - outerPad).coerceAtLeast(60f * d)
+                val maxBadgeArea = (rightEdge - afterToggleX).coerceAtLeast(60f * d)
                 val bw = (rawTextW + badgePadding).coerceIn(min(72f * d, maxBadgeArea), maxBadgeArea)
-                val left = (outerPad + (maxBadgeArea - bw) / 2f).coerceAtLeast(outerPad)
+                val left = (afterToggleX + (maxBadgeArea - bw) / 2f).coerceAtLeast(afterToggleX)
                 composingRect.set(left, top, left + bw, bottom)
                 suggestionRects = emptyList()
                 return
             }
 
-            val maxBadgeW = min((rightEdge - outerPad) * 0.36f, 148f * d)
+            val maxBadgeW = min((rightEdge - afterToggleX) * 0.36f, 144f * d)
             val badgeW = (rawTextW + badgePadding).coerceIn(52f * d, maxBadgeW.coerceAtLeast(52f * d))
-            composingRect.set(outerPad, top, outerPad + badgeW, bottom)
+            composingRect.set(afterToggleX, top, afterToggleX + badgeW, bottom)
 
             val startX = composingRect.right + pillGap
             val availW = rightEdge - startX
@@ -894,41 +983,57 @@ class KeyboardView(context: Context) : View(context) {
                 }
             }
             suggestionRects = rects
-        } else {
-            // Idle মোড: ৮টি Quick-Action (Emoji, Notepad, Text Edit, Number Pad, Translate, Voice, EMO, Secret) + ✨AI + AFK + Next-Word Pills
+        } else if (activeCoach != null) {
+            // EMO Coach Live Diagnostic / Subtitle Ticker মোড
+            expandToggleRect.setEmpty()
             composingRect.setEmpty()
-            val actions = QuickAction.values()
-            val compact = totalW < 388f * d || showRecall
-            val actionW = (if (compact) 21.5f else 24f) * d
-            val actionGap = (if (compact) 1.8f else 2.4f) * d
+            suggestionRects = emptyList()
+            val dismissW = 30f * d
+            val dismissLeft = (rightEdge - dismissW).coerceAtLeast(outerPad + 60f * d)
+            coachDismissRect.set(dismissLeft, top, rightEdge, bottom)
 
-            var curX = outerPad - 2f * d
-            for (action in actions) {
-                quickActionRects[action] = RectF(curX, top, curX + actionW, bottom)
-                curX += actionW + actionGap
+            val fixLabel = activeCoach.resolvedFixLabel(isBn)
+            var bannerRight = (dismissLeft - 4f * d).coerceAtLeast(outerPad + 48f * d)
+            if (activeCoach.fixAction != EmoKeyboardCoachHub.FixAction.NONE && !fixLabel.isNullOrBlank()) {
+                stripTextPaint.textSize = 11.5f * fontD
+                stripTextPaint.typeface = Typeface.DEFAULT_BOLD
+                val fixW = (stripTextPaint.measureText(fixLabel) + 18f * d).coerceIn(54f * d, 92f * d)
+                val fixLeft = (bannerRight - fixW).coerceAtLeast(outerPad + 90f * d)
+                coachFixRect.set(fixLeft, top, bannerRight, bottom)
+                bannerRight = (fixLeft - 4f * d).coerceAtLeast(outerPad + 48f * d)
             }
+            coachBannerRect.set(outerPad, top, bannerRight, bottom)
+        } else {
+            // Clean Idle Strip: [^ / v Expand] + [Mic] + [✨AI] + [AFK] + প্রশস্ত Word Suggestion Pills
+            composingRect.setEmpty()
+            val compact = totalW < 368f * d || showRecall
+            var curX = afterToggleX
+
+            val voiceW = (if (compact) 28f else 32f) * d
+            quickActionRects[QuickAction.VOICE] = RectF(curX, top, curX + voiceW, bottom)
+            curX += voiceW + 4f * d
 
             // ✨ AI Reply quick pill
-            val aiPillW = (if (compact) 37f else 44f) * d
-            curX += 1f * d
+            val aiPillW = (if (compact) 40f else 46f) * d
             aiReplyBtnRect.set(curX, top, curX + aiPillW, bottom)
-            curX += aiPillW + 2.5f * d
+            curX += aiPillW + 4f * d
 
             // One-tap AFK Auto-Reply pill
-            val afkPillW = if (afkActive) (if (compact) 46f else 56f) * d else (if (compact) 33f else 38f) * d
+            val afkPillW = if (afkActive) (if (compact) 48f else 56f) * d else (if (compact) 36f else 40f) * d
             afkToggleRect.set(curX, top, curX + afkPillW, bottom)
-            curX += afkPillW + 3f * d
+            curX += afkPillW + 5f * d
 
             val availW = rightEdge - curX
             val maxIdleWords = when {
-                availW < 40f * d -> 0
-                availW < 118f * d -> 1
-                else -> 2
+                availW < 42f * d -> 0
+                availW < 116f * d -> 1
+                availW < 210f * d -> 2
+                else -> 3
             }
             val visCount = min(suggestions.size, maxIdleWords)
             val rects = ArrayList<RectF>(visCount)
-            if (visCount > 0 && availW > 40f * d) {
-                val itemGap = 4f * d
+            if (visCount > 0 && availW > 42f * d) {
+                val itemGap = 5f * d
                 val itemW = (availW - itemGap * (visCount - 1)) / visCount
                 for (i in 0 until visCount) {
                     val left = curX + i * (itemW + itemGap)
@@ -943,16 +1048,44 @@ class KeyboardView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         val t0 = System.nanoTime()
+        val animNow = System.currentTimeMillis()
+        val drawerAnimating = toolDrawer.stepAnimation(animNow)
+        if (drawerAnimating) {
+            if (toolDrawer.style == ToolDrawerStyle.TOP_BAR) {
+                requestLayout()
+            }
+            if (width > 0) {
+                layoutKeys()
+                updateStripRects()
+            }
+        }
         drawBackground(canvas)
         drawStrip(canvas)
         for (row in boxRows) for (b in row) drawKey(canvas, b)
+        if (toolDrawer.isVisible()) {
+            toolDrawer.draw(
+                c = canvas,
+                palette = drawerPalette(),
+                flags = KeyboardToolDrawerRenderer.ActiveFlags(
+                    panelMode = panelMode,
+                    secretMode = secretMode,
+                    secretReady = SecretConfig.getContacts(context).isNotEmpty(),
+                    emoActive = Themes.isEmoThemeId(theme.id) || AssistantListenerService.running,
+                    hasClipboardOrNotes = false,
+                    isBanglaUi = AppLocale.isBangla(context),
+                ),
+                pressedHit = activeDrawerPressedHit(),
+                drawTileIcon = ::drawDrawerTileIcon,
+            )
+        }
         val now = SystemClock.uptimeMillis()
         // press effect (শুধু overlay) popup-এর নিচে আঁকি; চললে সক্রিয় অংশ পরের frame-এ invalidate
         val fxRunning = fx.draw(canvas, now, accentC, radius)
         drawPopups(canvas, now)
         if (fxRunning || fx.popupAnimating(now)) fx.scheduleNext(this)
-        if (Themes.isEmoThemeId(theme.id) &&
-            !EmoBrainHub.isRoamingOutside &&
+        if ((drawerAnimating ||
+                Themes.isEmoThemeId(theme.id) && !EmoBrainHub.isRoamingOutside ||
+                activeCoachMessageForStrip() != null) &&
             isAttachedToWindow &&
             windowVisibility == VISIBLE
         ) {
@@ -1003,8 +1136,10 @@ class KeyboardView(context: Context) : View(context) {
             bgPaint.shader = null
         }
 
-        if (Themes.isEmoThemeId(theme.id) && h > stripH) {
-            val padAreaH = h - stripH
+        val keyTopY = stripTopY + stripH
+        val sideInset = toolDrawer.sideRailInsetPx(w.toFloat())
+        if (Themes.isEmoThemeId(theme.id) && h > keyTopY) {
+            val padAreaH = h - keyTopY
             if (EmoBrainHub.isRoamingOutside) {
                 // EMO যখন ফোনের স্ক্রিনে বের হয়ে থাকে, কিবোর্ডের ব্যাকগ্রাউন্ড পুরোপুরি পরিষ্কার ও ফাঁকা থাকে।
                 // শুধু ওপরের strip-এ ছোট Recall আইকনটি থাকে।
@@ -1013,9 +1148,9 @@ class KeyboardView(context: Context) : View(context) {
                 val nowMs = System.currentTimeMillis()
                 emoAnimator.drawBackdrop(
                     canvas = c,
-                    cx = w / 2f,
-                    cy = stripH + padAreaH / 2f,
-                    areaW = w.toFloat(),
+                    cx = sideInset + (w - sideInset) / 2f,
+                    cy = keyTopY + padAreaH / 2f,
+                    areaW = (w - sideInset).coerceAtLeast(40f * d),
                     areaH = padAreaH,
                     accentColor = accentC,
                     skin = emoSkin,
@@ -1042,23 +1177,57 @@ class KeyboardView(context: Context) : View(context) {
         return false
     }
 
-    private fun drawStrip(c: Canvas) {
-        if (stripDirty && width > 0) updateStripRects()
+    private fun activeCoachMessageForStrip(nowMs: Long = System.currentTimeMillis()): EmoKeyboardCoachHub.EmoCoachMessage? {
+        if (noteEditMode || secretMode || aiReplyMode || composing.isNotEmpty()) return null
+        val msg = EmoKeyboardCoachHub.currentMessage(nowMs) ?: return null
+        if (emoAnimator.privacyMode && msg.id != "privacy_shield") return null
+        return msg
+    }
 
+    private fun coachSignature(msg: EmoKeyboardCoachHub.EmoCoachMessage?): String =
+        if (msg == null) "" else "${msg.id}:${msg.severity}:${msg.fixAction}:${msg.fixLabelBanglish.orEmpty()}:${showStripEmoRecall()}"
+
+    private fun coachSeverityColor(severity: EmoKeyboardCoachHub.CoachSeverity): Int = when (severity) {
+        EmoKeyboardCoachHub.CoachSeverity.LIMIT_EXHAUSTED -> 0xFFFF9800.toInt()
+        EmoKeyboardCoachHub.CoachSeverity.ERROR -> 0xFFFF4D6D.toInt()
+        EmoKeyboardCoachHub.CoachSeverity.MISSING_SETTING -> 0xFFFFB300.toInt()
+        EmoKeyboardCoachHub.CoachSeverity.THINKING -> 0xFF38E8FF.toInt()
+        EmoKeyboardCoachHub.CoachSeverity.COACHING_TIP -> 0xFF00E676.toInt()
+        EmoKeyboardCoachHub.CoachSeverity.READY -> 0xFF4CAF50.toInt()
+    }
+
+    private fun drawStrip(c: Canvas) {
+        val coachNowMs = System.currentTimeMillis()
+        val activeCoach = activeCoachMessageForStrip(coachNowMs)
+        if (width > 0 && (stripDirty || coachSignature(activeCoach) != lastCoachStripSig)) {
+            updateStripRects()
+        }
+
+        val sTop = stripTopY
         if (secretMode) {
             paint.style = Paint.Style.FILL
             paint.color = withAlpha(accentC, 38)
-            c.drawRect(0f, 0f, width.toFloat(), stripH, paint)
+            c.drawRect(0f, sTop, width.toFloat(), sTop + stripH, paint)
         }
 
         // Strip-এর নিচে সূক্ষ্ম separator
         paint.style = Paint.Style.FILL
         paint.color = shadowC
         paint.alpha = 55
-        c.drawRect(0f, stripH - 1f * d, width.toFloat(), stripH, paint)
+        c.drawRect(0f, sTop + stripH - 1f * d, width.toFloat(), sTop + stripH, paint)
         paint.alpha = 255
 
         val isBn = AppLocale.isBangla(context)
+        if (!expandToggleRect.isEmpty) {
+            toolDrawer.drawChevronToggle(
+                c = c,
+                rect = expandToggleRect,
+                expanded = toolDrawer.expanded,
+                palette = drawerPalette(),
+                pressed = isStripPressed(StripHit.ExpandToggle),
+                hasUnreadBadge = WebFeedRepository.hasUnread.value,
+            )
+        }
         // ১) Composing Badge (বা inline Note Edit preview pill)
         if (!composingRect.isEmpty && (composing.isNotEmpty() || noteEditMode)) {
             val pressed = isStripPressed(StripHit.Composing)
@@ -1214,6 +1383,22 @@ class KeyboardView(context: Context) : View(context) {
                 strokePaint.strokeWidth = 0.8f * d
                 c.drawRoundRect(aiReplyCancelRect, pillRadius, pillRadius, strokePaint)
                 drawFittedPillText(c, "✕", aiReplyCancelRect, textC, bold = true, preferredSp = 12.5f)
+            }
+            return
+        }
+
+        // ১.৭) EMO Live Coach Subtitle Ticker + Tap-to-Fix Banner
+        if (activeCoach != null && !coachBannerRect.isEmpty) {
+            drawCoachStripBanner(c, activeCoach, coachNowMs, isBn)
+            if (!emoRecallRect.isEmpty) {
+                val pressed = isStripPressed(StripHit.EmoRecall)
+                paint.style = Paint.Style.FILL
+                paint.color = if (pressed) pressC else withAlpha(accentC, 46)
+                c.drawRoundRect(emoRecallRect, 11f * d, 11f * d, paint)
+                strokePaint.color = withAlpha(accentC, 185)
+                strokePaint.strokeWidth = 1.15f * d
+                c.drawRoundRect(emoRecallRect, 11f * d, 11f * d, strokePaint)
+                drawEmoRecallIcon(c, emoRecallRect.centerX(), emoRecallRect.centerY(), accentC)
             }
             return
         }
@@ -1378,6 +1563,106 @@ class KeyboardView(context: Context) : View(context) {
         val fm = stripTextPaint.fontMetrics
         val y = rect.centerY() - (fm.ascent + fm.descent) / 2f
         c.drawText(label, rect.centerX(), y, stripTextPaint)
+    }
+
+    private fun drawCoachStripBanner(
+        c: Canvas,
+        msg: EmoKeyboardCoachHub.EmoCoachMessage,
+        nowMs: Long,
+        isBn: Boolean,
+    ) {
+        val sevColor = coachSeverityColor(msg.severity)
+        val bannerPressed = isStripPressed(StripHit.CoachFix)
+
+        // Left scrolling subtitle ticker pill
+        paint.style = Paint.Style.FILL
+        paint.color = if (bannerPressed) pressC else mixColor(badgeBgC, sevColor, 0.16f)
+        c.drawRoundRect(coachBannerRect, pillRadius, pillRadius, paint)
+        strokePaint.color = withAlpha(sevColor, 200)
+        strokePaint.strokeWidth = 1.15f * d
+        c.drawRoundRect(coachBannerRect, pillRadius, pillRadius, strokePaint)
+
+        // Pulsing status dot + short board chip
+        val pulse = 0.55f + 0.45f * kotlin.math.sin(((nowMs % 2000L) / 2000f) * (Math.PI.toFloat() * 2f))
+        val dotR = 3.5f * d
+        val dotX = coachBannerRect.left + 10f * d
+        val dotY = coachBannerRect.centerY()
+        paint.color = withAlpha(sevColor, (150 + (pulse * 105).toInt()).coerceIn(120, 255))
+        c.drawCircle(dotX, dotY, dotR, paint)
+
+        stripTextPaint.color = sevColor
+        stripTextPaint.typeface = Typeface.DEFAULT_BOLD
+        stripTextPaint.textAlign = Paint.Align.LEFT
+        stripTextPaint.textSize = 11f * fontD
+        val tagText = msg.boardTitle
+        val tagW = stripTextPaint.measureText(tagText)
+        val tagX = dotX + dotR + 5f * d
+        val tagFm = stripTextPaint.fontMetrics
+        c.drawText(tagText, tagX, dotY - (tagFm.ascent + tagFm.descent) / 2f, stripTextPaint)
+
+        // Smooth marquee scrolling subtitle inside clipped area
+        val scrollLeft = tagX + tagW + 7f * d
+        val scrollRight = (coachBannerRect.right - 8f * d).coerceAtLeast(scrollLeft + 12f * d)
+        val availTickerW = (scrollRight - scrollLeft).coerceAtLeast(12f * d)
+        val subtitle = msg.resolvedSubtitle(isBn, nowMs)
+
+        stripTextPaint.color = badgeTextC
+        stripTextPaint.typeface = Typeface.DEFAULT
+        stripTextPaint.textSize = 12.2f * fontD
+        val textW = stripTextPaint.measureText(subtitle)
+        val fm = stripTextPaint.fontMetrics
+        val baseline = dotY - (fm.ascent + fm.descent) / 2f
+
+        c.save()
+        c.clipRect(scrollLeft, coachBannerRect.top + 2f * d, scrollRight, coachBannerRect.bottom - 2f * d)
+        if (textW <= availTickerW) {
+            c.drawText(subtitle, scrollLeft, baseline, stripTextPaint)
+        } else {
+            val gapPx = 38f * d
+            val loopDist = textW + gapPx
+            val elapsedMs = (nowMs - msg.createdAtMs).coerceAtLeast(0L)
+            val pauseMs = 900L
+            val speedPxPerSec = 40f * d
+            val scrollOffset = if (elapsedMs <= pauseMs) {
+                0f
+            } else {
+                (((elapsedMs - pauseMs) / 1000f) * speedPxPerSec) % loopDist
+            }
+            val drawX = scrollLeft - scrollOffset
+            c.drawText(subtitle, drawX, baseline, stripTextPaint)
+            if (drawX + loopDist < scrollRight) {
+                c.drawText(subtitle, drawX + loopDist, baseline, stripTextPaint)
+            }
+        }
+        c.restore()
+
+        // Tap-to-Fix pill
+        val fixLabel = msg.resolvedFixLabel(isBn)
+        if (!coachFixRect.isEmpty && !fixLabel.isNullOrBlank()) {
+            paint.style = Paint.Style.FILL
+            paint.color = if (bannerPressed) pressC else sevColor
+            c.drawRoundRect(coachFixRect, pillRadius, pillRadius, paint)
+            drawFittedPillText(
+                c = c,
+                text = fixLabel,
+                rect = coachFixRect,
+                color = 0xFF0A0F18.toInt(),
+                bold = true,
+                preferredSp = 11.5f,
+            )
+        }
+
+        // Dismiss pill
+        if (!coachDismissRect.isEmpty) {
+            val disPressed = isStripPressed(StripHit.CoachDismiss)
+            paint.style = Paint.Style.FILL
+            paint.color = if (disPressed) pressC else actionBgC
+            c.drawRoundRect(coachDismissRect, pillRadius, pillRadius, paint)
+            strokePaint.color = pillStrokeC
+            strokePaint.strokeWidth = 0.8f * d
+            c.drawRoundRect(coachDismissRect, pillRadius, pillRadius, strokePaint)
+            drawFittedPillText(c, "✕", coachDismissRect, textC, bold = true, preferredSp = 12f)
+        }
     }
 
     private fun isPressed(b: Box): Boolean {
@@ -2119,7 +2404,8 @@ class KeyboardView(context: Context) : View(context) {
     }
 
     private fun hitTestStrip(x: Float, y: Float): StripHit? {
-        if (y < 0f || y >= stripH) return null
+        val sTop = stripTopY
+        if (y < sTop || y >= sTop + stripH) return null
         if (stripDirty && width > 0) updateStripRects()
 
         // পূর্ণ 48dp touch height নিশ্চিত করতে horizontal range দিয়েও match করা হয়
@@ -2135,11 +2421,23 @@ class KeyboardView(context: Context) : View(context) {
         if (!secretContactRect.isEmpty && x in secretContactRect.left..secretContactRect.right) {
             return StripHit.SecretContact
         }
+        if (!expandToggleRect.isEmpty && x in expandToggleRect.left..expandToggleRect.right) {
+            return StripHit.ExpandToggle
+        }
         if (!composingRect.isEmpty && x in composingRect.left..composingRect.right) {
             return StripHit.Composing
         }
         if (!emoRecallRect.isEmpty && x in emoRecallRect.left..emoRecallRect.right) {
             return StripHit.EmoRecall
+        }
+        if (!coachDismissRect.isEmpty && x in coachDismissRect.left..coachDismissRect.right) {
+            return StripHit.CoachDismiss
+        }
+        if (!coachFixRect.isEmpty && x in coachFixRect.left..coachFixRect.right) {
+            return StripHit.CoachFix
+        }
+        if (!coachBannerRect.isEmpty && x in coachBannerRect.left..coachBannerRect.right) {
+            return StripHit.CoachFix
         }
         if (!aiReplyCancelRect.isEmpty && x in aiReplyCancelRect.left..aiReplyCancelRect.right) {
             return StripHit.AiReplyCancel
@@ -2168,7 +2466,7 @@ class KeyboardView(context: Context) : View(context) {
         if (boxRows.isEmpty()) return null
         if (panelMode == PanelMode.KEYS) {
             val rh = rowH()
-            val ri = ((y - stripH - vPad) / rh).toInt().coerceIn(0, boxRows.size - 1)
+            val ri = ((y - (stripTopY + stripH + vPad)) / rh).toInt().coerceIn(0, boxRows.size - 1)
             var best: Box? = null
             var bestDist = Float.MAX_VALUE
             for (b in boxRows[ri]) {
@@ -2201,13 +2499,31 @@ class KeyboardView(context: Context) : View(context) {
 
     private fun onDown(id: Int, x: Float, y: Float) {
         PerfRecorder.markDown()
-        if (y < stripH) {
+        val sTop = stripTopY
+        if (toolDrawer.isVisible()) {
+            val dHit = toolDrawer.hitTest(x, y)
+            if (dHit != null || toolDrawer.consumesPoint(x, y)) {
+                val p = Ptr(null, inStrip = false, inDrawer = true, drawerHit = dHit)
+                ptrs.put(id, p)
+                invalidate()
+                return
+            }
+        }
+        if (y >= sTop && y < sTop + stripH) {
             val hit = hitTestStrip(x, y)
             val p = Ptr(null, inStrip = true, stripHit = hit)
             ptrs.put(id, p)
             if (hit is StripHit.Word) {
                 scheduleStripLong(p, hit.index)
+            } else if (hit == StripHit.ExpandToggle) {
+                scheduleExpandLong(p)
             }
+            invalidate()
+            return
+        }
+        if (y < sTop) {
+            val p = Ptr(null, inStrip = false)
+            ptrs.put(id, p)
             invalidate()
             return
         }
@@ -2216,10 +2532,11 @@ class KeyboardView(context: Context) : View(context) {
         ptrs.put(id, p)
         if (b != null) {
             listener?.onKeyInteractionForAfk()
-            if (Themes.isEmoThemeId(theme.id) && width > 0 && height > stripH) {
-                val padAreaH = (height - stripH).coerceAtLeast(1f)
+            val keyTopY = sTop + stripH
+            if (Themes.isEmoThemeId(theme.id) && width > 0 && height > keyTopY) {
+                val padAreaH = (height - keyTopY).coerceAtLeast(1f)
                 val nx = ((x - width / 2f) / (width / 2f)).coerceIn(-1f, 1f)
-                val ny = (((y - stripH) - padAreaH / 2f) / (padAreaH / 2f)).coerceIn(-1f, 1f)
+                val ny = (((y - keyTopY) - padAreaH / 2f) / (padAreaH / 2f)).coerceIn(-1f, 1f)
                 val keyText = if (!emoAnimator.privacyMode) {
                     when (b.key.type) {
                         KeyType.CHAR -> displayLabel(b.key)
@@ -2279,6 +2596,14 @@ class KeyboardView(context: Context) : View(context) {
             return
         }
         if (p.consumed) return
+        if (p.inDrawer) {
+            val newHit = toolDrawer.hitTest(x, y)
+            if (newHit != p.drawerHit) {
+                p.drawerHit = null
+                invalidate()
+            }
+            return
+        }
         if (p.inStrip) {
             val newHit = hitTestStrip(x, y)
             if (newHit != p.stripHit) {
@@ -2310,10 +2635,22 @@ class KeyboardView(context: Context) : View(context) {
             invalidate()
             return
         }
+        if (p.inDrawer) {
+            val hit = toolDrawer.hitTest(x, y)
+            if (!p.consumed && hit != null && hit == p.drawerHit) {
+                dispatchDrawerHit(hit)
+            }
+            invalidate()
+            return
+        }
         if (p.inStrip) {
             val hit = hitTestStrip(x, y)
             if (!p.consumed && hit != null && hit == p.stripHit) {
                 when (hit) {
+                    StripHit.ExpandToggle -> {
+                        listener?.onFeedback()
+                        setToolDrawerExpanded(!toolDrawer.expanded)
+                    }
                     StripHit.Composing -> {
                         listener?.onFeedback()
                         listener?.onComposingTap()
@@ -2355,6 +2692,18 @@ class KeyboardView(context: Context) : View(context) {
                         listener?.onFeedback()
                         listener?.onAfkToggle()
                     }
+                    StripHit.CoachFix -> {
+                        listener?.onFeedback()
+                        val action = activeCoachMessageForStrip()?.fixAction
+                            ?: EmoKeyboardCoachHub.FixAction.NONE
+                        if (action != EmoKeyboardCoachHub.FixAction.NONE) {
+                            listener?.onCoachFixAction(action)
+                        }
+                    }
+                    StripHit.CoachDismiss -> {
+                        listener?.onFeedback()
+                        listener?.onCoachDismiss()
+                    }
                     is StripHit.AiChoice -> {
                         val reply = aiReplies.getOrNull(hit.index)
                         if (reply != null) {
@@ -2386,9 +2735,26 @@ class KeyboardView(context: Context) : View(context) {
             }
         } else {
             val b = p.box
-            if (b != null && !p.consumed) fire(b.key)
+            if (b != null && !p.consumed) {
+                fire(b.key)
+                if (toolDrawer.isModalOverlay() && AssistantPrefs.toolDrawerAutoClose(context)) {
+                    setToolDrawerExpanded(false)
+                }
+            }
         }
         invalidate()
+    }
+
+    private fun scheduleExpandLong(p: Ptr) {
+        val r = Runnable {
+            p.consumed = true
+            p.stripHit = null
+            listener?.onFeedback()
+            cycleToolDrawerStyle()
+            setToolDrawerExpanded(true)
+        }
+        p.runnable = r
+        handler.postDelayed(r, 420L)
     }
 
     private fun scheduleStripLong(p: Ptr, wordIndex: Int) {
@@ -2556,6 +2922,108 @@ class KeyboardView(context: Context) : View(context) {
             }
             else -> {}
         }
+    }
+
+    private fun activeDrawerPressedHit(): KeyboardToolDrawerRenderer.Hit? {
+        for (i in 0 until ptrs.size()) {
+            val p = ptrs.valueAt(i)
+            if (p.inDrawer && p.drawerHit != null) return p.drawerHit
+        }
+        return null
+    }
+
+    private fun drawerPalette(): KeyboardToolDrawerRenderer.Palette =
+        KeyboardToolDrawerRenderer.Palette(
+            bg = bgC,
+            key = keyC,
+            fn = fnC,
+            shadow = shadowC,
+            text = textC,
+            hint = hintC,
+            press = pressC,
+            accent = accentC,
+            onAccent = theme.onAccent,
+            border = borderC,
+            pill = pillC,
+            pillStroke = pillStrokeC,
+            badgeBg = badgeBgC,
+            actionBg = actionBgC,
+            isDark = theme.dark,
+        )
+
+    private fun drawDrawerTileIcon(
+        c: Canvas,
+        item: KeyboardToolDrawerRenderer.ToolItemId,
+        cx: Float,
+        cy: Float,
+        color: Int,
+        scale: Float,
+    ) {
+        val s = (scale * keyIconScale).coerceIn(0.60f, 1.05f)
+        when (item) {
+            KeyboardToolDrawerRenderer.ToolItemId.EMOJI -> drawEmojiIcon(c, cx, cy, color, s)
+            KeyboardToolDrawerRenderer.ToolItemId.NOTEPAD -> drawNotepadIcon(c, cx, cy, color, s)
+            KeyboardToolDrawerRenderer.ToolItemId.TEXT_EDIT -> drawTextEditIcon(c, cx, cy, color, s)
+            KeyboardToolDrawerRenderer.ToolItemId.NUMPAD -> drawNumPadIcon(c, cx, cy, color, s)
+            KeyboardToolDrawerRenderer.ToolItemId.TRANSLATE -> drawTranslateIcon(c, cx, cy, color, s)
+            KeyboardToolDrawerRenderer.ToolItemId.ASSISTANT -> drawAssistantIcon(c, cx, cy, color, s)
+            KeyboardToolDrawerRenderer.ToolItemId.SECRET -> drawLockIcon(c, cx, cy, color, s)
+            KeyboardToolDrawerRenderer.ToolItemId.STYLE_SWITCH -> toolDrawer.drawStyleSwitchGlyph(c, cx, cy, color, s)
+        }
+    }
+
+    private fun dispatchDrawerHit(hit: KeyboardToolDrawerRenderer.Hit) {
+        listener?.onFeedback()
+        when (hit) {
+            KeyboardToolDrawerRenderer.Hit.Close,
+            KeyboardToolDrawerRenderer.Hit.DismissScrim -> setToolDrawerExpanded(false)
+            KeyboardToolDrawerRenderer.Hit.StyleCycle -> cycleToolDrawerStyle()
+            is KeyboardToolDrawerRenderer.Hit.Tool -> {
+                val closeOverlay = toolDrawer.isModalOverlay()
+                when (hit.item) {
+                    KeyboardToolDrawerRenderer.ToolItemId.EMOJI -> {
+                        if (closeOverlay) setToolDrawerExpanded(false, animate = false)
+                        listener?.onEmojiToggle()
+                    }
+                    KeyboardToolDrawerRenderer.ToolItemId.NOTEPAD -> {
+                        if (closeOverlay) setToolDrawerExpanded(false, animate = false)
+                        listener?.onNotepad()
+                    }
+                    KeyboardToolDrawerRenderer.ToolItemId.TEXT_EDIT -> {
+                        if (closeOverlay) setToolDrawerExpanded(false)
+                        listener?.onTextEditToggle()
+                    }
+                    KeyboardToolDrawerRenderer.ToolItemId.NUMPAD -> {
+                        if (closeOverlay) setToolDrawerExpanded(false)
+                        listener?.onNumPadToggle()
+                    }
+                    KeyboardToolDrawerRenderer.ToolItemId.TRANSLATE -> {
+                        if (closeOverlay) setToolDrawerExpanded(false)
+                        listener?.onTranslate()
+                    }
+                    KeyboardToolDrawerRenderer.ToolItemId.ASSISTANT -> {
+                        if (closeOverlay) setToolDrawerExpanded(false)
+                        listener?.onAssistant()
+                    }
+                    KeyboardToolDrawerRenderer.ToolItemId.SECRET -> {
+                        if (closeOverlay) setToolDrawerExpanded(false)
+                        listener?.onSecretToggle()
+                    }
+                    KeyboardToolDrawerRenderer.ToolItemId.STYLE_SWITCH -> cycleToolDrawerStyle()
+                }
+            }
+        }
+    }
+
+    private fun toQuickAction(item: KeyboardToolDrawerRenderer.ToolItemId): QuickAction? = when (item) {
+        KeyboardToolDrawerRenderer.ToolItemId.EMOJI -> QuickAction.EMOJI
+        KeyboardToolDrawerRenderer.ToolItemId.NOTEPAD -> QuickAction.NOTEPAD
+        KeyboardToolDrawerRenderer.ToolItemId.TEXT_EDIT -> QuickAction.TEXT_EDIT
+        KeyboardToolDrawerRenderer.ToolItemId.NUMPAD -> QuickAction.NUMPAD
+        KeyboardToolDrawerRenderer.ToolItemId.TRANSLATE -> QuickAction.TRANSLATE
+        KeyboardToolDrawerRenderer.ToolItemId.ASSISTANT -> QuickAction.ASSISTANT
+        KeyboardToolDrawerRenderer.ToolItemId.SECRET -> QuickAction.SECRET
+        KeyboardToolDrawerRenderer.ToolItemId.STYLE_SWITCH -> null
     }
 
     companion object {

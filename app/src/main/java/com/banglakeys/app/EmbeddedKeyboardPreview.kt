@@ -151,6 +151,7 @@ fun LiveEmoCompanionAvatar(
   var nowMs by remember { mutableLongStateOf(0L) }
   var tapHopAtMs by remember { mutableLongStateOf(-10_000L) }
   var blink by remember { mutableFloatStateOf(0f) }
+  val coachMsg by EmoKeyboardCoachHub.activeMessage.collectAsState()
   var pose by remember(emoForm, move) {
     mutableStateOf(RobotBodyMotionEngine.samplePose(move, 0L, personality = emoForm.personality))
   }
@@ -161,15 +162,32 @@ fun LiveEmoCompanionAvatar(
       nowMs = elapsed
       val blinkCycle = elapsed % 3600L
       blink = if (blinkCycle in 3380L..3500L) 0.85f else 0f
-      val abilityGlow = com.banglakeys.app.robot.EmoBrainHub.activeAbilityFactor(emoForm, System.currentTimeMillis())
+      val wallNow = System.currentTimeMillis()
+      val abilityGlow = com.banglakeys.app.robot.EmoBrainHub.activeAbilityFactor(emoForm, wallNow)
+      val curCoach = EmoKeyboardCoachHub.currentMessage(wallNow)
+      val boardAccent = when (curCoach?.severity) {
+        EmoKeyboardCoachHub.CoachSeverity.LIMIT_EXHAUSTED -> 0xFFFF9800.toInt()
+        EmoKeyboardCoachHub.CoachSeverity.ERROR -> 0xFFFF4D6D.toInt()
+        EmoKeyboardCoachHub.CoachSeverity.MISSING_SETTING -> 0xFFFFB300.toInt()
+        EmoKeyboardCoachHub.CoachSeverity.THINKING -> 0xFF38E8FF.toInt()
+        EmoKeyboardCoachHub.CoachSeverity.COACHING_TIP -> 0xFF00E676.toInt()
+        EmoKeyboardCoachHub.CoachSeverity.READY -> 0xFF4CAF50.toInt()
+        null -> 0
+      }
       val target = RobotBodyMotionEngine.samplePose(
         move = move,
         nowMs = elapsed + 600L,
         tapHopElapsedMs = if (tapHopAtMs >= 0L) (elapsed - tapHopAtMs) else -1L,
         personality = emoForm.personality,
         abilityGlow = abilityGlow,
+      ).copy(
+        boardTitle = curCoach?.boardTitle,
+        boardAccentHex = boardAccent,
       )
-      pose = RobotBodyMotionEngine.lerpPose(pose, target, 0.25f)
+      pose = RobotBodyMotionEngine.lerpPose(pose, target, 0.25f).copy(
+        boardTitle = curCoach?.boardTitle,
+        boardAccentHex = boardAccent,
+      )
       delay(32L)
       elapsed += 32L
     }
@@ -185,6 +203,10 @@ fun LiveEmoCompanionAvatar(
       modifier
     }
 
+  val activeBoardFace = remember(coachMsg?.id, coachMsg?.severity) {
+    EmoKeyboardCoachHub.activeBoardFace()
+  }
+
   Canvas(modifier = tapModifier) {
     drawIntoCanvas { canvas ->
       val activeEffect = if (pose.abilityGlow > 0f) emoForm.ability.abilityEffect else emoForm.personality.signatureEffect
@@ -198,7 +220,7 @@ fun LiveEmoCompanionAvatar(
         pose = pose,
         hdEyesEnabled = true,
         hdStyle = hdStyle,
-        face = face,
+        face = activeBoardFace ?: face,
         blink = blink,
         gazeNormX = 0f,
         gazeNormY = -0.05f,
@@ -246,6 +268,7 @@ fun EmbeddedKeyboardPreview(
   onTranslate: () -> Unit,
   onVoice: () -> Unit,
   onAssistant: () -> Unit,
+  onToolDrawerStyleChanged: (ToolDrawerStyle) -> Unit = {},
 ) {
   val context = LocalContext.current
   val rows =
@@ -265,6 +288,8 @@ fun EmbeddedKeyboardPreview(
     KeyboardLanguageMode.from(banglaMode, bnLayout).spaceLabel()
   }
   val bannerEvent by SecretBannerStateHolder.events.collectAsState()
+  val tiktokBanner by TikTokDownloadCoordinator.activeBanner.collectAsState()
+  val tiktokStates by TikTokDownloadCoordinator.states.collectAsState()
 
   AndroidView(
     modifier = Modifier.fillMaxWidth().testTag("embedded_keyboard_view"),
@@ -328,8 +353,22 @@ fun EmbeddedKeyboardPreview(
               onGuideAction(action)
             }
           }
+          override fun onTikTokDownloadClicked(rawUrl: String) {
+            TikTokDownloadCoordinator.startDownload(context, rawUrl)
+          }
+          override fun onTikTokCancelClicked(key: String) {
+            TikTokDownloadCoordinator.cancelDownload(key)
+          }
+          override fun onTikTokOpenMediaClicked(uriString: String, isVideo: Boolean) {
+            TikTokDownloadCoordinator.dismissBanner()
+            TikTokDownloadCoordinator.openSavedMedia(context, uriString, isVideo)
+          }
+          override fun onTikTokDismissed(key: String) {
+            banner.tag = ""
+            TikTokDownloadCoordinator.dismissBanner(key)
+          }
           override fun onDismissed() {
-            banner.tag = -1L
+            banner.tag = ""
             onDismissGuide()
             SecretBannerStateHolder.dismiss()
           }
@@ -420,6 +459,14 @@ fun EmbeddedKeyboardPreview(
           override fun onSecretCancel() {
             kv.setSecretMode(false)
           }
+          override fun onToolDrawerStyleChanged(style: ToolDrawerStyle) {
+            onToolDrawerStyleChanged(style)
+            Toast.makeText(
+              context,
+              "✨ ${style.label(AppLocale.isBangla(context))}",
+              Toast.LENGTH_SHORT
+            ).show()
+          }
         }
 
       pv.listener =
@@ -468,6 +515,15 @@ fun EmbeddedKeyboardPreview(
           override fun onDecodeCipher(text: String) {
             SecretClipboardMonitorService.inspectNow(context, text, force = true)
           }
+          override fun onDownloadTikTok(rawText: String) {
+            TikTokDownloadCoordinator.startDownload(context, rawText)
+          }
+          override fun onCancelTikTokDownload(key: String) {
+            TikTokDownloadCoordinator.cancelDownload(key)
+          }
+          override fun onOpenDownloadedTikTok(uriString: String, isVideo: Boolean) {
+            TikTokDownloadCoordinator.openSavedMedia(context, uriString, isVideo)
+          }
         }
 
       ev.listener =
@@ -476,6 +532,22 @@ fun EmbeddedKeyboardPreview(
           override fun onEmojiSelected(emoji: String) {
             kv.notifyEmoWord(emoji, false)
             onSnippet(emoji)
+          }
+          override fun onStickerSelected(sticker: EmoStickerSpec, activeForm: EmoForm) {
+            kv.notifyEmoSend(false)
+            onSnippet(sticker.fallbackText)
+            Toast.makeText(
+              context,
+              if (AppLocale.isBangla(context)) {
+                "${sticker.badgeEmoji} স্টিকার: ${sticker.titleBn} (চ্যাট অ্যাপে ইমেজ হিসেবে পাঠাবে)"
+              } else {
+                "${sticker.badgeEmoji} Sticker: ${sticker.captionText} (sends as rich image in chat apps)"
+              },
+              Toast.LENGTH_SHORT
+            ).show()
+          }
+          override fun onShareSticker(sticker: EmoStickerSpec, activeForm: EmoForm) {
+            EmoStickerDelivery.shareStickerImage(context, sticker, activeForm)
           }
           override fun onBackspace() = onDelete()
         }
@@ -499,44 +571,68 @@ fun EmbeddedKeyboardPreview(
         }
         host.setMode(hostMode)
       }
+      kv.setToolDrawerStyle(AssistantPrefs.toolDrawerStyle(context))
       kv.setComposing(composingText)
       kv.setSuggestions(suggestionsList)
+      pv.setTikTokStates(tiktokStates)
 
-      val currentRenderedId = banner.tag as? Long ?: -1L
+      val currentRenderedSig = banner.tag as? String ?: ""
       val nowMs = System.currentTimeMillis()
       when (val evState = bannerEvent) {
         is SecretBannerStateHolder.BannerEvent.Hidden -> {
           val g = previewGuide
+          val tb = tiktokBanner?.takeIf {
+            val isActive = it.status is TikTokDownloadCoordinator.DownloadStatus.Resolving ||
+              it.status is TikTokDownloadCoordinator.DownloadStatus.Downloading
+            isActive || nowMs < it.expiresAtMs
+          }
           if (g != null) {
-            val guideRenderKey = -1000L - g.first
-            if (currentRenderedId != guideRenderKey || banner.visibility != android.view.View.VISIBLE) {
+            val guideRenderKey = "guide:${g.first}"
+            if (currentRenderedSig != guideRenderKey || banner.visibility != android.view.View.VISIBLE) {
               banner.tag = guideRenderKey
               banner.showGuide(g.second)
             }
-          } else if (currentRenderedId != -1L || banner.visibility != android.view.View.GONE) {
-            banner.tag = -1L
+          } else if (tb != null) {
+            val tbSig = "tiktok:${tb.id}:${tb.kind}:${tb.shortTitle}:${tb.status}"
+            if (currentRenderedSig != tbSig || banner.visibility != android.view.View.VISIBLE) {
+              banner.tag = tbSig
+              banner.showTikTokLink(
+                SecretDecodeBannerView.BannerState.TikTokLink(
+                  key = tb.key,
+                  rawUrl = tb.rawUrl,
+                  shortTitle = tb.shortTitle,
+                  kind = tb.kind,
+                  status = tb.status,
+                  durationMs = (tb.expiresAtMs - nowMs).coerceAtLeast(3_000L),
+                )
+              )
+            }
+          } else if (currentRenderedSig.isNotEmpty() || banner.visibility != android.view.View.GONE) {
+            banner.tag = ""
             banner.hide()
           }
         }
         is SecretBannerStateHolder.BannerEvent.Decoded -> {
           val rem = evState.expiresAtMs - nowMs
+          val decSig = "secret_dec:${evState.id}"
           if (rem <= 0L) {
-            banner.tag = -1L
+            banner.tag = ""
             SecretBannerStateHolder.dismiss()
             banner.hide()
-          } else if (currentRenderedId != evState.id || banner.visibility != android.view.View.VISIBLE) {
-            banner.tag = evState.id
+          } else if (currentRenderedSig != decSig || banner.visibility != android.view.View.VISIBLE) {
+            banner.tag = decSig
             banner.showDecoded(evState.senderName, evState.plainText, evState.cipherText, rem)
           }
         }
         is SecretBannerStateHolder.BannerEvent.Unrecognized -> {
           val rem = evState.expiresAtMs - nowMs
+          val unkSig = "secret_unk:${evState.id}"
           if (rem <= 0L) {
-            banner.tag = -1L
+            banner.tag = ""
             SecretBannerStateHolder.dismiss()
             banner.hide()
-          } else if (currentRenderedId != evState.id || banner.visibility != android.view.View.VISIBLE) {
-            banner.tag = evState.id
+          } else if (currentRenderedSig != unkSig || banner.visibility != android.view.View.VISIBLE) {
+            banner.tag = unkSig
             banner.showUnrecognized(evState.cipherText, rem)
           }
         }

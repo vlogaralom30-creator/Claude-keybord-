@@ -1,6 +1,7 @@
 package com.example
 
 import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -14,6 +15,7 @@ import androidx.compose.runtime.setValue
 import com.banglakeys.app.AppLocale
 import com.banglakeys.app.BanglaKeysScreen
 import com.banglakeys.app.EmoAppOpenScreen
+import com.banglakeys.app.MainAppTab
 import com.example.ui.theme.BanglaKeysTheme
 
 class MainActivity : ComponentActivity() {
@@ -26,9 +28,11 @@ class MainActivity : ComponentActivity() {
     AppLocale.refresh(this)
     com.banglakeys.app.AppAppearancePrefs.refresh(this)
     enableEdgeToEdge()
+    val requestedTab = parseTab(intent)
+    val openUpdates = intent?.getBooleanExtra(EXTRA_OPEN_UPDATES, false) == true
     setContent {
       BanglaKeysTheme {
-        var showOpenScreen by rememberSaveable { mutableStateOf(true) }
+        var showOpenScreen by rememberSaveable { mutableStateOf(requestedTab == null && !openUpdates) }
         Crossfade(
           targetState = showOpenScreen,
           animationSpec = tween(durationMillis = 320),
@@ -37,10 +41,30 @@ class MainActivity : ComponentActivity() {
           if (opening) {
             EmoAppOpenScreen(onFinished = { showOpenScreen = false })
           } else {
-            BanglaKeysScreen()
+            BanglaKeysScreen(
+              initialTab = requestedTab ?: MainAppTab.HOME,
+              openUpdates = openUpdates,
+            )
           }
         }
       }
     }
+  }
+
+  private fun parseTab(intent: Intent?): MainAppTab? = when (intent?.getStringExtra(EXTRA_OPEN_TAB)) {
+    TAB_THEMES -> MainAppTab.THEMES
+    TAB_SIZE -> MainAppTab.SIZE
+    TAB_OTHERS -> MainAppTab.OTHERS
+    TAB_HOME -> MainAppTab.HOME
+    else -> null
+  }
+
+  companion object {
+    const val EXTRA_OPEN_TAB = "extra_open_tab"
+    const val EXTRA_OPEN_UPDATES = "extra_open_updates"
+    const val TAB_HOME = "HOME"
+    const val TAB_THEMES = "THEMES"
+    const val TAB_SIZE = "SIZE"
+    const val TAB_OTHERS = "OTHERS"
   }
 }

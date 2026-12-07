@@ -260,8 +260,8 @@ object SlimeRenderer {
             nowMs = nowMs,
         )
 
-        // 7. Interactive Stage Props (Headphones, Mic, Guitar) fitted seamlessly onto Slime
-        if (pose.prop != EmoProp.NONE) {
+        // 7. Interactive Stage Props (Headphones, Mic, Guitar, or Held Coach Board) fitted seamlessly onto Slime
+        if (pose.prop != EmoProp.NONE || !pose.boardTitle.isNullOrBlank()) {
             EmoPropRenderer.draw(
                 canvas = canvas,
                 cx = cx,
@@ -274,6 +274,8 @@ object SlimeRenderer {
                 isOldFace = false,
                 nowMs = nowMs,
                 anchor = PropAnchorSpec.SLIME,
+                boardTitle = pose.boardTitle,
+                boardAccentColor = pose.boardAccentHex.takeIf { it != 0 } ?: 0xFF36D1FF.toInt(),
             )
         }
 

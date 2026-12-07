@@ -267,6 +267,13 @@ fun ThemesTabContent(
       }
     }
 
+    EmoSmartScreenCoachCard(
+      activeEmoForm = appearance.activeEmoForm,
+      isBn = isBn,
+      refreshKey = refreshKey,
+      onShowMessage = onShowMessage,
+    )
+
     ThemePickerCard(refreshKey = refreshKey, onChanged = onChanged)
 
     Spacer(modifier = Modifier.height(4.dp))
