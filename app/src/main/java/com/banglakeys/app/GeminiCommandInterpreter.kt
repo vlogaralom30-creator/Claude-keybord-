@@ -2044,15 +2044,16 @@ object GeminiCommandInterpreter {
             ${screenContext.toPromptSummary()}
 
             Mobile Control Rules:
-            1. Multi-step messaging (e.g., "Open WhatsApp and send a message to Rahim saying I will arrive in 10 minutes"):
+            1. CRITICAL TRUTH RULE: You CANNOT perform phone actions with text alone. Whenever the user asks to open/close an app, search, scroll, tap, play media, call, send a message/SMS/email, toggle settings, or read the screen, you MUST return kind="tasks" with non-empty "steps". NEVER return kind="reply" saying "korechi", "khulechi", "pathiyechi", "opened", "sent", or "done" without concrete steps!
+            2. Multi-step messaging (e.g., "Open WhatsApp and send a message to Rahim saying I will arrive in 10 minutes"):
                -> kind="tasks", pre_speech="Okay, I'm opening WhatsApp and finding Rahim.", steps=[app_message(app_name="whatsapp", contact="Rahim", text="I will arrive in 10 minutes", send=true)]
-            2. Context-aware YouTube/app follow-up (e.g., if YouTube is open and user says "ekta old gan chalao"):
+            3. Context-aware YouTube/app follow-up (e.g., if YouTube is open and user says "ekta old gan chalao"):
                -> steps=[in_app_search(app_name="youtube", query="old bangla song"), play_screen_item(index=0)]
-            3. Chrome / website / Google search -> chrome_navigate(query, is_url).
-            4. System settings (WiFi, Bluetooth, Display, Sound, Battery, Storage, Apps, Location, Accessibility, Network) -> open_system_settings.
-            5. Screen reading ("screen e ki ache", "read screen") -> action "read_screen" or summarize visible items.
-            6. Tapping visible buttons -> click_text with exact label from Live Screen Snapshot.
-            7. Casual chat, questions, advice, or clarification -> kind="reply", keep_listening=true.
+            4. Chrome / website / Google search -> chrome_navigate(query, is_url).
+            5. System settings (WiFi, Bluetooth, Display, Sound, Battery, Storage, Apps, Location, Accessibility, Network) -> open_system_settings.
+            6. Screen reading ("screen e ki ache", "read screen") -> action "read_screen" or summarize visible items.
+            7. Tapping visible buttons -> click_text with exact label from Live Screen Snapshot.
+            8. Casual chat, questions, advice, or clarification -> kind="reply", keep_listening=true.
 
             Return ONLY valid JSON:
             - "kind": "tasks" (non-empty "steps") OR "reply"
@@ -2132,6 +2133,24 @@ object GeminiCommandInterpreter {
             }
         }
 
+        // Legacy fallback if single action object returned without "steps" array
+        if (steps.isEmpty()) {
+            toCommand(obj)?.let { single ->
+                steps.add(
+                    PlannedStep(
+                        command = single,
+                        labelEn = SmartCommandResolver.describe(single, false),
+                        labelBn = SmartCommandResolver.describe(single, true)
+                    )
+                )
+            }
+        }
+
+        // Never turn an empty/unparsed "tasks" turn into a fake spoken completion reply!
+        if (kind == "tasks" && steps.isEmpty()) {
+            return null
+        }
+
         val rawReply = optNonEmpty(obj, "spoken_reply")
             ?: optNonEmpty(obj, "answer")
             ?: defaultSpokenReply(steps, voiceStyle)
@@ -2156,25 +2175,18 @@ object GeminiCommandInterpreter {
                 detectedLanguage = detectedLang
             )
         }
-
-        // Legacy fallback if single action object returned
-        toCommand(obj)?.let { single ->
-            val singleSteps = listOf(
-                PlannedStep(
-                    command = single,
-                    labelEn = SmartCommandResolver.describe(single, false),
-                    labelBn = SmartCommandResolver.describe(single, true)
-                )
-            )
-            return JarvisTurnOutcome.Tasks(
-                steps = singleSteps,
-                spokenReply = defaultSpokenReply(singleSteps, voiceStyle),
-                keepListening = true,
-                modelUsed = modelUsed
-            )
-        }
         null
     }.getOrNull()
+
+    private val FAKE_COMPLETION_REGEX = Regex(
+        """\b(korechi|kore\s*diyechi|khulechi|khule\s*diyechi|pathiyechi|pathiye\s*diyechi|chalachi|chalacchi|chalu\s*korechi|bondho\s*korechi|done|opened|launched|sent\s+successfully|message\s+has\s+been\s+sent)\b|করেছি|করে\s*দিয়েছি|খুলেছি|পাঠিয়েছি|চালু\s*করেছি|বন্ধ\s*করেছি""",
+        RegexOption.IGNORE_CASE
+    )
+
+    fun looksLikeUnexecutedCompletionClaim(replyText: String): Boolean {
+        if (replyText.isBlank()) return false
+        return FAKE_COMPLETION_REGEX.containsMatchIn(replyText)
+    }
 
     fun defaultSpokenReply(steps: List<PlannedStep>, style: JarvisVoiceStyle): String {
         val lastCmd = steps.lastOrNull()?.command

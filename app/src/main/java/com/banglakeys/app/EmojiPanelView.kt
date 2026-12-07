@@ -22,6 +22,11 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.banglakeys.app.robot.EmoForm
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlin.math.min
 
 /**
@@ -102,12 +107,28 @@ class EmojiPanelView(
     private val stickerTabButtons = LinkedHashMap<EmoStickerPack, TextView>()
 
     private val handler = Handler(Looper.getMainLooper())
+    private var panelJob: Job? = null
     private var repeatActive = false
     private val repeatRunnable = object : Runnable {
         override fun run() {
             if (!repeatActive) return
             listener?.onBackspace()
             handler.postDelayed(this, 55L)
+        }
+    }
+
+    private fun triggerWebStickerSync(force: Boolean) {
+        panelJob?.cancel()
+        val job = SupervisorJob()
+        panelJob = job
+        CoroutineScope(Dispatchers.Main.immediate + job).launch {
+            val res = WebStickerRepository.syncIfDue(context, force = force)
+            if (isAttachedToWindow && activeTab == PanelTab.STICKERS &&
+                (activeStickerPack == EmoStickerPack.WEB_STICKERS || res.stickers.isNotEmpty())
+            ) {
+                stickerRepo.reload()
+                renderAll()
+            }
         }
     }
 
@@ -377,6 +398,8 @@ class EmojiPanelView(
 
     override fun onDetachedFromWindow() {
         stopBackspaceRepeat()
+        panelJob?.cancel()
+        panelJob = null
         super.onDetachedFromWindow()
     }
 
@@ -437,6 +460,7 @@ class EmojiPanelView(
         if (tab == PanelTab.STICKERS) {
             stickerRepo.reload()
             activeEmoForm = ThemeStore.resolveActiveEmoForm(context)
+            triggerWebStickerSync(force = false)
         } else {
             repo.reload()
         }
@@ -478,6 +502,8 @@ class EmojiPanelView(
         activeEmoForm = ThemeStore.resolveActiveEmoForm(context)
         if (pack == EmoStickerPack.RECENT) {
             stickerRepo.reload()
+        } else if (pack == EmoStickerPack.WEB_STICKERS) {
+            triggerWebStickerSync(force = WebStickerRepository.currentStickers(context).isEmpty())
         }
         if (activeStickerPack != pack) {
             activeStickerPack = pack
@@ -752,6 +778,53 @@ class EmojiPanelView(
     private fun renderStickerGrid() {
         gridContainer.removeAllViews()
         val items = stickerRepo.stickersFor(activeStickerPack)
+        if (items.isEmpty() && activeStickerPack == EmoStickerPack.WEB_STICKERS) {
+            val isBn = AppLocale.isBangla(context)
+            val syncing = WebStickerRepository.isSyncing.value
+            val emptyBox = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(20f), dp(22f), dp(20f), dp(18f))
+                layoutParams = LinearLayout.LayoutParams(
+                    LayoutParams.MATCH_PARENT,
+                    LayoutParams.WRAP_CONTENT,
+                )
+            }
+            emptyBox.addView(TextView(context).apply {
+                text = if (isBn) "🌐 ওয়েব স্টিকার (naxxivo.online)" else "🌐 Web Stickers (naxxivo.online)"
+                setTextColor(theme.text)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+            })
+            emptyBox.addView(TextView(context).apply {
+                text = when {
+                    syncing -> if (isBn) "নতুন স্টিকার ডাউনলোড হচ্ছে..." else "Syncing stickers from naxxivo.online..."
+                    else -> if (isBn) {
+                        "naxxivo.online থেকে অনলাইন স্টিকার সিঙ্ক করতে নিচের বাটনে ট্যাপ করুন।"
+                    } else {
+                        "Tap below to load live stickers from naxxivo.online/stickers.json."
+                    }
+                }
+                setTextColor(theme.hint)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                gravity = Gravity.CENTER
+                setPadding(0, dp(6f), 0, dp(12f))
+            })
+            emptyBox.addView(TextView(context).apply {
+                text = if (isBn) "↻ স্টিকার সিঙ্ক করুন" else "↻ Sync Web Stickers"
+                setTextColor(theme.onAccent)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(16f), dp(9f), dp(16f), dp(9f))
+                background = pillRipple(theme.accent, theme.accent, 12f)
+                tag = "sticker_web_sync_btn"
+                setOnClickListener { triggerWebStickerSync(force = true) }
+            })
+            gridContainer.addView(emptyBox)
+            return
+        }
+
         val cols = stickerColCount.coerceAtLeast(3)
         val currentForm = activeEmoForm
         val immediateCount = cols * 2
@@ -809,10 +882,18 @@ class EmojiPanelView(
                     val cached = EmoStickerRenderer.cachedThumbnail(spec, currentForm, 168)
                     if (cached != null) {
                         artView.setImageBitmap(cached)
+                    } else if (spec.isRemoteWebSticker) {
+                        // Show crisp instant EMO badge immediately while background executor downloads Web Sticker art
+                        artView.setImageBitmap(EmoStickerRenderer.getOrRenderThumbnail(spec, currentForm, 168, context = null))
+                        EmoStickerRenderer.loadThumbnailAsync(spec, currentForm, 168, context) { bmp ->
+                            if (artView.tag == renderKey) {
+                                artView.setImageBitmap(bmp)
+                            }
+                        }
                     } else if (idx < immediateCount) {
-                        artView.setImageBitmap(EmoStickerRenderer.getOrRenderThumbnail(spec, currentForm, 168))
+                        artView.setImageBitmap(EmoStickerRenderer.getOrRenderThumbnail(spec, currentForm, 168, context))
                     } else {
-                        EmoStickerRenderer.loadThumbnailAsync(spec, currentForm, 168) { bmp ->
+                        EmoStickerRenderer.loadThumbnailAsync(spec, currentForm, 168, context) { bmp ->
                             if (artView.tag == renderKey) {
                                 artView.setImageBitmap(bmp)
                             }
@@ -904,7 +985,7 @@ class EmojiPanelView(
         val thumb = ImageView(context).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
             contentDescription = null
-            setImageBitmap(EmoStickerRenderer.getOrRenderThumbnail(spec, activeForm, 168))
+            setImageBitmap(EmoStickerRenderer.getOrRenderThumbnail(spec, activeForm, 168, context))
             layoutParams = LinearLayout.LayoutParams(dp(56f), dp(56f)).apply {
                 marginEnd = dp(10f)
             }

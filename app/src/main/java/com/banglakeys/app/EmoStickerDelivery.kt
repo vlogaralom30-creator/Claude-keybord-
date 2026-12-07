@@ -82,7 +82,7 @@ object EmoStickerDelivery {
             return outFile
         }
 
-        val bmp = EmoStickerRenderer.renderStickerBitmap(spec, resolvedForm, 512)
+        val bmp = EmoStickerRenderer.renderStickerBitmap(spec, resolvedForm, 512, context)
         val format = when {
             mimeType == MIME_PNG -> Bitmap.CompressFormat.PNG
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> Bitmap.CompressFormat.WEBP_LOSSY

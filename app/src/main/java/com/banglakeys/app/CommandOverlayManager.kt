@@ -49,7 +49,8 @@ class CommandOverlayManager(
     private val onAfkToneCycleClick: () -> Unit = {},
     private val onAfkMoodCycleClick: () -> Unit = {},
     private val onStopSpeechClick: () -> Unit = {},
-    private val onContinueListenClick: () -> Unit = {}
+    private val onContinueListenClick: () -> Unit = {},
+    private val onOpenAccessibilityClick: () -> Unit = {}
 ) {
 
     sealed class OverlayState {
@@ -94,7 +95,8 @@ class CommandOverlayManager(
             val spokenReply: String,
             val keepListening: Boolean,
             val steps: List<TaskPlanner.TaskStep> = emptyList(),
-            val modelLabel: String = "EMO Jarvis"
+            val modelLabel: String = "EMO Jarvis",
+            val showAccessibilityButton: Boolean = false
         ) : OverlayState()
 
         data class ResultFeedback(
@@ -103,7 +105,8 @@ class CommandOverlayManager(
             val message: String,
             val isSuccess: Boolean,
             val canRetry: Boolean,
-            val suggestions: List<LiveCommandSuggester.CommandSuggestion> = emptyList()
+            val suggestions: List<LiveCommandSuggester.CommandSuggestion> = emptyList(),
+            val showAccessibilityButton: Boolean = false
         ) : OverlayState()
     }
 
@@ -1577,6 +1580,23 @@ class CommandOverlayManager(
             }
         )
         card.addView(btnRow)
+
+        if (state.showAccessibilityButton) {
+            card.addView(
+                buildActionButton(
+                    kind = AssistantIcons.Kind.ACCESSIBILITY,
+                    label = if (isBn) "Accessibility চালু করুন" else "Enable Accessibility",
+                    fg = 0xFF1A1002.toInt(),
+                    bg = p.warn
+                ) { onOpenAccessibilityClick() }.apply {
+                    tag = "overlay_enable_accessibility_btn"
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = dp(8) }
+                }
+            )
+        }
     }
 
     private fun bindFeedback(card: LinearLayout, p: HudPalette, state: OverlayState.ResultFeedback) {
@@ -1634,6 +1654,23 @@ class CommandOverlayManager(
             row.addView(retryBtn)
         }
         card.addView(row)
+
+        if (state.showAccessibilityButton) {
+            card.addView(
+                buildActionButton(
+                    kind = AssistantIcons.Kind.ACCESSIBILITY,
+                    label = if (isBn) "Accessibility চালু করুন" else "Enable Accessibility",
+                    fg = 0xFF1A1002.toInt(),
+                    bg = p.warn
+                ) { onOpenAccessibilityClick() }.apply {
+                    tag = "overlay_enable_accessibility_btn"
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = dp(8) }
+                }
+            )
+        }
 
         if (!state.isSuccess && state.suggestions.isNotEmpty()) {
             addSuggestionChips(card, p, state.suggestions, isBn)

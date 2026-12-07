@@ -113,6 +113,7 @@ class JarvisAudioSessionManager(context: Context) {
     @Volatile private var callbacks: Callbacks? = null
     @Volatile private var focusRequest: AudioFocusRequest? = null
     @Volatile private var monitorThread: Thread? = null
+    @Volatile private var monitorReleaseLatch: java.util.concurrent.CountDownLatch? = null
     @Volatile private var monitorStopRequested = false
     @Volatile private var deviceCallbackRegistered = false
     @Volatile private var noisyReceiverRegistered = false
@@ -303,6 +304,8 @@ class JarvisAudioSessionManager(context: Context) {
         if (monitorThread?.isAlive == true) return
 
         monitorStopRequested = false
+        val releaseLatch = java.util.concurrent.CountDownLatch(1)
+        monitorReleaseLatch = releaseLatch
         val thread = Thread {
             val sampleRate = 16_000
             val minBuf = AudioRecord.getMinBufferSize(
@@ -312,6 +315,7 @@ class JarvisAudioSessionManager(context: Context) {
             )
             if (minBuf <= 0) {
                 _bargeInMonitoring.value = false
+                releaseLatch.countDown()
                 return@Thread
             }
             val frameSamples = 320 // 20ms @ 16kHz
@@ -396,6 +400,7 @@ class JarvisAudioSessionManager(context: Context) {
                     }
                 }
                 runCatching { record?.release() }
+                releaseLatch.countDown()
             }
         }.apply {
             name = "JarvisBargeInVad"
@@ -405,12 +410,52 @@ class JarvisAudioSessionManager(context: Context) {
         thread.start()
     }
 
-    fun stopBargeInMonitor() {
+    fun stopBargeInMonitor(waitForRelease: Boolean = false, timeoutMs: Long = 320L) {
         monitorStopRequested = true
-        monitorThread?.interrupt()
+        val t = monitorThread
+        val latch = monitorReleaseLatch
+        t?.interrupt()
+        if (waitForRelease && t != null && t.isAlive && latch != null) {
+            runCatching { latch.await(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS) }
+        }
+        monitorThread = null
+        if (latch?.count == 0L) {
+            monitorReleaseLatch = null
+        }
+        _bargeInMonitoring.value = false
+        _audioLevel.value = 0f
+    }
+
+    /**
+     * Stops the barge-in VAD monitor and invokes [onReleased] on the main looper only AFTER
+     * [AudioRecord] has finished stopping and releasing hardware mic resources.
+     */
+    fun stopBargeInMonitorAndThen(timeoutMs: Long = 400L, onReleased: () -> Unit) {
+        monitorStopRequested = true
+        val t = monitorThread
+        val latch = monitorReleaseLatch
+        t?.interrupt()
         monitorThread = null
         _bargeInMonitoring.value = false
         _audioLevel.value = 0f
+        if (t == null || !t.isAlive || latch == null || latch.count == 0L) {
+            monitorReleaseLatch = null
+            onReleased()
+            return
+        }
+        Thread {
+            runCatching { latch.await(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS) }
+            mainHandler.post {
+                if (monitorReleaseLatch === latch && latch.count == 0L) {
+                    monitorReleaseLatch = null
+                }
+                onReleased()
+            }
+        }.apply {
+            name = "JarvisVadJoin"
+            isDaemon = true
+            start()
+        }
     }
 
     fun updateLiveRmsDb(rmsdB: Float) {

@@ -73,8 +73,12 @@ object AssistantPrefs {
     private const val KEY_FEED_LAST_CHECK_MS = "web_feed_last_check_ms"
     private const val KEY_FEED_SEEN_SIG = "web_feed_seen_signature"
     private const val KEY_FEED_NOTIFY_IN_KEYBOARD = "web_feed_notify_in_keyboard"
+    private const val KEY_WEB_STICKERS_JSON = "web_stickers_cache_json"
+    private const val KEY_WEB_STICKERS_ETAG = "web_stickers_etag"
+    private const val KEY_WEB_STICKERS_LAST_CHECK_MS = "web_stickers_last_check_ms"
 
-    const val DEFAULT_FEED_BASE_URL = "https://wondrous-klepon-e2e6bb.netlify.app"
+    const val DEFAULT_FEED_BASE_URL = "https://www.naxxivo.online"
+    const val OFFICIAL_STICKERS_URL = "$DEFAULT_FEED_BASE_URL/stickers.json"
 
     const val MIN_FLOW_TIMEOUT_SEC = 2
     const val MAX_FLOW_TIMEOUT_SEC = 15
@@ -424,19 +428,13 @@ object AssistantPrefs {
         prefs(ctx).edit().putBoolean(KEY_TOOL_DRAWER_AUTO_CLOSE, enabled).apply()
     }
 
-    /** Custom or default Netlify portal base URL (editable in app settings when domain updates). */
-    fun webFeedBaseUrl(ctx: Context): String =
-        prefs(ctx).getString(KEY_FEED_BASE_URL, DEFAULT_FEED_BASE_URL)
-            ?.trim()
-            ?.takeIf { it.isNotBlank() }
-            ?: DEFAULT_FEED_BASE_URL
-
-    fun setWebFeedBaseUrl(ctx: Context, url: String?) {
-        val cleaned = url?.trim().orEmpty()
-        prefs(ctx).edit().apply {
-            if (cleaned.isBlank()) remove(KEY_FEED_BASE_URL)
-            else putString(KEY_FEED_BASE_URL, cleaned)
-        }.apply()
+    /** Official naxxivo.online portal base URL (automatically migrates any retired Netlify value). */
+    fun webFeedBaseUrl(ctx: Context): String {
+        val raw = prefs(ctx).getString(KEY_FEED_BASE_URL, null)?.trim().orEmpty()
+        if (raw.contains("netlify.app", ignoreCase = true) || raw.isNotBlank()) {
+            prefs(ctx).edit().remove(KEY_FEED_BASE_URL).apply()
+        }
+        return DEFAULT_FEED_BASE_URL
     }
 
     fun webFeedCacheJson(ctx: Context): String? =
@@ -475,5 +473,29 @@ object AssistantPrefs {
 
     fun setWebFeedNotifyInKeyboard(ctx: Context, enabled: Boolean) {
         prefs(ctx).edit().putBoolean(KEY_FEED_NOTIFY_IN_KEYBOARD, enabled).apply()
+    }
+
+    fun webStickersCacheJson(ctx: Context): String? =
+        prefs(ctx).getString(KEY_WEB_STICKERS_JSON, null)?.takeIf { it.isNotBlank() }
+
+    fun setWebStickersCacheJson(ctx: Context, raw: String?) {
+        prefs(ctx).edit().apply {
+            if (raw.isNullOrBlank()) remove(KEY_WEB_STICKERS_JSON)
+            else putString(KEY_WEB_STICKERS_JSON, raw)
+        }.apply()
+    }
+
+    fun webStickersEtag(ctx: Context): String =
+        prefs(ctx).getString(KEY_WEB_STICKERS_ETAG, "") ?: ""
+
+    fun setWebStickersEtag(ctx: Context, etag: String) {
+        prefs(ctx).edit().putString(KEY_WEB_STICKERS_ETAG, etag).apply()
+    }
+
+    fun webStickersLastCheckMs(ctx: Context): Long =
+        prefs(ctx).getLong(KEY_WEB_STICKERS_LAST_CHECK_MS, 0L)
+
+    fun setWebStickersLastCheckMs(ctx: Context, timeMs: Long) {
+        prefs(ctx).edit().putLong(KEY_WEB_STICKERS_LAST_CHECK_MS, timeMs).apply()
     }
 }

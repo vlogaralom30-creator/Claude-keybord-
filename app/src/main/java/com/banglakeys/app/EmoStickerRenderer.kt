@@ -1,5 +1,6 @@
 package com.banglakeys.app
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -33,18 +34,23 @@ object EmoStickerRenderer {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     fun cacheKey(spec: EmoStickerSpec, form: EmoForm, sizePx: Int): String =
-        "${spec.id}_${form.name}_$sizePx"
+        if (spec.isRemoteWebSticker) "${spec.id}_web_$sizePx" else "${spec.id}_${form.name}_$sizePx"
 
     fun cachedThumbnail(spec: EmoStickerSpec, activeForm: EmoForm, sizePx: Int = 192): Bitmap? {
         val resolved = spec.resolveForm(activeForm)
         return thumbCache.get(cacheKey(spec, resolved, sizePx))
     }
 
-    fun getOrRenderThumbnail(spec: EmoStickerSpec, activeForm: EmoForm, sizePx: Int = 192): Bitmap {
+    fun getOrRenderThumbnail(
+        spec: EmoStickerSpec,
+        activeForm: EmoForm,
+        sizePx: Int = 192,
+        context: Context? = null,
+    ): Bitmap {
         val resolved = spec.resolveForm(activeForm)
         val key = cacheKey(spec, resolved, sizePx)
         thumbCache.get(key)?.let { return it }
-        val bmp = renderStickerBitmap(spec, resolved, sizePx)
+        val bmp = renderStickerBitmap(spec, resolved, sizePx, context)
         thumbCache.put(key, bmp)
         return bmp
     }
@@ -53,6 +59,7 @@ object EmoStickerRenderer {
         spec: EmoStickerSpec,
         activeForm: EmoForm,
         sizePx: Int = 192,
+        context: Context? = null,
         onReady: (Bitmap) -> Unit,
     ) {
         val resolved = spec.resolveForm(activeForm)
@@ -61,8 +68,9 @@ object EmoStickerRenderer {
             onReady(it)
             return
         }
+        val appCtx = context?.applicationContext
         renderExecutor.execute {
-            val bmp = thumbCache.get(key) ?: renderStickerBitmap(spec, resolved, sizePx).also {
+            val bmp = thumbCache.get(key) ?: renderStickerBitmap(spec, resolved, sizePx, appCtx).also {
                 thumbCache.put(key, it)
             }
             mainHandler.post { onReady(bmp) }
@@ -71,14 +79,21 @@ object EmoStickerRenderer {
 
     /**
      * Renders a crisp 512x512 ARGB_8888 sticker bitmap with die-cut white glow border,
-     * soft radial aura, active or squad EMO character, and Banglish caption badge.
+     * soft radial aura, active or squad EMO character, and Banglish caption badge,
+     * or returns downloaded artwork for remote Web Stickers.
      */
     fun renderStickerBitmap(
         spec: EmoStickerSpec,
         resolvedForm: EmoForm,
         sizePx: Int = 512,
+        context: Context? = null,
     ): Bitmap {
         val s = sizePx.coerceIn(64, 1024)
+        if (spec.isRemoteWebSticker && context != null) {
+            WebStickerRepository.loadOrDownloadBitmap(context, spec, s)?.let { remoteBmp ->
+                return remoteBmp
+            }
+        }
         val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         val f = s.toFloat()

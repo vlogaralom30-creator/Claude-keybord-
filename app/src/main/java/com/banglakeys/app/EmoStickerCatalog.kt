@@ -17,7 +17,8 @@ enum class EmoStickerPack(
     MY_EMO("my_emo", "⭐", "My EMO Moods", "আমার ইমো মুড"),
     BANGLISH("banglish", "💬", "Banglish Vibes", "বাংলিশ মুড"),
     SQUAD("squad", "🦊", "EMO Squad", "ইমো স্কোয়াড"),
-    LOVE_CARE("love", "❤️", "Love & Care", "ভালোবাসা");
+    LOVE_CARE("love", "❤️", "Love & Care", "ভালোবাসা"),
+    WEB_STICKERS("web", "🌐", "Web Stickers", "ওয়েব স্টিকার");
 
     fun title(isBn: Boolean): String = if (isBn) titleBn else titleEn
 }
@@ -28,16 +29,22 @@ data class EmoStickerSpec(
     val captionText: String,
     val titleBn: String,
     val badgeEmoji: String,
-    val face: FaceId,
-    val effect: BodyEffect,
+    val face: FaceId = FaceId.BEAMING,
+    val effect: BodyEffect = BodyEffect.SPARKLES,
     val prop: EmoProp = EmoProp.NONE,
     val hdStyle: HdEyeStyle = HdEyeStyle.SPARKLE,
     val move: RobotBodyMove = RobotBodyMove.IDLE,
     val fixedForm: EmoForm? = null,
-    val auraColor: Int,
-    val pillColor: Int,
+    val auraColor: Int = 0xFF6C63FF.toInt(),
+    val pillColor: Int = 0xFF5B4BFF.toInt(),
     val phaseMs: Long = 900L,
+    val remoteImageUrl: String? = null,
+    val remoteWebpUrl: String? = null,
+    val isAnimatedWebSticker: Boolean = false,
 ) {
+    val isRemoteWebSticker: Boolean
+        get() = !remoteImageUrl.isNullOrBlank() || !remoteWebpUrl.isNullOrBlank()
+
     fun resolveForm(activeForm: EmoForm): EmoForm = fixedForm ?: activeForm
 
     val fallbackText: String

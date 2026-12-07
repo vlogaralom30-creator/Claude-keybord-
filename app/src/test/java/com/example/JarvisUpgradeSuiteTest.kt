@@ -310,8 +310,145 @@ class JarvisUpgradeSuiteTest {
         session.updateLiveRmsDb(4.0f)
         assertTrue(session.audioLevel.value > 0.3f)
         assertFalse(focusLostCalled)
+        val releaseCalled = AtomicBoolean(false)
+        session.stopBargeInMonitorAndThen(timeoutMs = 200L) {
+            releaseCalled.set(true)
+        }
+        assertTrue(releaseCalled.get())
         session.detach()
         assertFalse(session.bargeInMonitoring.value)
         assertEquals(AudioManager.MODE_NORMAL, (ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager).mode)
+    }
+
+    @Test
+    fun voiceLoopPolicyPreventsSecondFlickerAndExitsFollowUpCalmly() {
+        val d1 = com.banglakeys.app.AssistantListenerService.VoiceLoopPolicy.evaluateError(
+            error = android.speech.SpeechRecognizer.ERROR_NO_MATCH,
+            isContinuousMode = true,
+            wasPttSession = false,
+            inAwakeWindow = false,
+            currentSilentStreak = 0,
+            currentErrorStreak = 0
+        )
+        assertTrue(d1.shouldRetry)
+        assertFalse(d1.shouldDestroyRecognizer)
+        assertFalse(d1.exitToIdle)
+        assertTrue("Expected >= 950ms delay, got ${d1.retryDelayMs}", d1.retryDelayMs >= 950L)
+
+        val d3 = com.banglakeys.app.AssistantListenerService.VoiceLoopPolicy.evaluateError(
+            error = android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT,
+            isContinuousMode = true,
+            wasPttSession = false,
+            inAwakeWindow = false,
+            currentSilentStreak = 2,
+            currentErrorStreak = 0
+        )
+        assertTrue(d3.retryDelayMs > d1.retryDelayMs)
+        assertFalse(d3.shouldDestroyRecognizer)
+
+        // Push-to-Talk follow-up window retries once calmly then exits to idle without 35s flicker
+        val pttMiss1 = com.banglakeys.app.AssistantListenerService.VoiceLoopPolicy.evaluateError(
+            error = android.speech.SpeechRecognizer.ERROR_NO_MATCH,
+            isContinuousMode = false,
+            wasPttSession = true,
+            inAwakeWindow = true,
+            currentSilentStreak = 0,
+            currentErrorStreak = 0
+        )
+        assertTrue(pttMiss1.shouldRetry)
+        assertFalse(pttMiss1.exitToIdle)
+        assertEquals(1, pttMiss1.nextSilentTimeoutStreak)
+
+        val pttMiss2 = com.banglakeys.app.AssistantListenerService.VoiceLoopPolicy.evaluateError(
+            error = android.speech.SpeechRecognizer.ERROR_NO_MATCH,
+            isContinuousMode = false,
+            wasPttSession = true,
+            inAwakeWindow = true,
+            currentSilentStreak = pttMiss1.nextSilentTimeoutStreak,
+            currentErrorStreak = 0
+        )
+        assertFalse(pttMiss2.shouldRetry)
+        assertTrue(pttMiss2.exitToIdle)
+
+        // Single post-TTS BUSY error in PTT gets 1 clean recovery retry and recycles recognizer
+        val busyOnce = com.banglakeys.app.AssistantListenerService.VoiceLoopPolicy.evaluateError(
+            error = android.speech.SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
+            isContinuousMode = false,
+            wasPttSession = true,
+            inAwakeWindow = true,
+            currentSilentStreak = 0,
+            currentErrorStreak = 0
+        )
+        assertTrue(busyOnce.shouldRetry)
+        assertTrue(busyOnce.shouldDestroyRecognizer)
+        assertTrue(busyOnce.retryDelayMs >= 1000L)
+    }
+
+    @Test
+    fun geminiEngineRejectsEmptyTasksAndFlagsUnexecutedCompletionClaims() {
+        val emptyTaskTurn = """
+            {
+              "kind": "tasks",
+              "spoken_reply": "Ji Boss, YouTube khule diyechi!",
+              "keep_listening": true,
+              "steps": []
+            }
+        """.trimIndent()
+        assertEquals(null, GeminiCommandInterpreter.parseJarvisTurnJson(emptyTaskTurn, "gemini-2.5-flash"))
+
+        val invalidActionTurn = """
+            {
+              "kind": "tasks",
+              "spoken_reply": "Done Boss!",
+              "steps": [
+                { "label_en": "Do magic", "action": { "type": "non_existent_action" } }
+              ]
+            }
+        """.trimIndent()
+        assertEquals(null, GeminiCommandInterpreter.parseJarvisTurnJson(invalidActionTurn, "gemini-2.5-flash"))
+
+        assertTrue(GeminiCommandInterpreter.looksLikeUnexecutedCompletionClaim("হ্যাঁ করেছি বস"))
+        assertTrue(GeminiCommandInterpreter.looksLikeUnexecutedCompletionClaim("Ji Boss, kajta kore diyechi."))
+        assertTrue(GeminiCommandInterpreter.looksLikeUnexecutedCompletionClaim("Your message has been sent."))
+        assertFalse(GeminiCommandInterpreter.looksLikeUnexecutedCompletionClaim("Bolun Boss, ajke ki help korte pari?"))
+    }
+
+    @Test
+    fun overlayShowsAccessibilityActionButtonWhenPermissionMissing() {
+        val clicked = AtomicBoolean(false)
+        val manager = CommandOverlayManager(
+            ctx = ctx,
+            onConfirmClick = {},
+            onCancelClick = {},
+            onStopFlowClick = {},
+            onPttTriggerClick = {},
+            onDismissOrSleepClick = {},
+            onOpenAccessibilityClick = { clicked.set(true) }
+        )
+
+        val speakView = manager.buildViewForState(
+            CommandOverlayManager.OverlayState.JarvisSpeaking(
+                heardText = "open whatsapp",
+                spokenReply = "Enable Accessibility below.",
+                keepListening = true,
+                showAccessibilityButton = true
+            )
+        )
+        val btn1 = speakView.findViewWithTag<View>("overlay_enable_accessibility_btn")
+        assertNotNull(btn1)
+        btn1.performClick()
+        assertTrue(clicked.get())
+
+        val feedbackView = manager.buildViewForState(
+            CommandOverlayManager.OverlayState.ResultFeedback(
+                heardText = "scroll down",
+                commandSummary = "Scroll",
+                message = "⚠️ Enable Accessibility",
+                isSuccess = false,
+                canRetry = true,
+                showAccessibilityButton = true
+            )
+        )
+        assertNotNull(feedbackView.findViewWithTag<View>("overlay_enable_accessibility_btn"))
     }
 }

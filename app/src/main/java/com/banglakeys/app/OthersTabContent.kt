@@ -406,7 +406,7 @@ fun OthersTabContent(
       }
     }
 
-    // 5.5 Website Feed & Custom Domain Sync Card
+    // 5.5 Official Updates & Web Stickers Sync Card (naxxivo.online)
     WebFeedPortalSettingsCard(isBn = isBn)
 
     // 6. Keyboard Verified Info Card (no secret cipher details exposed)

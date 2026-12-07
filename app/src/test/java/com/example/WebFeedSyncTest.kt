@@ -2,6 +2,7 @@ package com.example
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.banglakeys.app.AssistantConfig
 import com.banglakeys.app.AssistantPrefs
 import com.banglakeys.app.EmoKeyboardCoachHub
 import com.banglakeys.app.WebFeedCategory
@@ -10,6 +11,7 @@ import com.banglakeys.app.WebFeedSourceKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -27,7 +29,7 @@ class WebFeedSyncTest {
   fun setUp() {
     context = ApplicationProvider.getApplicationContext()
     EmoKeyboardCoachHub.clearAll()
-    AssistantPrefs.setWebFeedBaseUrl(context, AssistantPrefs.DEFAULT_FEED_BASE_URL)
+    context.getSharedPreferences(AssistantConfig.PREFS, Context.MODE_PRIVATE).edit().clear().commit()
     AssistantPrefs.setWebFeedCacheJson(context, null)
     AssistantPrefs.setWebFeedEtag(context, "")
     AssistantPrefs.setWebFeedSeenSignature(context, "")
@@ -35,31 +37,52 @@ class WebFeedSyncTest {
   }
 
   @Test
-  fun `default domain points to netlify portal and normalizes page paths cleanly`() {
+  fun `official domain locks to naxxivo online and auto-migrates retired netlify prefs and cache`() {
+    assertEquals("https://www.naxxivo.online", AssistantPrefs.DEFAULT_FEED_BASE_URL)
+    assertEquals("https://www.naxxivo.online/stickers.json", AssistantPrefs.OFFICIAL_STICKERS_URL)
+
+    // Simulate a legacy saved Netlify base URL in SharedPreferences
+    context.getSharedPreferences(AssistantConfig.PREFS, Context.MODE_PRIVATE)
+      .edit()
+      .putString("web_feed_base_url", "https://wondrous-klepon-e2e6bb.netlify.app")
+      .commit()
+
     assertEquals(
-      "https://wondrous-klepon-e2e6bb.netlify.app",
+      "https://www.naxxivo.online",
       AssistantPrefs.webFeedBaseUrl(context),
     )
     assertEquals(
-      "https://wondrous-klepon-e2e6bb.netlify.app",
-      WebFeedRepository.normalizeBaseUrl("https://wondrous-klepon-e2e6bb.netlify.app/news"),
+      "https://www.naxxivo.online",
+      WebFeedRepository.normalizeBaseUrl("https://www.naxxivo.online/news"),
     )
     assertEquals(
-      "https://wondrous-klepon-e2e6bb.netlify.app",
-      WebFeedRepository.normalizeBaseUrl("http://wondrous-klepon-e2e6bb.netlify.app/features/"),
+      "https://www.naxxivo.online",
+      WebFeedRepository.normalizeBaseUrl("http://www.naxxivo.online/features/"),
     )
     assertEquals(
-      "https://wondrous-klepon-e2e6bb.netlify.app",
-      WebFeedRepository.normalizeBaseUrl("wondrous-klepon-e2e6bb.netlify.app/update"),
+      "https://www.naxxivo.online",
+      WebFeedRepository.normalizeBaseUrl("www.naxxivo.online/stickers.json"),
     )
     assertEquals(
-      "https://mycustomdomain.com",
-      WebFeedRepository.normalizeBaseUrl("https://mycustomdomain.com/feed.json"),
+      "https://www.naxxivo.online",
+      WebFeedRepository.normalizeBaseUrl("https://wondrous-klepon-e2e6bb.netlify.app/update"),
     )
     assertEquals(
-      "https://wondrous-klepon-e2e6bb.netlify.app/update#u1",
-      WebFeedRepository.resolvePageUrl("/update#u1", "https://wondrous-klepon-e2e6bb.netlify.app"),
+      "https://www.naxxivo.online/stickers",
+      WebFeedRepository.stickersPageUrl(),
     )
+    assertEquals(
+      "https://www.naxxivo.online/update#u1",
+      WebFeedRepository.resolvePageUrl("/update#u1", "https://www.naxxivo.online"),
+    )
+
+    // Stale cached Netlify snapshot is discarded automatically
+    val staleNetlifySnap = WebFeedRepository.parseFeedJson(
+      rawJson = """{"feedRevision":2,"items":[{"id":"old","revision":2,"category":"update","title":"Old Netlify","summary":"Legacy"}]}""",
+      baseUrl = "https://www.naxxivo.online",
+    )!!.copy(baseUrl = "https://wondrous-klepon-e2e6bb.netlify.app")
+    AssistantPrefs.setWebFeedCacheJson(context, WebFeedRepository.serializeSnapshot(staleNetlifySnap))
+    assertNull(WebFeedRepository.loadCached(context))
   }
 
   @Test
@@ -69,15 +92,15 @@ class WebFeedSyncTest {
         "schemaVersion": 1,
         "feedRevision": 4,
         "updatedAt": "2026-12-06T01:00:00Z",
-        "siteName": "BanglaKeys Hub",
+        "siteName": "EMO Keys Official",
         "latestBanner": {
           "id": "upd-004",
           "category": "update",
           "badge": "v3.5",
-          "title": "New News & Tool Drawer",
-          "titleBn": "নতুন নিউজ ও টুলস ড্রয়ার",
-          "subtitle": "Sync updates cleanly from Netlify.",
-          "subtitleBn": "নেটলিফাই থেকেই লাইভ আপডেট দেখুন।",
+          "title": "New News & Web Stickers",
+          "titleBn": "নতুন নিউজ ও ওয়েব স্টিকার",
+          "subtitle": "Sync updates cleanly from naxxivo.online.",
+          "subtitleBn": "naxxivo.online থেকেই লাইভ আপডেট দেখুন।",
           "url": "/update#upd-004"
         },
         "items": [
@@ -112,13 +135,13 @@ class WebFeedSyncTest {
 
     val snap = WebFeedRepository.parseFeedJson(
       rawJson = sampleJson,
-      baseUrl = "https://wondrous-klepon-e2e6bb.netlify.app",
+      baseUrl = "https://www.naxxivo.online",
       etag = "\"rev-4\"",
     )
     assertNotNull(snap)
     assertEquals(WebFeedSourceKind.FEED_JSON, snap!!.sourceKind)
     assertEquals(4, snap.feedRevision)
-    assertEquals("https://wondrous-klepon-e2e6bb.netlify.app/update#upd-004", snap.latestBanner?.url)
+    assertEquals("https://www.naxxivo.online/update#upd-004", snap.latestBanner?.url)
     assertEquals(2, snap.items.size)
     // Pinned item comes first
     assertEquals(WebFeedCategory.FEATURE, snap.items.first().category)
@@ -130,22 +153,22 @@ class WebFeedSyncTest {
   fun `parseHtmlPagesToSnapshot extracts embedded json and semantic article posts cleanly`() {
     val pages = mapOf(
       WebFeedCategory.NEWS to (
-        "https://wondrous-klepon-e2e6bb.netlify.app/news" to
+        "https://www.naxxivo.online/news" to
           """<html><body><main><article><h2>Latest Community Launch</h2><time>2026-12-06</time><p>New Bangla AI voice model goes live today.</p></article></main></body></html>"""
         ),
       WebFeedCategory.UPDATE to (
-        "https://wondrous-klepon-e2e6bb.netlify.app/update" to
+        "https://www.naxxivo.online/update" to
           """<html><head><title>Updates</title><meta name="description" content="Keyboard v3.5 changelog and fixes"></head><body><h1>Build v3.5 Live</h1><p>Faster startup and drawer animations.</p></body></html>"""
         ),
       WebFeedCategory.FEATURE to (
-        "https://wondrous-klepon-e2e6bb.netlify.app/features" to
+        "https://www.naxxivo.online/features" to
           """<html><script type="application/json" id="kb-feed">{"items":[{"id":"f1","category":"feature","title":"Side Rail Tools","summary":"Dock tools on the left edge."}]}</script></html>"""
         ),
     )
 
     val snap = WebFeedRepository.parseHtmlPagesToSnapshot(
       pages = pages,
-      baseUrl = "https://wondrous-klepon-e2e6bb.netlify.app",
+      baseUrl = "https://www.naxxivo.online",
     )
     assertNotNull(snap)
     assertEquals(WebFeedSourceKind.HTML_PAGES, snap!!.sourceKind)
@@ -157,8 +180,8 @@ class WebFeedSyncTest {
   @Test
   fun `cache roundtrip unread detection and EmoKeyboardCoachHub notification flow cleanly`() {
     val snap = WebFeedRepository.parseFeedJson(
-      rawJson = """{"feedRevision":9,"items":[{"id":"u9","revision":9,"category":"update","title":"Netlify Sync Live","summary":"Updates ready"}]}""",
-      baseUrl = "https://wondrous-klepon-e2e6bb.netlify.app",
+      rawJson = """{"feedRevision":9,"items":[{"id":"u9","revision":9,"category":"update","title":"Naxxivo Sync Live","summary":"Updates ready"}]}""",
+      baseUrl = "https://www.naxxivo.online",
     )!!
 
     AssistantPrefs.setWebFeedCacheJson(context, WebFeedRepository.serializeSnapshot(snap))
@@ -172,7 +195,7 @@ class WebFeedSyncTest {
     val coachMsg = EmoKeyboardCoachHub.currentMessage()
     assertNotNull(coachMsg)
     assertEquals(EmoKeyboardCoachHub.FixAction.OPEN_UPDATES_HUB, coachMsg!!.fixAction)
-    assertTrue(coachMsg.subtitleBanglish.contains("Netlify Sync Live"))
+    assertTrue(coachMsg.subtitleBanglish.contains("Naxxivo Sync Live"))
 
     WebFeedRepository.markAllSeen(context)
     assertFalse(WebFeedRepository.hasUnread.value)

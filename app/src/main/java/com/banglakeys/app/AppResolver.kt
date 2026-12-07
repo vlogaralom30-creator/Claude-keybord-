@@ -110,6 +110,27 @@ object AppResolver {
         return null
     }
 
+    fun expectedPackages(ctx: Context, spoken: String): List<String> {
+        val q = spoken.trim().lowercase()
+        if (q.isEmpty()) return emptyList()
+        val out = LinkedHashSet<String>()
+        for ((names, pkgs) in KNOWN) {
+            if (names.any { q == it || q.contains(it) }) {
+                out.addAll(pkgs)
+            }
+        }
+        AppFlows.find(q)?.packages?.let { out.addAll(it) }
+        val pm = ctx.packageManager
+        val main = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        runCatching { pm.queryIntentActivities(main, 0) }.getOrNull().orEmpty().forEach { info ->
+            val label = runCatching { info.loadLabel(pm).toString().lowercase() }.getOrDefault("")
+            if (label == q || (q.length >= 2 && label.contains(q))) {
+                out.add(info.activityInfo.packageName)
+            }
+        }
+        return out.toList()
+    }
+
     fun launchIntentForAppFlow(ctx: Context, flow: AppFlow): Intent? {
         val pm = ctx.packageManager
         for (p in flow.packages) {

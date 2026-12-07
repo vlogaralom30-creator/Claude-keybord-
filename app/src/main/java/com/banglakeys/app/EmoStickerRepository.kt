@@ -19,7 +19,11 @@ class EmoStickerRepository(private val context: Context) {
         reload()
     }
 
+    private fun findStickerById(id: String): EmoStickerSpec? =
+        EmoStickerCatalog.findById(id) ?: WebStickerRepository.findById(context, id)
+
     fun reload() {
+        WebStickerRepository.loadCached(context)
         recentIds.clear()
         val raw = prefs.getString(KEY_RECENTS, null)
         val parsed = if (raw.isNullOrBlank()) {
@@ -27,11 +31,11 @@ class EmoStickerRepository(private val context: Context) {
         } else {
             raw.split(SEP)
                 .map { it.trim() }
-                .filter { EmoStickerCatalog.findById(it) != null }
+                .filter { findStickerById(it) != null }
         }
         val finalIds = if (parsed.isEmpty()) DEFAULT_RECENT_IDS else parsed
         for (id in finalIds) {
-            if (!recentIds.contains(id) && EmoStickerCatalog.findById(id) != null) {
+            if (!recentIds.contains(id) && findStickerById(id) != null) {
                 recentIds.add(id)
                 if (recentIds.size >= MAX_RECENTS) break
             }
@@ -43,7 +47,7 @@ class EmoStickerRepository(private val context: Context) {
     fun hasRecents(): Boolean = recentIds.isNotEmpty()
 
     fun recordRecent(stickerId: String) {
-        if (EmoStickerCatalog.findById(stickerId) == null) return
+        if (findStickerById(stickerId) == null) return
         recentIds.remove(stickerId)
         recentIds.add(0, stickerId)
         if (recentIds.size > MAX_RECENTS) {
@@ -53,10 +57,10 @@ class EmoStickerRepository(private val context: Context) {
     }
 
     fun stickersFor(pack: EmoStickerPack): List<EmoStickerSpec> {
-        return if (pack == EmoStickerPack.RECENT) {
-            recentIds.mapNotNull { EmoStickerCatalog.findById(it) }
-        } else {
-            EmoStickerCatalog.stickersInPack(pack)
+        return when (pack) {
+            EmoStickerPack.RECENT -> recentIds.mapNotNull { findStickerById(it) }
+            EmoStickerPack.WEB_STICKERS -> WebStickerRepository.currentStickers(context)
+            else -> EmoStickerCatalog.stickersInPack(pack)
         }
     }
 

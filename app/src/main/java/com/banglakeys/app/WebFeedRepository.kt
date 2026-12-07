@@ -45,7 +45,9 @@ object WebFeedRepository {
 
     fun normalizeBaseUrl(raw: String?): String {
         val trimmed = raw?.trim().orEmpty()
-        if (trimmed.isBlank()) return AssistantPrefs.DEFAULT_FEED_BASE_URL
+        if (trimmed.isBlank() || trimmed.contains("netlify.app", ignoreCase = true)) {
+            return AssistantPrefs.DEFAULT_FEED_BASE_URL
+        }
         val withScheme = when {
             trimmed.startsWith("https://", ignoreCase = true) -> trimmed
             trimmed.startsWith("http://", ignoreCase = true) -> "https://" + trimmed.substring(7)
@@ -59,12 +61,15 @@ object WebFeedRepository {
         var cleaned = withScheme.substringBefore('#').substringBefore('?').trimEnd('/')
         val knownSuffixes = listOf(
             "/feed.json",
+            "/stickers.json",
             "/updates.json",
             "/update",
             "/updates",
             "/features",
             "/feature",
             "/futures",
+            "/stickers",
+            "/sticker",
             "/news",
             "/others",
             "/other",
@@ -99,6 +104,9 @@ object WebFeedRepository {
         }
     }
 
+    fun stickersPageUrl(baseUrl: String = AssistantPrefs.DEFAULT_FEED_BASE_URL): String =
+        "${normalizeBaseUrl(baseUrl)}/stickers"
+
     fun openUrlInBrowser(ctx: Context, rawUrl: String?, baseUrl: String = AssistantPrefs.webFeedBaseUrl(ctx)): Boolean {
         val resolved = resolvePageUrl(rawUrl, baseUrl)
         val uri = runCatching { Uri.parse(resolved) }.getOrNull() ?: return false
@@ -112,7 +120,20 @@ object WebFeedRepository {
 
     /** Instant <1ms read from local tiny cache in SharedPreferences. */
     fun loadCached(ctx: Context): WebFeedSnapshot? {
-        val cachedRaw = AssistantPrefs.webFeedCacheJson(ctx) ?: return _snapshot.value
+        val cachedRaw = AssistantPrefs.webFeedCacheJson(ctx)
+        if (cachedRaw == null) {
+            _snapshot.value = null
+            _hasUnread.value = false
+            return null
+        }
+        if (cachedRaw.contains("netlify.app", ignoreCase = true)) {
+            AssistantPrefs.setWebFeedCacheJson(ctx, null)
+            AssistantPrefs.setWebFeedEtag(ctx, "")
+            AssistantPrefs.setWebFeedLastCheckMs(ctx, 0L)
+            _snapshot.value = null
+            _hasUnread.value = false
+            return null
+        }
         val parsed = deserializeSnapshot(cachedRaw)
         if (parsed != null) {
             _snapshot.value = parsed
@@ -167,16 +188,8 @@ object WebFeedRepository {
         return true
     }
 
-    suspend fun updateBaseUrlAndSync(ctx: Context, rawUrl: String?): WebFeedSnapshot {
-        val normalized = normalizeBaseUrl(rawUrl)
-        val old = normalizeBaseUrl(AssistantPrefs.webFeedBaseUrl(ctx))
-        AssistantPrefs.setWebFeedBaseUrl(ctx, normalized)
-        if (old != normalized) {
-            AssistantPrefs.setWebFeedEtag(ctx, "")
-            AssistantPrefs.setWebFeedLastCheckMs(ctx, 0L)
-            AssistantPrefs.setWebFeedSeenSignature(ctx, "")
-            lastAnnouncedSignature = ""
-        }
+    suspend fun forceRefreshOfficialPortal(ctx: Context): WebFeedSnapshot {
+        lastAnnouncedSignature = ""
         return syncIfDue(ctx, force = true)
     }
 

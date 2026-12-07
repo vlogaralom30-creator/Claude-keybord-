@@ -14,6 +14,7 @@ import android.widget.ImageView
 import androidx.core.content.FileProvider
 import androidx.core.view.inputmethod.EditorInfoCompat
 import androidx.test.core.app.ApplicationProvider
+import com.banglakeys.app.AssistantPrefs
 import com.banglakeys.app.EmoStickerCatalog
 import com.banglakeys.app.EmoStickerDelivery
 import com.banglakeys.app.EmoStickerPack
@@ -24,6 +25,7 @@ import com.banglakeys.app.EmojiPanelView
 import com.banglakeys.app.KeyboardHostLayout
 import com.banglakeys.app.Layouts
 import com.banglakeys.app.StickerSendResult
+import com.banglakeys.app.WebStickerRepository
 import com.banglakeys.app.robot.EmoForm
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -48,7 +50,9 @@ class EmoStickerTest {
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
         context.getSharedPreferences("bk_stickers", Context.MODE_PRIVATE).edit().clear().commit()
+        WebStickerRepository.clearCache(context)
         File(context.cacheDir, "stickers").deleteRecursively()
+        File(context.cacheDir, "web_stickers").deleteRecursively()
 
         // Ensure Robolectric has FileProvider registered cleanly
         runCatching {
@@ -70,7 +74,7 @@ class EmoStickerTest {
     @Test
     fun `catalog contains rich packs and resolves active vs squad characters accurately`() {
         for (pack in EmoStickerPack.values()) {
-            if (pack != EmoStickerPack.RECENT) {
+            if (pack != EmoStickerPack.RECENT && pack != EmoStickerPack.WEB_STICKERS) {
                 val items = EmoStickerCatalog.stickersInPack(pack)
                 assertTrue("Pack ${pack.id} must have stickers", items.size >= 8)
             }
@@ -282,5 +286,72 @@ class EmoStickerTest {
         assertNotNull(captionBtn)
         captionBtn.performClick()
         assertEquals(listOf(selectedStickers.first().fallbackText), captionFallbacks)
+    }
+
+    @Test
+    fun `web sticker repository parses grouped and flat schemas resolves naxxivo urls and renders in panel`() {
+        val groupedJson = """
+            {
+              "packVersion": 2,
+              "packs": [
+                {
+                  "packId": "emo_live",
+                  "titleEn": "EMO Live",
+                  "stickers": [
+                    {
+                      "id": "wave_01",
+                      "captionText": "Hi Boss!",
+                      "titleBn": "হাই বস!",
+                      "badgeEmoji": "👋",
+                      "imageUrl": "/stickers/wave_01.png",
+                      "webpUrl": "/stickers/wave_01.webp",
+                      "animated": true
+                    }
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val parsedGrouped = WebStickerRepository.parseStickersJson(groupedJson)
+        assertEquals(1, parsedGrouped.size)
+        val firstWeb = parsedGrouped.first()
+        assertEquals(EmoStickerPack.WEB_STICKERS, firstWeb.pack)
+        assertTrue(firstWeb.isRemoteWebSticker)
+        assertTrue(firstWeb.isAnimatedWebSticker)
+        assertEquals("https://www.naxxivo.online/stickers/wave_01.png", firstWeb.remoteImageUrl)
+        assertEquals("https://www.naxxivo.online/stickers/wave_01.webp", firstWeb.remoteWebpUrl)
+
+        val flatJson = """
+            {
+              "stickers": [
+                {
+                  "id": "love_live",
+                  "caption": "Boss Best!",
+                  "url": "stickers/love_live.webp"
+                }
+              ]
+            }
+        """.trimIndent()
+        val parsedFlat = WebStickerRepository.parseStickersJson(flatJson)
+        assertEquals(1, parsedFlat.size)
+        assertEquals("https://www.naxxivo.online/stickers/love_live.webp", parsedFlat.first().remoteImageUrl)
+
+        // Persist cached JSON and verify EmoStickerRepository + EmojiPanelView load & record recents
+        AssistantPrefs.setWebStickersCacheJson(context, groupedJson)
+        val loaded = WebStickerRepository.loadCached(context)
+        assertEquals(1, loaded.size)
+
+        val repo = EmoStickerRepository(context)
+        assertEquals(1, repo.stickersFor(EmoStickerPack.WEB_STICKERS).size)
+        repo.recordRecent(firstWeb.id)
+        val reloaded = EmoStickerRepository(context)
+        assertEquals(firstWeb.id, reloaded.recentIds().first())
+
+        val panel = EmojiPanelView(context)
+        panel.openPanel(preferredTab = EmojiPanelView.PanelTab.STICKERS)
+        panel.selectStickerPack(EmoStickerPack.WEB_STICKERS)
+        val webTile = panel.findViewWithTag<ViewGroup>("sticker_cell_${EmoStickerPack.WEB_STICKERS.id}_0")
+        assertNotNull(webTile)
     }
 }

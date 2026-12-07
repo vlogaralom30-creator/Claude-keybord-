@@ -32,6 +32,7 @@ class CommandExecutor(private val appCtx: Context) {
         svc?.let(block) ?: needA11y
 
     fun isAsync(cmd: Command): Boolean = when (cmd) {
+        is Command.OpenApp,
         is Command.AppChat,
         is Command.AppCall,
         is Command.AppMessage,
@@ -50,6 +51,7 @@ class CommandExecutor(private val appCtx: Context) {
     ): String {
         AssistantLog.d("CommandExecutor.executeAsync: ${cmd::class.java.simpleName}")
         val result = when (cmd) {
+            is Command.OpenApp -> openAppVerifiedAsync(cmd.name, onProgress)
             is Command.AppChat -> {
                 val flow = cmd.appName?.let { AppFlows.find(it) }
                 if (cmd.appName != null && flow == null) {
@@ -202,10 +204,60 @@ class CommandExecutor(private val appCtx: Context) {
         }
     }
 
+    private suspend fun openAppVerifiedAsync(name: String, onProgress: (String) -> Unit): String {
+        AppResolver.ambiguousPrompt(name)?.let { return it }
+        val i = AppResolver.launchIntent(appCtx, name)
+            ?: return pick("❌ App '$name' not found", "'$name' নামে app পাইনি")
+        onProgress(pick("Opening $name…", "$name খোলা হচ্ছে…"))
+        val expected = AppResolver.expectedPackages(appCtx, name).toMutableSet()
+        i.`package`?.let { expected.add(it) }
+        i.component?.packageName?.let { expected.add(it) }
+
+        val accessibility = svc
+        val beforePkg = accessibility?.foregroundPackage().orEmpty()
+        if (!launch(i)) {
+            return pick(
+                "❌ Could not open '$name' (grant Display over other apps permission)",
+                "'$name' খুলতে পারলাম না (Display over other apps permission দিন)"
+            )
+        }
+        if (accessibility != null) {
+            val entered = flowRunner.waitFor(3200L) {
+                val fg = accessibility.foregroundPackage()
+                if (fg.isEmpty() || fg == appCtx.packageName) return@waitFor false
+                if (expected.isNotEmpty()) {
+                    expected.any { fg.contains(it, ignoreCase = true) }
+                } else {
+                    fg != beforePkg
+                }
+            }
+            if (!entered) {
+                val currentFg = accessibility.foregroundPackage()
+                AssistantLog.w("CommandExecutor.openAppVerifiedAsync failed for $name (before=$beforePkg, fg=$currentFg, expected=$expected)")
+                return pick(
+                    "⚠️ Could not bring '$name' to screen — allow background pop-up / Accessibility permission",
+                    "⚠️ '$name' স্ক্রিনে খোলা যায়নি — Background Launch বা Accessibility permission চালু করুন"
+                )
+            }
+        } else if (!AssistantSetup.canOverlay(appCtx)) {
+            return pick(
+                "⚠️ Enable Display over other apps & Accessibility so EMO can open '$name'",
+                "⚠️ '$name' খুলতে Display over other apps ও Accessibility চালু করুন"
+            )
+        }
+        return "📱 $name"
+    }
+
     private fun openApp(name: String): String {
         AppResolver.ambiguousPrompt(name)?.let { return it }
         val i = AppResolver.launchIntent(appCtx, name)
             ?: return pick("❌ App '$name' not found", "'$name' নামে app পাইনি")
+        if (svc == null && !AssistantSetup.canOverlay(appCtx)) {
+            return pick(
+                "⚠️ Enable Display over other apps & Accessibility so EMO can open '$name'",
+                "⚠️ '$name' খুলতে Display over other apps ও Accessibility চালু করুন"
+            )
+        }
         return if (launch(i)) {
             "📱 $name"
         } else {
