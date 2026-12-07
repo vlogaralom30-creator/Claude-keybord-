@@ -528,7 +528,7 @@ class EmojiPanelView(
     fun isTonePopupVisible(): Boolean = toneScrim.visibility == View.VISIBLE
 
     private val needsDarkSurface: Boolean
-        get() = theme.usesImage || (theme.bgAsset != null && theme.dark)
+        get() = theme.usesImage || theme.usesLiveVideo || (theme.bgAsset != null && theme.dark)
 
     private fun panelBgColor(): Int =
         if (needsDarkSurface) 0xEB15171E.toInt() else theme.bg
@@ -617,8 +617,21 @@ class EmojiPanelView(
             stickerTabButtons.forEach { (pack, btn) ->
                 btn.contentDescription = pack.title(isBn)
             }
-            hintOrClearBtn.visibility = View.GONE
-            hintOrClearBtn.setOnClickListener(null)
+            if (activeStickerPack == EmoStickerPack.WEB_STICKERS) {
+                val syncing = WebStickerRepository.isSyncing.value
+                hintOrClearBtn.visibility = View.VISIBLE
+                hintOrClearBtn.text = when {
+                    syncing -> if (isBn) "সিঙ্ক হচ্ছে..." else "Syncing..."
+                    else -> if (isBn) "↻ রিফ্রেশ" else "↻ Sync"
+                }
+                hintOrClearBtn.setTextColor(theme.accent)
+                hintOrClearBtn.background = pillRipple(theme.badgeBg, withAlpha(theme.accent, 140), 9f)
+                hintOrClearBtn.isClickable = true
+                hintOrClearBtn.setOnClickListener { triggerWebStickerSync(force = true) }
+            } else {
+                hintOrClearBtn.visibility = View.GONE
+                hintOrClearBtn.setOnClickListener(null)
+            }
         } else {
             categoryTitleView.text = activeCategory.title(isBn)
             emojiTabButtons.forEach { (cat, btn) ->
@@ -781,6 +794,7 @@ class EmojiPanelView(
         if (items.isEmpty() && activeStickerPack == EmoStickerPack.WEB_STICKERS) {
             val isBn = AppLocale.isBangla(context)
             val syncing = WebStickerRepository.isSyncing.value
+            val err = WebStickerRepository.lastError.value
             val emptyBox = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
@@ -800,6 +814,11 @@ class EmojiPanelView(
             emptyBox.addView(TextView(context).apply {
                 text = when {
                     syncing -> if (isBn) "নতুন স্টিকার ডাউনলোড হচ্ছে..." else "Syncing stickers from naxxivo.online..."
+                    !err.isNullOrBlank() -> if (isBn) {
+                        "লোড করা যায়নি ($err)। ইন্টারনেট দেখে আবার সিঙ্ক করুন।"
+                    } else {
+                        "Could not load stickers ($err). Check connection and retry."
+                    }
                     else -> if (isBn) {
                         "naxxivo.online থেকে অনলাইন স্টিকার সিঙ্ক করতে নিচের বাটনে ট্যাপ করুন।"
                     } else {
@@ -812,7 +831,11 @@ class EmojiPanelView(
                 setPadding(0, dp(6f), 0, dp(12f))
             })
             emptyBox.addView(TextView(context).apply {
-                text = if (isBn) "↻ স্টিকার সিঙ্ক করুন" else "↻ Sync Web Stickers"
+                text = when {
+                    syncing -> if (isBn) "⏳ সিঙ্ক চলছে..." else "⏳ Syncing..."
+                    !err.isNullOrBlank() -> if (isBn) "↻ আবার চেষ্টা করুন" else "↻ Retry Sync"
+                    else -> if (isBn) "↻ স্টিকার সিঙ্ক করুন" else "↻ Sync Web Stickers"
+                }
                 setTextColor(theme.onAccent)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 typeface = Typeface.DEFAULT_BOLD

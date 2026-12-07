@@ -274,6 +274,13 @@ fun ThemesTabContent(
       onShowMessage = onShowMessage,
     )
 
+    LiveWallpaperStudioCard(
+      isBn = isBn,
+      refreshKey = refreshKey,
+      onChanged = onChanged,
+      onShowMessage = onShowMessage,
+    )
+
     ThemePickerCard(refreshKey = refreshKey, onChanged = onChanged)
 
     Spacer(modifier = Modifier.height(4.dp))

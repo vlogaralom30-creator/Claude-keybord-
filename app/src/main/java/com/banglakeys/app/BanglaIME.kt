@@ -502,6 +502,8 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
         allowLearn = !codeLike && !noLearning
         lastAllowSecretBanner = !isPassword && !isNumericField
         kv?.setEmoPrivacyMode(isPassword)
+        host?.setLiveVideoPrivacyMode(isPassword)
+        host?.resumeLiveVideo()
         backspaceStreakCount = 0
         val cachedFeed = WebFeedRepository.loadCached(this)
         EmoKeyboardCoachHub.onForegroundAppChanged(
@@ -518,6 +520,12 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
                 if (synced.items.isNotEmpty()) {
                     kv?.postInvalidate()
                 }
+            }
+            serviceScope.launch {
+                WebStickerRepository.syncIfDue(this@BanglaIME, force = false)
+            }
+            serviceScope.launch {
+                LiveWallpaperRepository.syncIfDue(this@BanglaIME, force = false)
             }
         }
 
@@ -566,6 +574,7 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
         textSelectActive = false
         kv?.setTextSelectActive(false)
         kv?.setPanelMode(KeyboardView.PanelMode.KEYS)
+        host?.pauseLiveVideo()
         host?.setMode(KeyboardHostLayout.HostMode.KEYBOARD)
         com.banglakeys.app.robot.OverlayEnvironmentMonitor.updateImeBounds(false, 0, 0)
         commitComposing()
@@ -614,9 +623,14 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
 
     private fun reloadAllThemeViews() {
         secretBannerView?.reloadTheme()
-        kv?.reloadTheme()
-        panelView?.reloadTheme()
-        emojiPanelView?.reloadTheme()
+        val h = host
+        if (h != null) {
+            h.reloadTheme()
+        } else {
+            kv?.reloadTheme()
+            panelView?.reloadTheme()
+            emojiPanelView?.reloadTheme()
+        }
     }
 
     private fun isAvroActive() = bangla && bnLayout != "probhat"

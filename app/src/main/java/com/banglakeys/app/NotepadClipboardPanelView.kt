@@ -24,6 +24,7 @@ class KeyboardHostLayout(
     val keyboardView: KeyboardView = KeyboardView(context),
     val panelView: NotepadClipboardPanelView = NotepadClipboardPanelView(context),
     val emojiPanelView: EmojiPanelView = EmojiPanelView(context),
+    val videoBackdrop: LiveWallpaperVideoView = LiveWallpaperVideoView(context),
 ) : FrameLayout(context) {
 
     enum class HostMode {
@@ -35,7 +36,13 @@ class KeyboardHostLayout(
     var mode: HostMode = HostMode.KEYBOARD
         private set
 
+    private var livePrivacyMode: Boolean = false
+
     init {
+        videoBackdrop.layoutParams = LayoutParams(
+            LayoutParams.MATCH_PARENT,
+            LayoutParams.MATCH_PARENT
+        )
         keyboardView.layoutParams = LayoutParams(
             LayoutParams.MATCH_PARENT,
             LayoutParams.WRAP_CONTENT
@@ -50,9 +57,39 @@ class KeyboardHostLayout(
             LayoutParams.MATCH_PARENT,
             LayoutParams.MATCH_PARENT
         )
+        addView(videoBackdrop)
         addView(keyboardView)
         addView(panelView)
         addView(emojiPanelView)
+        reloadTheme()
+    }
+
+    fun reloadTheme() {
+        val theme = ThemeStore.resolve(context)
+        if (theme.usesLiveVideo) {
+            val videoFile = LiveWallpaperRepository.activeVideoFile(context)
+            val poster = LiveWallpaperRepository.activePosterBitmap(context)
+            videoBackdrop.setVideoSource(videoFile, poster)
+            videoBackdrop.setPrivacyMode(livePrivacyMode)
+        } else {
+            videoBackdrop.clearVideo()
+        }
+        keyboardView.reloadTheme()
+        panelView.reloadTheme()
+        emojiPanelView.reloadTheme()
+    }
+
+    fun setLiveVideoPrivacyMode(privacy: Boolean) {
+        livePrivacyMode = privacy
+        videoBackdrop.setPrivacyMode(privacy)
+    }
+
+    fun pauseLiveVideo() {
+        videoBackdrop.pausePlayback()
+    }
+
+    fun resumeLiveVideo() {
+        videoBackdrop.resumePlayback()
     }
 
     fun setMode(newMode: HostMode) {
@@ -79,6 +116,12 @@ class KeyboardHostLayout(
         measureChild(keyboardView, widthMeasureSpec, heightMeasureSpec)
         val lockedW = keyboardView.measuredWidth
         val lockedH = keyboardView.measuredHeight
+        if (videoBackdrop.visibility != View.GONE) {
+            videoBackdrop.measure(
+                MeasureSpec.makeMeasureSpec(lockedW, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(lockedH, MeasureSpec.EXACTLY)
+            )
+        }
         if (panelView.visibility != View.GONE) {
             panelView.measure(
                 MeasureSpec.makeMeasureSpec(lockedW, MeasureSpec.EXACTLY),
@@ -97,6 +140,9 @@ class KeyboardHostLayout(
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         val w = right - left
         val h = bottom - top
+        if (videoBackdrop.visibility != View.GONE) {
+            videoBackdrop.layout(0, 0, w, h)
+        }
         keyboardView.layout(0, 0, w, h)
         if (panelView.visibility != View.GONE) {
             panelView.layout(0, 0, w, h)
@@ -291,14 +337,14 @@ class NotepadClipboardPanelView(context: Context) : FrameLayout(context) {
     fun isManageMode(): Boolean = manageMode
 
     private val needsDarkSurface: Boolean
-        get() = theme.usesImage || (theme.bgAsset != null && theme.dark)
+        get() = theme.usesImage || theme.usesLiveVideo || (theme.bgAsset != null && theme.dark)
 
     private fun panelBgColor(): Int {
         return if (needsDarkSurface) 0xEB15171E.toInt() else theme.bg
     }
 
     private fun cardBgColor(): Int {
-        return if (theme.usesImage) 0xD9242733.toInt() else theme.key
+        return if (theme.usesImage || theme.usesLiveVideo) 0xD9242733.toInt() else theme.key
     }
 
     private fun cardStrokeColor(highlight: Boolean): Int {

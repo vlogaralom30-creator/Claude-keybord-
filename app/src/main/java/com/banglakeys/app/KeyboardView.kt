@@ -621,6 +621,11 @@ class KeyboardView(context: Context) : View(context) {
                 bgBitmap = ThemeStore.loadCustomImage(context)
                 bgBitmapStamp = stamp
             }
+        } else if (t.usesLiveVideo) {
+            bgC = 0x00000000
+            bgBitmap = null
+            bgBitmapStamp = -1L
+            dimPct = t.bgDimPct
         } else {
             bgBitmap = t.bgAsset?.let { ThemeStore.assetBitmap(it) }
             bgBitmapStamp = -1L
@@ -1100,9 +1105,22 @@ class KeyboardView(context: Context) : View(context) {
     }
 
     private fun drawBackground(c: Canvas) {
-        c.drawColor(bgC)
         val w = width
         val h = height
+        if (theme.usesLiveVideo) {
+            if (emoAnimator.privacyMode) {
+                c.drawColor(0xFF14161D.toInt())
+                return
+            }
+            if (w > 0 && h > 0 && dimPct > 0) {
+                paint.style = Paint.Style.FILL
+                paint.color = withAlpha(0x000000, (dimPct / 100f * 255f).toInt())
+                c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+                paint.alpha = 255
+            }
+            return
+        }
+        c.drawColor(bgC)
         if (w <= 0 || h <= 0) return
 
         val bmp = bgBitmap
@@ -1826,21 +1844,58 @@ class KeyboardView(context: Context) : View(context) {
             KeyStyle.PIXEL -> drawPixelKey(c, rect, fill, pressed)
             KeyStyle.BLOCK -> drawBlockKey(c, b, fill, pressed, functional, onAccent)
             KeyStyle.TILE -> drawTileKey(c, b, fill, pressed, functional, onAccent)
+            KeyStyle.THREED -> draw3DKey(c, rect, fill, pressed, onAccent)
+            KeyStyle.TRANSPARENT -> drawTransparentKey(c, rect, fill, pressed, onAccent)
             KeyStyle.NEON -> {
+                val glowA = if (pressed) 165 else 75
+                val col = if (onAccent) accentC else if (borderC != 0) borderC else t.border
+                if (col != 0) {
+                    strokePaint.color = withAlpha(col, glowA)
+                    strokePaint.strokeWidth = (t.borderDp + 3.4f) * d
+                    c.drawRoundRect(rect, r, r, strokePaint)
+                }
                 paint.color = fill
                 c.drawRoundRect(rect, r, r, paint)
-                val glowA = if (pressed) 150 else 70
-                val col = if (onAccent) accentC else t.border
-                strokePaint.color = withAlpha(col, glowA)
-                strokePaint.strokeWidth = (t.borderDp + 3.2f) * d
-                c.drawRoundRect(rect, r, r, strokePaint)
-                strokePaint.color = col
-                strokePaint.strokeWidth = t.borderDp * d
-                c.drawRoundRect(rect, r, r, strokePaint)
+                if (col != 0 && t.borderDp > 0f) {
+                    strokePaint.color = col
+                    strokePaint.strokeWidth = max(1f, t.borderDp) * d
+                    c.drawRoundRect(rect, r, r, strokePaint)
+                }
+            }
+            KeyStyle.GLASS -> {
+                if (!pressed && t.shadowDp > 0f) {
+                    paint.color = withAlpha(shadowC, 90)
+                    c.drawRoundRect(
+                        rect.left, rect.top + t.shadowDp * d, rect.right, rect.bottom + t.shadowDp * d,
+                        r, r, paint
+                    )
+                }
+                paint.color = fill
+                c.drawRoundRect(rect, r, r, paint)
+                // Soft upper frosted specular sheen
+                if (!pressed && !onAccent) {
+                    paint.color = withAlpha(0xFFFFFF, 26)
+                    c.drawRoundRect(
+                        rect.left + 1.2f * d,
+                        rect.top + 1.0f * d,
+                        rect.right - 1.2f * d,
+                        rect.top + (rect.height() * 0.42f),
+                        r * 0.8f,
+                        r * 0.8f,
+                        paint
+                    )
+                }
+                if (t.borderDp > 0f && borderC != 0) {
+                    val half = t.borderDp * d / 2f
+                    innerRect.set(rect.left + half, rect.top + half, rect.right - half, rect.bottom - half)
+                    strokePaint.color = borderC
+                    strokePaint.strokeWidth = t.borderDp * d
+                    c.drawRoundRect(innerRect, r, r, strokePaint)
+                }
             }
             else -> {
-                // FLAT / GLASS / GRADIENT
-                if (!pressed && t.shadowDp > 0f && t.style != KeyStyle.GLASS) {
+                // FLAT / GRADIENT
+                if (!pressed && t.shadowDp > 0f) {
                     paint.color = shadowC
                     c.drawRoundRect(
                         rect.left, rect.top + t.shadowDp * d, rect.right, rect.bottom + t.shadowDp * d,
@@ -1868,6 +1923,77 @@ class KeyboardView(context: Context) : View(context) {
                 }
             }
         }
+    }
+
+    private fun draw3DKey(c: Canvas, rect: RectF, fill: Int, pressed: Boolean, onAccent: Boolean) {
+        val t = theme
+        val r = radius
+        val depthPx = (t.shadowDp.coerceIn(1.2f, 6f)) * d
+        val pressDrop = if (pressed) depthPx * 0.55f else 0f
+
+        // 3D extruded base skirt
+        val baseDark = mixColor(fill, 0xFF000000.toInt(), 0.48f)
+        paint.color = withAlpha(baseDark, (android.graphics.Color.alpha(fill) + 45).coerceIn(110, 250))
+        c.drawRoundRect(
+            rect.left,
+            rect.top + depthPx,
+            rect.right,
+            rect.bottom + depthPx,
+            r,
+            r,
+            paint
+        )
+
+        // Elevated top face
+        innerRect.set(rect.left, rect.top + pressDrop, rect.right, rect.bottom + pressDrop)
+        paint.color = fill
+        c.drawRoundRect(innerRect, r, r, paint)
+
+        // Top bright bevel lip
+        val lipAlpha = if (onAccent) 65 else 46
+        paint.color = withAlpha(0xFFFFFF, lipAlpha)
+        c.drawRoundRect(
+            innerRect.left + 1.5f * d,
+            innerRect.top + 0.8f * d,
+            innerRect.right - 1.5f * d,
+            innerRect.top + 3.0f * d,
+            r * 0.5f,
+            r * 0.5f,
+            paint
+        )
+
+        if (t.borderDp > 0f && borderC != 0) {
+            val half = t.borderDp * d / 2f
+            strokePaint.color = borderC
+            strokePaint.strokeWidth = t.borderDp * d
+            c.drawRoundRect(
+                innerRect.left + half,
+                innerRect.top + half,
+                innerRect.right - half,
+                innerRect.bottom - half,
+                r,
+                r,
+                strokePaint
+            )
+        }
+    }
+
+    private fun drawTransparentKey(c: Canvas, rect: RectF, fill: Int, pressed: Boolean, onAccent: Boolean) {
+        val t = theme
+        val r = radius
+        // Ultra-clear fill capped subtly so video artwork shines cleanly underneath
+        val maxClearAlpha = if (pressed || onAccent) 175 else 90
+        val clearColor = withAlpha(fill, android.graphics.Color.alpha(fill).coerceAtMost(maxClearAlpha))
+        paint.color = clearColor
+        c.drawRoundRect(rect, r, r, paint)
+
+        val rimColor = if (onAccent) accentC else if (borderC != 0) borderC else withAlpha(0xFFFFFF, 165)
+        val strokeW = max(1.0f, t.borderDp) * d
+        val half = strokeW / 2f
+        innerRect.set(rect.left + half, rect.top + half, rect.right - half, rect.bottom - half)
+        strokePaint.color = rimColor
+        strokePaint.strokeWidth = strokeW
+        c.drawRoundRect(innerRect, r, r, strokePaint)
     }
 
     /** Tile key: প্রতিটা key-তে ছোট ছবি (label অনুযায়ী ঠিক করা, তাই সবসময় একই key-তে একই ছবি) */

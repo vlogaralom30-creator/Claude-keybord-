@@ -26,11 +26,62 @@ enum class KeyStyle {
     NEON,
     /** Semi-transparent glass key */
     GLASS,
+    /** 3D extruded keycap with bottom bevel and shadow depth */
+    THREED,
+    /** Ultra-clear transparent keycap with crisp rim */
+    TRANSPARENT,
     /** Key-র ভেতরে উপর→নিচ gradient */
     GRADIENT,
     /** প্রতিটা key-তে ছোট ছবির tile (keyTiles) */
     TILE,
 }
+
+enum class LiveKeyPreset(
+    val id: String,
+    val labelEn: String,
+    val labelBn: String,
+    val keyStyle: KeyStyle,
+    val defaultAlpha: Int,
+    val defaultDim: Int,
+    val defaultBorderDp: Float,
+    val defaultShadowDp: Float,
+    val defaultRadiusDp: Float,
+) {
+    GLASS("glass", "Glass", "গ্লাস", KeyStyle.GLASS, 42, 22, 1.0f, 1.2f, 8f),
+    THREED("3d", "3D", "৩ডি", KeyStyle.THREED, 74, 26, 0.8f, 3.8f, 8f),
+    NEON("neon", "Neon", "নিওন", KeyStyle.NEON, 48, 32, 1.7f, 0f, 8f),
+    TRANSPARENT("transparent", "Clear", "স্বচ্ছ", KeyStyle.TRANSPARENT, 18, 18, 1.2f, 0f, 9f);
+
+    fun label(isBn: Boolean): String = if (isBn) labelBn else labelEn
+
+    companion object {
+        fun fromId(raw: String?): LiveKeyPreset {
+            val clean = raw?.trim()?.lowercase().orEmpty()
+            return when (clean) {
+                "3d", "threed", "bevel" -> THREED
+                "neon", "glow" -> NEON
+                "transparent", "clear", "ultra_clear" -> TRANSPARENT
+                else -> entries.firstOrNull { it.id == clean } ?: GLASS
+            }
+        }
+    }
+}
+
+data class LiveKeyStyleConfig(
+    val activeWallpaperId: String = "",
+    val activeWallpaperTitle: String = "",
+    val preset: LiveKeyPreset = LiveKeyPreset.GLASS,
+    val keyAlphaPct: Int = 42,
+    val bgDimPct: Int = 24,
+    val borderDp: Float = 1.0f,
+    val shadowDp: Float = 1.2f,
+    val radiusDp: Float = 8f,
+    val keyTintColor: Int = 0xFF141724.toInt(),
+    val accentColor: Int = 0xFF8C62FF.toInt(),
+    val borderColor: Int = 0xFF8C62FF.toInt(),
+    val textColor: Int = 0xFFF5F7FF.toInt(),
+    val autoMatched: Boolean = true,
+)
 
 internal fun mixColor(a: Int, b: Int, t: Float): Int {
     val tt = t.coerceIn(0f, 1f)
@@ -75,6 +126,7 @@ class KeyboardTheme(
     val shadowDp: Float = 1.3f,
     val monoFont: Boolean = false,
     val usesImage: Boolean = false,
+    val usesLiveVideo: Boolean = false,
     // built-in ছবি (ThemeAssets-এর নাম) — background আর key tile
     val bgAsset: String? = null,
     val bgDimPct: Int = 0,
@@ -105,6 +157,7 @@ object Themes {
     const val LEGACY_EMO_ID = "emo_robot"
     const val EMO_ID = EMO_BLUE_ID
     const val CUSTOM_ID = "custom_image"
+    const val LIVE_VIDEO_ID = "live_video"
 
     val EMO_IDS: Set<String> = setOf(
         EMO_PURPLE_ID,
@@ -468,6 +521,14 @@ object Themes {
             pill = c(0x80000000), pillStroke = c(0x33FFFFFF), badgeBg = c(0xAA163C38),
             badgeStroke = c(0xFF26A69A), badgeText = c(0xFF80CBC4), actionBg = c(0x99000000),
         ),
+        // ---------- লাইভ ভিডিও ওয়ালপেপার ----------
+        KeyboardTheme(
+            id = LIVE_VIDEO_ID, name = "Live Video", emoji = "🎬", style = KeyStyle.GLASS, dark = true,
+            bg = c(0x000B0D14), key = c(0x6B141724), fn = c(0x8810121D), shadow = c(0xCC06070B),
+            text = c(0xFFF5F7FF), hint = c(0xFFB4BCD6), press = c(0x998C62FF), accent = c(0xFF8C62FF),
+            popup = c(0xFF1E2233), border = c(0x998C62FF), borderDp = 1.0f, radiusDp = 8f, shadowDp = 1.4f,
+            usesLiveVideo = true,
+        ),
     )
 
     fun byId(id: String?): KeyboardTheme? {
@@ -483,10 +544,26 @@ object ThemeStore {
     private const val KEY_IMG_ALPHA = "theme_img_alpha"
     private const val KEY_IMG_DIM = "theme_img_dim"
     private const val KEY_EMO_ALPHA = "theme_emo_alpha"
+    private const val KEY_LIVE_WP_ID = "live_wp_id"
+    private const val KEY_LIVE_WP_TITLE = "live_wp_title"
+    private const val KEY_LIVE_PRESET = "live_key_preset"
+    private const val KEY_LIVE_ALPHA = "live_key_alpha"
+    private const val KEY_LIVE_DIM = "live_bg_dim"
+    private const val KEY_LIVE_BORDER = "live_border_dp"
+    private const val KEY_LIVE_SHADOW = "live_shadow_dp"
+    private const val KEY_LIVE_RADIUS = "live_radius_dp"
+    private const val KEY_LIVE_KEY_COLOR = "live_key_tint"
+    private const val KEY_LIVE_ACCENT_COLOR = "live_accent_color"
+    private const val KEY_LIVE_BORDER_COLOR = "live_border_color"
+    private const val KEY_LIVE_TEXT_COLOR = "live_text_color"
+    private const val KEY_LIVE_AUTO_MATCH = "live_auto_match"
     private const val CUSTOM_FILE = "kb_theme_bg.jpg"
 
     const val MIN_ALPHA = 15
     const val MAX_ALPHA = 90
+    const val MIN_LIVE_ALPHA = 10
+    const val MAX_LIVE_ALPHA = 95
+    const val MAX_LIVE_DIM = 75
     const val MIN_EMO_ALPHA = 25
     const val MAX_EMO_ALPHA = 85
     const val DEFAULT_EMO_ALPHA = 54
@@ -537,12 +614,161 @@ object ThemeStore {
         prefs(ctx).edit().putInt(KEY_IMG_DIM, v.coerceIn(0, 70)).apply()
     }
 
+    fun activeLiveWallpaperId(ctx: Context): String? =
+        prefs(ctx).getString(KEY_LIVE_WP_ID, null)?.takeIf { it.isNotBlank() }
+
+    fun setActiveLiveWallpaperMeta(ctx: Context, id: String, title: String) {
+        prefs(ctx).edit()
+            .putString(KEY_LIVE_WP_ID, id)
+            .putString(KEY_LIVE_WP_TITLE, title)
+            .apply()
+    }
+
+    fun liveKeyStyleConfig(ctx: Context): LiveKeyStyleConfig {
+        val p = prefs(ctx)
+        val preset = LiveKeyPreset.fromId(p.getString(KEY_LIVE_PRESET, LiveKeyPreset.GLASS.id))
+        return LiveKeyStyleConfig(
+            activeWallpaperId = p.getString(KEY_LIVE_WP_ID, "") ?: "",
+            activeWallpaperTitle = p.getString(KEY_LIVE_WP_TITLE, "") ?: "",
+            preset = preset,
+            keyAlphaPct = p.getInt(KEY_LIVE_ALPHA, preset.defaultAlpha).coerceIn(MIN_LIVE_ALPHA, MAX_LIVE_ALPHA),
+            bgDimPct = p.getInt(KEY_LIVE_DIM, preset.defaultDim).coerceIn(0, MAX_LIVE_DIM),
+            borderDp = p.getFloat(KEY_LIVE_BORDER, preset.defaultBorderDp).coerceIn(0f, 3.5f),
+            shadowDp = p.getFloat(KEY_LIVE_SHADOW, preset.defaultShadowDp).coerceIn(0f, 6.0f),
+            radiusDp = p.getFloat(KEY_LIVE_RADIUS, preset.defaultRadiusDp).coerceIn(2f, 18f),
+            keyTintColor = p.getInt(KEY_LIVE_KEY_COLOR, 0xFF141724.toInt()),
+            accentColor = p.getInt(KEY_LIVE_ACCENT_COLOR, 0xFF8C62FF.toInt()),
+            borderColor = p.getInt(KEY_LIVE_BORDER_COLOR, 0xFF8C62FF.toInt()),
+            textColor = p.getInt(KEY_LIVE_TEXT_COLOR, 0xFFF5F7FF.toInt()),
+            autoMatched = p.getBoolean(KEY_LIVE_AUTO_MATCH, true),
+        )
+    }
+
+    fun saveLiveKeyStyleConfig(ctx: Context, cfg: LiveKeyStyleConfig) {
+        prefs(ctx).edit()
+            .putString(KEY_LIVE_WP_ID, cfg.activeWallpaperId)
+            .putString(KEY_LIVE_WP_TITLE, cfg.activeWallpaperTitle)
+            .putString(KEY_LIVE_PRESET, cfg.preset.id)
+            .putInt(KEY_LIVE_ALPHA, cfg.keyAlphaPct.coerceIn(MIN_LIVE_ALPHA, MAX_LIVE_ALPHA))
+            .putInt(KEY_LIVE_DIM, cfg.bgDimPct.coerceIn(0, MAX_LIVE_DIM))
+            .putFloat(KEY_LIVE_BORDER, cfg.borderDp.coerceIn(0f, 3.5f))
+            .putFloat(KEY_LIVE_SHADOW, cfg.shadowDp.coerceIn(0f, 6.0f))
+            .putFloat(KEY_LIVE_RADIUS, cfg.radiusDp.coerceIn(2f, 18f))
+            .putInt(KEY_LIVE_KEY_COLOR, cfg.keyTintColor)
+            .putInt(KEY_LIVE_ACCENT_COLOR, cfg.accentColor)
+            .putInt(KEY_LIVE_BORDER_COLOR, cfg.borderColor)
+            .putInt(KEY_LIVE_TEXT_COLOR, cfg.textColor)
+            .putBoolean(KEY_LIVE_AUTO_MATCH, cfg.autoMatched)
+            .apply()
+        AppAppearancePrefs.onThemeOrEmoChanged(ctx)
+    }
+
+    fun applyLiveKeyPreset(ctx: Context, preset: LiveKeyPreset) {
+        val current = liveKeyStyleConfig(ctx)
+        saveLiveKeyStyleConfig(
+            ctx,
+            current.copy(
+                preset = preset,
+                keyAlphaPct = preset.defaultAlpha,
+                bgDimPct = preset.defaultDim,
+                borderDp = preset.defaultBorderDp,
+                shadowDp = preset.defaultShadowDp,
+                radiusDp = preset.defaultRadiusDp,
+            ),
+        )
+    }
+
+    fun applyLiveWallpaperSuggestion(ctx: Context, item: LiveWallpaperItem) {
+        val current = liveKeyStyleConfig(ctx)
+        val preset = item.recommendedPreset
+        saveLiveKeyStyleConfig(
+            ctx,
+            current.copy(
+                activeWallpaperId = item.id,
+                activeWallpaperTitle = item.title,
+                preset = preset,
+                keyAlphaPct = item.recommendedKeyOpacity.coerceIn(MIN_LIVE_ALPHA, MAX_LIVE_ALPHA),
+                bgDimPct = item.recommendedDimOpacity.coerceIn(0, MAX_LIVE_DIM),
+                borderDp = preset.defaultBorderDp,
+                shadowDp = preset.defaultShadowDp,
+                radiusDp = preset.defaultRadiusDp,
+                keyTintColor = item.keyTintColor,
+                accentColor = item.accentColor,
+                borderColor = item.borderColor,
+                textColor = item.keyTextColor,
+                autoMatched = true,
+            ),
+        )
+    }
+
+    fun buildLiveVideoTheme(ctx: Context): KeyboardTheme {
+        val cfg = liveKeyStyleConfig(ctx)
+        val baseTitle = cfg.activeWallpaperTitle.ifBlank { "Live Video" }
+        val keyAlpha = (cfg.keyAlphaPct / 100f * 255f).toInt().coerceIn(20, 245)
+        val fnAlpha = (keyAlpha + 28).coerceAtMost(248)
+        val keyFill = withAlpha(cfg.keyTintColor, keyAlpha)
+        val fnTint = mixColor(cfg.keyTintColor, 0xFF000000.toInt(), 0.25f)
+        val fnFill = withAlpha(fnTint, fnAlpha)
+        val borderAlpha = when (cfg.preset) {
+            LiveKeyPreset.NEON -> 235
+            LiveKeyPreset.TRANSPARENT -> 195
+            LiveKeyPreset.GLASS -> 150
+            LiveKeyPreset.THREED -> 130
+        }
+        val borderCol = if (cfg.borderDp <= 0.05f) 0 else withAlpha(cfg.borderColor, borderAlpha)
+        val shadowCol = withAlpha(mixColor(cfg.keyTintColor, 0xFF000000.toInt(), 0.7f), 205)
+        val pressCol = withAlpha(cfg.accentColor, 155)
+        val popupCol = withAlpha(mixColor(cfg.keyTintColor, 0xFF141620.toInt(), 0.35f), 245)
+        val isLightText = (((cfg.textColor shr 16) and 0xFF) + ((cfg.textColor shr 8) and 0xFF) + (cfg.textColor and 0xFF)) > 360
+        val hintCol = withAlpha(cfg.textColor, if (isLightText) 185 else 160)
+        val effectKind = when (cfg.preset) {
+            LiveKeyPreset.NEON -> KeyEffects.Kind.NEON_PULSE
+            LiveKeyPreset.GLASS, LiveKeyPreset.TRANSPARENT -> KeyEffects.Kind.RIPPLE
+            LiveKeyPreset.THREED -> KeyEffects.Kind.STAR_SPARK
+        }
+
+        return KeyboardTheme(
+            id = Themes.LIVE_VIDEO_ID,
+            name = baseTitle.take(18),
+            emoji = "🎬",
+            style = cfg.preset.keyStyle,
+            dark = true,
+            bg = c(0x000B0D14),
+            key = keyFill,
+            fn = fnFill,
+            shadow = shadowCol,
+            text = cfg.textColor,
+            hint = hintCol,
+            press = pressCol,
+            accent = cfg.accentColor,
+            popup = popupCol,
+            onAccent = c(0xFFFFFFFF),
+            border = borderCol,
+            borderDp = cfg.borderDp,
+            radiusDp = cfg.radiusDp,
+            shadowDp = cfg.shadowDp,
+            usesLiveVideo = true,
+            bgDimPct = cfg.bgDimPct,
+            pill = keyFill,
+            pillStroke = borderCol,
+            badgeBg = withAlpha(mixColor(0xFF0B0E18.toInt(), cfg.accentColor, 0.25f), 200),
+            badgeStroke = cfg.accentColor,
+            badgeText = mixColor(cfg.accentColor, 0xFFFFFFFF.toInt(), 0.55f),
+            actionBg = fnFill,
+            effect = effectKind,
+        )
+    }
+
     /** বর্তমান theme। অটো-সুইচার চালু থাকলে সেটার থিম, নইলে ম্যানুয়াল/System। */
     fun resolve(ctx: Context): KeyboardTheme {
         val autoId = ThemeAutoSwitcher.resolveThemeId(ctx)
         if (autoId != null) {
             Themes.byId(autoId)?.let { t ->
-                if (!t.usesImage || hasCustomImage(ctx)) return t
+                if (t.usesLiveVideo) {
+                    if (LiveWallpaperRepository.hasActiveDownloadedVideo(ctx)) return buildLiveVideoTheme(ctx)
+                } else if (!t.usesImage || hasCustomImage(ctx)) {
+                    return t
+                }
             }
         }
         val id = selectedId(ctx)
@@ -554,6 +780,13 @@ object ThemeStore {
         val t = Themes.byId(id) ?: return Themes.lightDefault
         // ছবি না থাকলে My Photo theme-এর বদলে default
         if (t.usesImage && !hasCustomImage(ctx)) return Themes.darkDefault
+        if (t.usesLiveVideo) {
+            return if (LiveWallpaperRepository.hasActiveDownloadedVideo(ctx)) {
+                buildLiveVideoTheme(ctx)
+            } else {
+                Themes.darkDefault
+            }
+        }
         return t
     }
 

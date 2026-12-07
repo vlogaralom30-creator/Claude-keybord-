@@ -316,41 +316,18 @@ object WebFeedRepository {
     )
 
     private fun httpGet(url: String, accept: String, ifNoneMatch: String = ""): HttpResponse {
-        var conn: HttpURLConnection? = null
-        return try {
-            conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = CONNECT_TIMEOUT_MS
-                readTimeout = READ_TIMEOUT_MS
-                instanceFollowRedirects = true
-                setRequestProperty("Accept", accept)
-                setRequestProperty("User-Agent", "EmoKeysAndroid/3.5")
-                if (ifNoneMatch.isNotBlank()) {
-                    setRequestProperty("If-None-Match", ifNoneMatch)
-                }
-            }
-            val code = conn.responseCode
-            val etag = conn.getHeaderField("ETag").orEmpty()
-            if (code == HttpURLConnection.HTTP_NOT_MODIFIED) {
-                return HttpResponse(code = code, body = "", etag = etag)
-            }
-            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val body = stream?.bufferedReader(Charsets.UTF_8)?.use { reader ->
-                val buf = CharArray(4096)
-                val sb = StringBuilder()
-                while (sb.length < MAX_BODY_CHARS) {
-                    val read = reader.read(buf)
-                    if (read <= 0) break
-                    sb.append(buf, 0, read)
-                }
-                sb.toString()
-            }.orEmpty()
-            HttpResponse(code = code, body = body, etag = etag)
-        } catch (t: Throwable) {
-            HttpResponse(code = -1, body = "", error = t.message ?: t.javaClass.simpleName)
-        } finally {
-            runCatching { conn?.disconnect() }
-        }
+        val resp = NaxxivoHttpClient.getText(
+            url = url,
+            accept = accept,
+            ifNoneMatch = ifNoneMatch,
+            maxChars = MAX_BODY_CHARS,
+        )
+        return HttpResponse(
+            code = resp.code,
+            body = resp.body,
+            etag = resp.etag,
+            error = resp.error,
+        )
     }
 
     internal fun parseFeedJson(

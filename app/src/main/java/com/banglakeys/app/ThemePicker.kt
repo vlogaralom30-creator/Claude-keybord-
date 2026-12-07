@@ -271,6 +271,13 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                         onClick = {
                             if (t.usesImage && !hasImage) {
                                 launchPhotoPicker()
+                            } else if (t.usesLiveVideo && !LiveWallpaperRepository.hasActiveDownloadedVideo(ctx)) {
+                                Toast.makeText(
+                                    ctx,
+                                    if (isBn) "উপরের গ্যালারি থেকে আগে একটি লাইভ ভিডিও ডাউনলোড করুন"
+                                    else "Download a Live Video wallpaper from the gallery above first",
+                                    Toast.LENGTH_SHORT
+                                ).show()
                             } else {
                                 if (autoMode != ThemeAutoSwitcher.Mode.OFF) {
                                     ThemeAutoSwitcher.setMode(ctx, ThemeAutoSwitcher.Mode.OFF)
@@ -1116,6 +1123,9 @@ private fun ThemeChip(theme: KeyboardTheme, selected: Boolean, onClick: () -> Un
 private fun ThemePreview(t: KeyboardTheme) {
     val ctx = LocalContext.current
     val bgImg = remember(t.id) { t.bgAsset?.let { ThemeStore.assetBitmap(it)?.asImageBitmap() } }
+    val livePoster = remember(t.id) {
+        if (t.usesLiveVideo) LiveWallpaperRepository.activePosterBitmap(ctx, 220)?.asImageBitmap() else null
+    }
     val tileImgs = remember(t.id) { t.keyTiles.mapNotNull { ThemeStore.assetBitmap(it)?.asImageBitmap() } }
     val previewEmoForm = Themes.emoFormForTheme(t.id)
     val emoSkin = (previewEmoForm ?: EmoForm.BLUE_BODY).bodySkin
@@ -1128,6 +1138,10 @@ private fun ThemePreview(t: KeyboardTheme) {
         // background
         if (bgImg != null) {
             drawImage(bgImg, dstSize = IntSize(size.width.toInt(), size.height.toInt()))
+        } else if (livePoster != null) {
+            drawImage(livePoster, dstSize = IntSize(size.width.toInt(), size.height.toInt()))
+        } else if (t.usesLiveVideo) {
+            drawRect(Brush.linearGradient(listOf(Color(0xFF1A0F30), Color(0xFF8C62FF), Color(0xFFFF3B6B))))
         } else if (t.usesImage) {
             drawRect(Brush.linearGradient(listOf(Color(0xFF5B86E5), Color(0xFF36D1DC), Color(0xFFF7797D))))
         } else if (previewEmoForm == EmoForm.PURPLE_BODY) {

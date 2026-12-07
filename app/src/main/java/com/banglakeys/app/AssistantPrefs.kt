@@ -76,9 +76,14 @@ object AssistantPrefs {
     private const val KEY_WEB_STICKERS_JSON = "web_stickers_cache_json"
     private const val KEY_WEB_STICKERS_ETAG = "web_stickers_etag"
     private const val KEY_WEB_STICKERS_LAST_CHECK_MS = "web_stickers_last_check_ms"
+    private const val KEY_WEB_STICKERS_CUSTOM_JSON = "web_stickers_custom_urls_json"
+    private const val KEY_WALLPAPERS_JSON = "live_wallpapers_cache_json"
+    private const val KEY_WALLPAPERS_ETAG = "live_wallpapers_etag"
+    private const val KEY_WALLPAPERS_LAST_CHECK_MS = "live_wallpapers_last_check_ms"
 
     const val DEFAULT_FEED_BASE_URL = "https://www.naxxivo.online"
     const val OFFICIAL_STICKERS_URL = "$DEFAULT_FEED_BASE_URL/stickers.json"
+    const val OFFICIAL_WALLPAPERS_URL = "$DEFAULT_FEED_BASE_URL/wallpapers.json"
 
     const val MIN_FLOW_TIMEOUT_SEC = 2
     const val MAX_FLOW_TIMEOUT_SEC = 15
@@ -497,5 +502,39 @@ object AssistantPrefs {
 
     fun setWebStickersLastCheckMs(ctx: Context, timeMs: Long) {
         prefs(ctx).edit().putLong(KEY_WEB_STICKERS_LAST_CHECK_MS, timeMs).apply()
+    }
+
+    fun webStickersCustomJson(ctx: Context): String? =
+        prefs(ctx).getString(KEY_WEB_STICKERS_CUSTOM_JSON, null)?.takeIf { it.isNotBlank() }
+
+    fun setWebStickersCustomJson(ctx: Context, raw: String?) {
+        prefs(ctx).edit().apply {
+            if (raw.isNullOrBlank()) remove(KEY_WEB_STICKERS_CUSTOM_JSON)
+            else putString(KEY_WEB_STICKERS_CUSTOM_JSON, raw)
+        }.apply()
+    }
+
+    fun wallpapersCacheJson(ctx: Context): String? =
+        prefs(ctx).getString(KEY_WALLPAPERS_JSON, null)?.takeIf { it.isNotBlank() }
+
+    fun setWallpapersCacheJson(ctx: Context, raw: String?) {
+        prefs(ctx).edit().apply {
+            if (raw.isNullOrBlank()) remove(KEY_WALLPAPERS_JSON)
+            else putString(KEY_WALLPAPERS_JSON, raw)
+        }.apply()
+    }
+
+    fun wallpapersEtag(ctx: Context): String =
+        prefs(ctx).getString(KEY_WALLPAPERS_ETAG, "") ?: ""
+
+    fun setWallpapersEtag(ctx: Context, etag: String) {
+        prefs(ctx).edit().putString(KEY_WALLPAPERS_ETAG, etag).apply()
+    }
+
+    fun wallpapersLastCheckMs(ctx: Context): Long =
+        prefs(ctx).getLong(KEY_WALLPAPERS_LAST_CHECK_MS, 0L)
+
+    fun setWallpapersLastCheckMs(ctx: Context, timeMs: Long) {
+        prefs(ctx).edit().putLong(KEY_WALLPAPERS_LAST_CHECK_MS, timeMs).apply()
     }
 }

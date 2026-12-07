@@ -119,8 +119,11 @@ object ThemeAutoSwitcher {
     /** Rotation-এ অংশ নিতে পারে এমন সব যোগ করা থিম। */
     fun eligibleThemes(ctx: Context): List<KeyboardTheme> {
         val hasCustom = ThemeStore.hasCustomImage(ctx)
+        val hasLiveVideo = LiveWallpaperRepository.hasActiveDownloadedVideo(ctx)
         return Themes.all.filter { t ->
-            t.id != Themes.AUTO_ID && (!t.usesImage || hasCustom)
+            t.id != Themes.AUTO_ID &&
+                (!t.usesImage || hasCustom) &&
+                (!t.usesLiveVideo || hasLiveVideo)
         }
     }
 

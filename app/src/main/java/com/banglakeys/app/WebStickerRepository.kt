@@ -18,7 +18,6 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
-import java.net.URL
 
 data class WebStickerSyncResult(
     val stickers: List<EmoStickerSpec>,
@@ -27,19 +26,19 @@ data class WebStickerSyncResult(
 )
 
 /**
- * Syncs official EMO Web Stickers from `https://www.naxxivo.online/stickers.json`,
- * caches JSON metadata in [AssistantPrefs] for instant offline startup, and downloads/caches
- * sticker artwork in `cacheDir/web_stickers/` for [EmoStickerRenderer] and [EmoStickerDelivery].
+ * Syncs official EMO Web Stickers from `https://www.naxxivo.online/stickers.json`
+ * (using redirect-safe HTTPS + apex/www fallback via [NaxxivoHttpClient]),
+ * supports optional direct sticker image/media links added by the user, caches JSON
+ * metadata in [AssistantPrefs] for instant offline startup, and downloads/caches
+ * sticker artwork in `cacheDir/web_stickers/`.
  */
 object WebStickerRepository {
 
-    private const val CONNECT_TIMEOUT_MS = 5_500
-    private const val READ_TIMEOUT_MS = 7_000
-    private const val MAX_JSON_CHARS = 300_000
-    private const val MAX_IMAGE_BYTES = 4 * 1024 * 1024
+    private const val MAX_JSON_CHARS = 350_000
+    private const val MAX_IMAGE_BYTES = 6 * 1024 * 1024
     private const val AUTO_SYNC_INTERVAL_MS = 6 * 60 * 60 * 1000L
     private const val WEB_STICKERS_DIR = "web_stickers"
-    private const val MAX_CACHED_IMAGES = 120
+    private const val MAX_CACHED_IMAGES = 140
 
     private val syncMutex = Mutex()
     private val _stickers = MutableStateFlow<List<EmoStickerSpec>>(emptyList())
@@ -52,20 +51,23 @@ object WebStickerRepository {
     val lastError: StateFlow<String?> = _lastError.asStateFlow()
 
     fun loadCached(ctx: Context): List<EmoStickerSpec> {
-        val raw = AssistantPrefs.webStickersCacheJson(ctx)
-        if (raw == null) {
-            _stickers.value = emptyList()
-            return emptyList()
+        val remoteRaw = AssistantPrefs.webStickersCacheJson(ctx)
+        val remoteParsed = if (remoteRaw != null) {
+            parseStickersJson(remoteRaw, AssistantPrefs.DEFAULT_FEED_BASE_URL)
+        } else {
+            emptyList()
         }
-        val parsed = parseStickersJson(raw, AssistantPrefs.DEFAULT_FEED_BASE_URL)
-        _stickers.value = parsed
-        return parsed
+        val customParsed = loadCustomStickers(ctx)
+        val merged = (customParsed + remoteParsed).distinctBy { it.id }
+        _stickers.value = merged
+        return merged
     }
 
     fun clearCache(ctx: Context) {
         AssistantPrefs.setWebStickersCacheJson(ctx, null)
         AssistantPrefs.setWebStickersEtag(ctx, "")
         AssistantPrefs.setWebStickersLastCheckMs(ctx, 0L)
+        AssistantPrefs.setWebStickersCustomJson(ctx, null)
         _stickers.value = emptyList()
         _lastError.value = null
     }
@@ -78,30 +80,83 @@ object WebStickerRepository {
     fun findById(ctx: Context, id: String): EmoStickerSpec? =
         currentStickers(ctx).firstOrNull { it.id == id }
 
+    /**
+     * Allows users to pin a direct HTTPS image/WebP/PNG sticker URL directly into their Web Stickers pack.
+     */
+    fun addDirectStickerUrl(
+        ctx: Context,
+        rawUrl: String,
+        label: String = "",
+    ): EmoStickerSpec? {
+        val resolved = WebFeedRepository.resolvePageUrl(rawUrl.trim(), AssistantPrefs.DEFAULT_FEED_BASE_URL)
+        if (!resolved.startsWith("https://", ignoreCase = true) || !resolved.substringAfter("https://").contains('.')) {
+            return null
+        }
+        val cleanTitle = label.trim().ifBlank {
+            resolved.substringAfterLast('/').substringBefore('?').substringBefore('#')
+                .substringBeforeLast('.').replace('-', ' ').replace('_', ' ')
+                .ifBlank { "Custom Sticker" }
+        }.take(28)
+        val id = "web_custom_${(resolved.hashCode() and 0xFFFFFF)}"
+
+        val existing = loadCustomStickers(ctx).filterNot { it.id == id || it.remoteImageUrl == resolved }
+        val isAnim = resolved.endsWith(".webp", true) || resolved.endsWith(".gif", true)
+        val spec = EmoStickerSpec(
+            id = id,
+            pack = EmoStickerPack.WEB_STICKERS,
+            captionText = cleanTitle,
+            titleBn = cleanTitle,
+            badgeEmoji = "🖼️",
+            auraColor = 0xFF6C63FF.toInt(),
+            pillColor = 0xFF5B4BFF.toInt(),
+            remoteImageUrl = resolved,
+            remoteWebpUrl = if (isAnim) resolved else null,
+            isAnimatedWebSticker = isAnim,
+        )
+        saveCustomStickers(ctx, listOf(spec) + existing)
+        _lastError.value = null
+        loadCached(ctx)
+        return spec
+    }
+
+    fun removeDirectSticker(ctx: Context, id: String) {
+        val filtered = loadCustomStickers(ctx).filterNot { it.id == id }
+        saveCustomStickers(ctx, filtered)
+        loadCached(ctx)
+    }
+
     suspend fun syncIfDue(
         ctx: Context,
         force: Boolean = false,
         nowMs: Long = System.currentTimeMillis(),
     ): WebStickerSyncResult = syncMutex.withLock {
         val appCtx = ctx.applicationContext
-        val cached = currentStickers(appCtx)
+        val cachedRemote = AssistantPrefs.webStickersCacheJson(appCtx)
+            ?.let { parseStickersJson(it, AssistantPrefs.DEFAULT_FEED_BASE_URL) }
+            .orEmpty()
+        val cachedMerged = loadCached(appCtx)
         val lastCheck = AssistantPrefs.webStickersLastCheckMs(appCtx)
 
-        if (!force && cached.isNotEmpty() && nowMs - lastCheck < AUTO_SYNC_INTERVAL_MS) {
-            return@withLock WebStickerSyncResult(stickers = cached, fromCache = true)
+        if (!force && cachedRemote.isNotEmpty() && nowMs - lastCheck < AUTO_SYNC_INTERVAL_MS) {
+            return@withLock WebStickerSyncResult(stickers = cachedMerged, fromCache = true)
         }
 
         _isSyncing.value = true
         try {
-            val ifNoneMatch = if (force) "" else AssistantPrefs.webStickersEtag(appCtx)
+            val ifNoneMatch = if (force || cachedRemote.isEmpty()) "" else AssistantPrefs.webStickersEtag(appCtx)
             val resp = withContext(Dispatchers.IO) {
-                httpGetText(AssistantPrefs.OFFICIAL_STICKERS_URL, ifNoneMatch)
+                NaxxivoHttpClient.getText(
+                    url = AssistantPrefs.OFFICIAL_STICKERS_URL,
+                    accept = "application/json",
+                    ifNoneMatch = ifNoneMatch,
+                    maxChars = MAX_JSON_CHARS,
+                )
             }
             AssistantPrefs.setWebStickersLastCheckMs(appCtx, nowMs)
 
-            if (resp.code == HttpURLConnection.HTTP_NOT_MODIFIED && cached.isNotEmpty()) {
+            if (resp.code == HttpURLConnection.HTTP_NOT_MODIFIED && cachedRemote.isNotEmpty()) {
                 _lastError.value = null
-                return@withLock WebStickerSyncResult(stickers = cached, fromCache = true)
+                return@withLock WebStickerSyncResult(stickers = cachedMerged, fromCache = true)
             }
 
             if (resp.code in 200..299 && resp.body.isNotBlank()) {
@@ -111,17 +166,25 @@ object WebStickerRepository {
                     if (resp.etag.isNotBlank()) {
                         AssistantPrefs.setWebStickersEtag(appCtx, resp.etag)
                     }
-                    _stickers.value = parsed
+                    val merged = loadCached(appCtx)
                     _lastError.value = null
-                    return@withLock WebStickerSyncResult(stickers = parsed, fromCache = false)
+                    return@withLock WebStickerSyncResult(stickers = merged, fromCache = false)
+                } else {
+                    val emptyMsg = "No valid stickers inside stickers.json"
+                    _lastError.value = emptyMsg
+                    return@withLock WebStickerSyncResult(
+                        stickers = cachedMerged,
+                        fromCache = cachedMerged.isNotEmpty(),
+                        errorMessage = emptyMsg,
+                    )
                 }
             }
 
-            val err = resp.error ?: if (resp.code > 0) "HTTP ${resp.code}" else "No stickers found"
+            val err = resp.error ?: if (resp.code > 0) "HTTP ${resp.code}" else "Unable to reach naxxivo.online"
             _lastError.value = err
             return@withLock WebStickerSyncResult(
-                stickers = cached,
-                fromCache = cached.isNotEmpty(),
+                stickers = cachedMerged,
+                fromCache = cachedMerged.isNotEmpty(),
                 errorMessage = err,
             )
         } finally {
@@ -130,8 +193,8 @@ object WebStickerRepository {
     }
 
     /**
-     * Parses grouped (`packs[].stickers[]`) or flat (`stickers[]`, `items[]`, top-level array) schemas
-     * from `https://www.naxxivo.online/stickers.json`.
+     * Parses grouped (`packs[].stickers[]`, `categories[].stickers[]`), flat (`stickers[]`, `items[]`,
+     * `data[]`, top-level array), and bare URL string arrays from `https://www.naxxivo.online/stickers.json`.
      */
     fun parseStickersJson(
         rawJson: String,
@@ -146,12 +209,14 @@ object WebStickerRepository {
             collectFromStickerArray(JSONArray(trimmed), cleanBase, collected)
         } else {
             val root = JSONObject(trimmed)
-            val packs = root.optJSONArray("packs")
-            if (packs != null && packs.length() > 0) {
-                for (p in 0 until packs.length()) {
-                    val packObj = packs.optJSONObject(p) ?: continue
+            val groupKeys = listOf("packs", "categories")
+            for (gKey in groupKeys) {
+                val groups = root.optJSONArray(gKey) ?: continue
+                for (p in 0 until groups.length()) {
+                    val packObj = groups.optJSONObject(p) ?: continue
                     val packArr = packObj.optJSONArray("stickers")
                         ?: packObj.optJSONArray("items")
+                        ?: packObj.optJSONArray("data")
                         ?: continue
                     collectFromStickerArray(packArr, cleanBase, collected)
                 }
@@ -160,6 +225,7 @@ object WebStickerRepository {
                 val flat = root.optJSONArray("stickers")
                     ?: root.optJSONArray("items")
                     ?: root.optJSONArray("data")
+                    ?: root.optJSONArray("files")
                 if (flat != null) {
                     collectFromStickerArray(flat, cleanBase, collected)
                 }
@@ -191,17 +257,45 @@ object WebStickerRepository {
         )
 
         for (i in 0 until arr.length()) {
+            val rawStr = (arr.opt(i) as? String)?.trim()
+            if (!rawStr.isNullOrBlank()) {
+                val resolved = WebFeedRepository.resolvePageUrl(rawStr, baseUrl)
+                val paletteIdx = i % auraPalette.size
+                val isAnim = resolved.endsWith(".webp", true) || resolved.endsWith(".gif", true)
+                out += EmoStickerSpec(
+                    id = "web_${i}_${resolved.hashCode() and 0xFFFF}",
+                    pack = EmoStickerPack.WEB_STICKERS,
+                    captionText = resolved.substringAfterLast('/').substringBefore('?').substringBeforeLast('.').ifBlank { "EMO Sticker" }.take(28),
+                    titleBn = "EMO স্টিকার",
+                    badgeEmoji = "✨",
+                    auraColor = auraPalette[paletteIdx],
+                    pillColor = pillPalette[paletteIdx],
+                    remoteImageUrl = resolved,
+                    remoteWebpUrl = if (isAnim) resolved else null,
+                    isAnimatedWebSticker = isAnim,
+                )
+                continue
+            }
+
             val obj = arr.optJSONObject(i) ?: continue
             val rawPngOrImg = firstNonBlank(
                 obj.optString("pngUrl"),
                 obj.optString("imageUrl"),
+                obj.optString("thumbUrl"),
+                obj.optString("thumbnailUrl"),
+                obj.optString("stickerUrl"),
+                obj.optString("mediaUrl"),
+                obj.optString("fileUrl"),
                 obj.optString("image"),
+                obj.optString("file"),
+                obj.optString("path"),
                 obj.optString("url"),
                 obj.optString("src"),
             )
             val rawWebp = firstNonBlank(
                 obj.optString("webpUrl"),
                 obj.optString("webp"),
+                obj.optString("gifUrl"),
                 obj.optString("animatedUrl"),
             )
             val resolvedImg = rawPngOrImg.takeIf { it.isNotBlank() }?.let {
@@ -245,7 +339,9 @@ object WebStickerRepository {
             }
 
             val isAnimated = obj.optBoolean("animated", false) ||
-                (resolvedWebp != null && (resolvedWebp.endsWith(".webp", true) || resolvedWebp.endsWith(".gif", true)))
+                (resolvedWebp != null && (resolvedWebp.endsWith(".webp", true) || resolvedWebp.endsWith(".gif", true))) ||
+                primaryUrl.endsWith(".webp", true) ||
+                primaryUrl.endsWith(".gif", true)
 
             val paletteIdx = i % auraPalette.size
             out += EmoStickerSpec(
@@ -282,13 +378,17 @@ object WebStickerRepository {
         val cacheFile = File(dir, "$safeName.img")
 
         val isMainThread = Looper.myLooper() == Looper.getMainLooper()
-        if ((!cacheFile.exists() || cacheFile.length() < 128L) && !isMainThread) {
+        if ((!cacheFile.exists() || cacheFile.length() < 64L) && !isMainThread) {
             var downloadedBytes: ByteArray? = null
             for (url in candidateUrls) {
-                downloadedBytes = httpGetBytes(url)
-                if (downloadedBytes != null && downloadedBytes.size >= 128) break
+                downloadedBytes = NaxxivoHttpClient.getBytes(
+                    url = url,
+                    accept = "image/webp,image/png,image/gif,image/*,*/*",
+                    maxBytes = MAX_IMAGE_BYTES,
+                )
+                if (downloadedBytes != null && downloadedBytes.size >= 64) break
             }
-            if (downloadedBytes != null && downloadedBytes.size >= 128) {
+            if (downloadedBytes != null && downloadedBytes.size >= 64) {
                 runCatching {
                     FileOutputStream(cacheFile).use { fos ->
                         fos.write(downloadedBytes)
@@ -301,7 +401,7 @@ object WebStickerRepository {
             runCatching { cacheFile.setLastModified(System.currentTimeMillis()) }
         }
 
-        if (!cacheFile.exists() || cacheFile.length() < 128L) return null
+        if (!cacheFile.exists() || cacheFile.length() < 64L) return null
         val decoded = runCatching {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(cacheFile.absolutePath, bounds)
@@ -318,6 +418,33 @@ object WebStickerRepository {
         }.getOrNull() ?: return null
 
         return fitSquareTransparent(decoded, targetSizePx)
+    }
+
+    private fun loadCustomStickers(ctx: Context): List<EmoStickerSpec> {
+        val raw = AssistantPrefs.webStickersCustomJson(ctx) ?: return emptyList()
+        return parseStickersJson(raw, AssistantPrefs.DEFAULT_FEED_BASE_URL).map { spec ->
+            spec.copy(id = if (spec.id.startsWith("web_custom_")) spec.id else "web_custom_${spec.id}")
+        }
+    }
+
+    private fun saveCustomStickers(ctx: Context, list: List<EmoStickerSpec>) {
+        if (list.isEmpty()) {
+            AssistantPrefs.setWebStickersCustomJson(ctx, null)
+            return
+        }
+        val arr = JSONArray()
+        list.forEach { s ->
+            arr.put(
+                JSONObject()
+                    .put("id", s.id)
+                    .put("title", s.captionText)
+                    .put("titleBn", s.titleBn)
+                    .put("badgeEmoji", s.badgeEmoji)
+                    .put("imageUrl", s.remoteImageUrl ?: "")
+                    .put("webpUrl", s.remoteWebpUrl ?: ""),
+            )
+        }
+        AssistantPrefs.setWebStickersCustomJson(ctx, arr.toString())
     }
 
     private fun fitSquareTransparent(src: Bitmap, sizePx: Int): Bitmap {
@@ -347,82 +474,5 @@ object WebStickerRepository {
         files.sortedBy { it.lastModified() }
             .take(files.size - MAX_CACHED_IMAGES)
             .forEach { runCatching { it.delete() } }
-    }
-
-    private data class TextResponse(
-        val code: Int,
-        val body: String,
-        val etag: String = "",
-        val error: String? = null,
-    )
-
-    private fun httpGetText(url: String, ifNoneMatch: String = ""): TextResponse {
-        var conn: HttpURLConnection? = null
-        return try {
-            conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = CONNECT_TIMEOUT_MS
-                readTimeout = READ_TIMEOUT_MS
-                instanceFollowRedirects = true
-                setRequestProperty("Accept", "application/json")
-                setRequestProperty("User-Agent", "EmoKeysAndroid/3.5")
-                if (ifNoneMatch.isNotBlank()) {
-                    setRequestProperty("If-None-Match", ifNoneMatch)
-                }
-            }
-            val code = conn.responseCode
-            val etag = conn.getHeaderField("ETag").orEmpty()
-            if (code == HttpURLConnection.HTTP_NOT_MODIFIED) {
-                return TextResponse(code = code, body = "", etag = etag)
-            }
-            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val body = stream?.bufferedReader(Charsets.UTF_8)?.use { reader ->
-                val buf = CharArray(4096)
-                val sb = StringBuilder()
-                while (sb.length < MAX_JSON_CHARS) {
-                    val read = reader.read(buf)
-                    if (read <= 0) break
-                    sb.append(buf, 0, read)
-                }
-                sb.toString()
-            }.orEmpty()
-            TextResponse(code = code, body = body, etag = etag)
-        } catch (t: Throwable) {
-            TextResponse(code = -1, body = "", error = t.message ?: t.javaClass.simpleName)
-        } finally {
-            runCatching { conn?.disconnect() }
-        }
-    }
-
-    private fun httpGetBytes(url: String): ByteArray? {
-        if (!url.startsWith("https://", ignoreCase = true)) return null
-        var conn: HttpURLConnection? = null
-        return try {
-            conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = CONNECT_TIMEOUT_MS
-                readTimeout = READ_TIMEOUT_MS
-                instanceFollowRedirects = true
-                setRequestProperty("Accept", "image/webp,image/png,image/*")
-                setRequestProperty("User-Agent", "EmoKeysAndroid/3.5")
-            }
-            if (conn.responseCode !in 200..299) return null
-            conn.inputStream.use { input ->
-                val out = java.io.ByteArrayOutputStream()
-                val buf = ByteArray(8192)
-                var total = 0
-                while (total < MAX_IMAGE_BYTES) {
-                    val read = input.read(buf)
-                    if (read <= 0) break
-                    out.write(buf, 0, read)
-                    total += read
-                }
-                out.toByteArray()
-            }
-        } catch (_: Throwable) {
-            null
-        } finally {
-            runCatching { conn?.disconnect() }
-        }
     }
 }

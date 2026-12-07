@@ -556,9 +556,7 @@ fun EmbeddedKeyboardPreview(
       if (host.tag != layoutState) {
         host.tag = layoutState
         banner.reloadTheme()
-        kv.reloadTheme()
-        pv.reloadTheme()
-        ev.reloadTheme()
+        host.reloadTheme()
         kv.setLayout(rows, spaceLabel, sizing.heightPct / 100f)
       }
       if (host.mode != hostMode) {
