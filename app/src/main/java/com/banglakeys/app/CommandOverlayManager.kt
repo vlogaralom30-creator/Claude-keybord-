@@ -60,6 +60,13 @@ class CommandOverlayManager(
             val awakeSec: Int?,
             val isPtt: Boolean,
             val suggestions: List<LiveCommandSuggester.CommandSuggestion> = emptyList(),
+            val langMode: VoiceLangMode = VoiceLangMode.AUTO_BILINGUAL,
+            val audioLevel: Float = 0f,
+            val isThinking: Boolean = false
+        ) : OverlayState()
+
+        data class Interrupted(
+            val previousReplySnippet: String = "",
             val langMode: VoiceLangMode = VoiceLangMode.AUTO_BILINGUAL
         ) : OverlayState()
 
@@ -72,7 +79,8 @@ class CommandOverlayManager(
         data class RunningFlow(
             val appLabel: String,
             val stepStatus: String,
-            val steps: List<TaskPlanner.TaskStep> = emptyList()
+            val steps: List<TaskPlanner.TaskStep> = emptyList(),
+            val canBargeIn: Boolean = true
         ) : OverlayState()
 
         data class QaAnswer(
@@ -474,11 +482,16 @@ class CommandOverlayManager(
 
         val borderColor = when (state) {
             is OverlayState.AwaitingConfirm -> p.warn
+            is OverlayState.Interrupted -> p.warn
             is OverlayState.RunningFlow -> p.primary
             is OverlayState.QaAnswer -> p.violet
             is OverlayState.JarvisSpeaking -> p.primary
             is OverlayState.ResultFeedback -> if (state.isSuccess) p.ok else p.danger
-            is OverlayState.Listening -> if (AfkAutoChatAgent.isEnabled()) p.warn else p.primary
+            is OverlayState.Listening -> when {
+                state.isThinking -> p.violet
+                AfkAutoChatAgent.isEnabled() -> p.warn
+                else -> p.primary
+            }
             is OverlayState.Dormant -> if (AfkAutoChatAgent.isEnabled()) p.warn else p.border
         }
 
@@ -493,6 +506,7 @@ class CommandOverlayManager(
         when (state) {
             is OverlayState.Dormant -> bindDormantExpanded(card, p)
             is OverlayState.Listening -> bindListening(card, p, state)
+            is OverlayState.Interrupted -> bindInterrupted(card, p, state)
             is OverlayState.AwaitingConfirm -> bindConfirm(card, p, state)
             is OverlayState.RunningFlow -> bindRunning(card, p, state)
             is OverlayState.QaAnswer -> bindQaAnswer(card, p, state)
@@ -759,25 +773,28 @@ class CommandOverlayManager(
             gravity = Gravity.CENTER_VERTICAL
         }
 
-        val listenFace = if (state.isPtt || state.awakeSec != null || state.partialText.isNotBlank()) {
-            FaceId.CURIOUS
-        } else {
-            FaceId.NORMAL
+        val listenFace = when {
+            state.isThinking -> FaceId.STARE
+            state.isPtt || state.awakeSec != null || state.partialText.isNotBlank() -> FaceId.CURIOUS
+            else -> FaceId.NORMAL
         }
-        topRow.addView(makeVisor(face = listenFace, accent = p.primary, wDp = 42, hDp = 28, marginEndDp = 8))
+        val listenAccent = if (state.isThinking) p.violet else p.primary
+        topRow.addView(makeVisor(face = listenFace, accent = listenAccent, wDp = 42, hDp = 28, marginEndDp = 8))
 
         val isBn = AppLocale.isBangla(ctx)
         val statusLabel = when {
-            state.isPtt -> if (isBn) "শুনছি (Silent Mic)" else "Listening (Silent)"
+            state.isThinking -> if (isBn) "Jarvis ভাবছে…" else "Jarvis Thinking…"
+            state.isPtt -> if (isBn) "শুনছি (লাইভ ভয়েস)" else "Listening Live"
             state.awakeSec != null && state.awakeSec > 0 ->
-                if (isBn) "EMO সক্রিয় (${state.awakeSec}s)" else "EMO awake (${state.awakeSec}s)"
+                if (isBn) "কথা বলুন (${state.awakeSec}s)" else "Conversing (${state.awakeSec}s)"
             else -> if (isBn) "\"Hey EMO\" বলে বলুন" else "Say \"Hey EMO\""
         }
         topRow.addView(TextView(ctx).apply {
+            tag = "overlay_listen_status_label"
             text = statusLabel
             textSize = 12.5f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(p.primary)
+            setTextColor(listenAccent)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -819,6 +836,31 @@ class CommandOverlayManager(
             }
         )
         card.addView(topRow)
+
+        // Live voice energy waveform bar when listening actively
+        if (!state.isThinking && (state.isPtt || state.awakeSec != null)) {
+            val meterTrack = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                tag = "overlay_mic_level_bar"
+                background = pillBg(p.surfaceAlt, 99)
+                setPadding(dp(2), dp(2), dp(2), dp(2))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    dp(7)
+                ).apply { topMargin = dp(6) }
+            }
+            val fillFraction = state.audioLevel.coerceIn(0.08f, 1f)
+            meterTrack.addView(View(ctx).apply {
+                background = pillBg(p.ok, 99)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, fillFraction)
+            })
+            if (fillFraction < 1f) {
+                meterTrack.addView(View(ctx).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f - fillFraction)
+                })
+            }
+            card.addView(meterTrack)
+        }
 
         // Live speech transcript display
         val transcriptText = state.partialText.trim()
@@ -1214,6 +1256,42 @@ class CommandOverlayManager(
         card.addView(btnRow)
     }
 
+    private fun bindInterrupted(card: LinearLayout, p: HudPalette, state: OverlayState.Interrupted) {
+        val isBn = AppLocale.isBangla(ctx)
+        val row = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        row.addView(makeVisor(face = FaceId.CURIOUS, accent = p.warn, wDp = 42, hDp = 28, marginEndDp = 8))
+        val col = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        col.addView(TextView(ctx).apply {
+            tag = "overlay_interrupted_badge"
+            text = if (isBn) "⚡ কথা থামিয়ে আপনার কথা শুনছি…" else "⚡ Interrupted — Listening to you…"
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(p.warn)
+        })
+        if (state.previousReplySnippet.isNotBlank()) {
+            col.addView(TextView(ctx).apply {
+                text = "“${state.previousReplySnippet.take(70)}…”"
+                textSize = 11.5f
+                setTextColor(p.subText)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            })
+        }
+        row.addView(col)
+        row.addView(
+            buildMiniIconButton(AssistantIcons.Kind.CLOSE, p.subText, p.surfaceAlt, "Stop listening") {
+                onDismissOrSleepClick()
+            }
+        )
+        card.addView(row)
+    }
+
     private fun bindRunning(card: LinearLayout, p: HudPalette, state: OverlayState.RunningFlow) {
         val isBn = AppLocale.isBangla(ctx)
         val row = LinearLayout(ctx).apply {
@@ -1241,6 +1319,17 @@ class CommandOverlayManager(
             })
         }
         row.addView(textCol)
+
+        if (state.canBargeIn) {
+            row.addView(
+                buildMiniIconButton(AssistantIcons.Kind.MIC, p.primary, p.primarySoft, "Speak to interrupt") {
+                    onContinueListenClick()
+                }.apply {
+                    tag = "overlay_flow_barge_in"
+                    (layoutParams as? LinearLayout.LayoutParams)?.marginEnd = dp(6)
+                }
+            )
+        }
 
         val stopBtn = buildActionButton(
             kind = AssistantIcons.Kind.STOP,

@@ -30,14 +30,24 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * EMO Bilingual Voice Companion Service:
- *  - CONTINUOUS: Silent mic listening (zero beep chime like ChatGPT/Claude/Gemini) + "Hey EMO" wake.
- *  - PUSH_TO_TALK: Quiet standby on the Floating EMO Buddy Button until tapped.
- *  - Live speech transcript + real-time matched command suggestions while speaking.
- *  - Multi-step task planner ("1. Youtube open 2. search 3. scroll 4. play highest views") executed 1-by-1.
- *  - Free-tier Gemini API fallback for both multi-step tasks and Voice Q&A answers.
+ * EMO JARVIS Bilingual Voice Companion Service:
+ * - Natural continuous conversation with smooth pause handling and session memory.
+ * - Real-time Barge-In interruption (hardware AEC/NS VAD + touch triggers) during TTS or tasks.
+ * - AudioFocus, phone call protection, and Bluetooth/headset route awareness via [JarvisAudioSessionManager].
+ * - Multi-step Android automation with prepare-before-confirm safety & post-action verification.
  */
 class AssistantListenerService : Service() {
+
+    enum class JarvisSessionState {
+        IDLE,
+        LISTENING,
+        PROCESSING,
+        THINKING,
+        SPEAKING,
+        EXECUTING_TASK,
+        INTERRUPTED,
+        ERROR
+    }
 
     companion object {
         const val ACTION_STOP = "com.banglakeys.app.ASSISTANT_STOP"
@@ -46,9 +56,14 @@ class AssistantListenerService : Service() {
         private const val CHANNEL_ID = "assistant_listen"
         private const val NOTIF_ID = 4201
         private const val EXTRA_SUPPORTED_LANGUAGES = "android.speech.extra.SUPPORTED_LANGUAGES"
+        private const val CONVERSATION_AWAKE_WINDOW_MS = 35_000L
 
         @Volatile
         var running: Boolean = false
+            private set
+
+        @Volatile
+        var currentSessionState: JarvisSessionState = JarvisSessionState.IDLE
             private set
 
         private var instance: AssistantListenerService? = null
@@ -120,7 +135,6 @@ class AssistantListenerService : Service() {
                     am.setStreamVolume(AudioManager.STREAM_SYSTEM, 0, 0)
                 }
             } catch (_: SecurityException) {
-                // DND policy prevents stream changes on some OS builds; safe no-op
             } catch (_: Exception) {
             }
             handler.removeCallbacks(autoRestore)
@@ -155,10 +169,12 @@ class AssistantListenerService : Service() {
     private var recognizer: SpeechRecognizer? = null
     private lateinit var executor: CommandExecutor
     private lateinit var overlay: CommandOverlayManager
+    private lateinit var audioSession: JarvisAudioSessionManager
     private lateinit var ttsResponder: JarvisVoiceResponder
 
     private var awakeUntil = 0L
     private var paused = false
+    private var pausedByFocusLoss = false
     private var pttSessionActive = false
     private var geminiInFlight = false
     private var pendingCommand: Command? = null
@@ -167,8 +183,49 @@ class AssistantListenerService : Service() {
     private var activeFlowJob: Job? = null
     private var errorStreak = 0
     private var bilingualFlip = false
+    private var lastRmsRenderMs = 0L
+    private var currentHeardSnippet: String = ""
 
     private val restart = Runnable { listenOnce() }
+
+    private val audioCallbacks = object : JarvisAudioSessionManager.Callbacks {
+        override fun onAudioFocusLost(isTransient: Boolean, canDuck: Boolean) {
+            if (!running) return
+            if (!canDuck) {
+                if (::ttsResponder.isInitialized && ttsResponder.isSpeaking.value) {
+                    val interrupted = ttsResponder.bargeInStop()
+                    if (interrupted.spokenPortion.isNotBlank()) {
+                        JarvisConversationMemory.markLastTurnInterrupted(interrupted.spokenPortion)
+                    }
+                }
+                audioSession.stopBargeInMonitor()
+                if (isTransient) {
+                    pausedByFocusLoss = true
+                    handler.removeCallbacks(restart)
+                    destroyRecognizer()
+                    setSessionState(JarvisSessionState.IDLE)
+                }
+            }
+        }
+
+        override fun onAudioFocusRegained() {
+            if (!running) return
+            if (pausedByFocusLoss && !paused) {
+                pausedByFocusLoss = false
+                if (currentMode() == ListeningMode.CONTINUOUS || pttSessionActive || SystemClock.elapsedRealtime() < awakeUntil) {
+                    scheduleNext(450)
+                }
+            }
+        }
+
+        override fun onRouteChanged(route: JarvisAudioSessionManager.AudioRoute) {
+            AssistantLog.d("Jarvis audio route -> $route")
+        }
+
+        override fun onSpeechBargeInDetected() {
+            triggerRealTimeBargeIn()
+        }
+    }
 
     private val geminiRotationListener: (GeminiCommandInterpreter.KeyRotationEvent) -> Unit = { event ->
         if (running) {
@@ -215,7 +272,10 @@ class AssistantListenerService : Service() {
         val firstStart = !running
         if (firstStart) {
             executor = CommandExecutor(applicationContext)
-            ttsResponder = JarvisVoiceResponder(applicationContext)
+            audioSession = JarvisAudioSessionManager(applicationContext).also {
+                it.attach(audioCallbacks)
+            }
+            ttsResponder = JarvisVoiceResponder(applicationContext, audioSession)
             overlay = CommandOverlayManager(
                 ctx = applicationContext,
                 onConfirmClick = { confirmPendingCommand() },
@@ -224,7 +284,7 @@ class AssistantListenerService : Service() {
                 onPttTriggerClick = { beginPttListening() },
                 onDismissOrSleepClick = { dismissActiveListening() },
                 onSuggestionClick = { suggestion ->
-                    awakeUntil = SystemClock.elapsedRealtime() + AssistantConfig.AWAKE_WINDOW_MS
+                    awakeUntil = SystemClock.elapsedRealtime() + CONVERSATION_AWAKE_WINDOW_MS
                     pttSessionActive = false
                     dispatchCommand(
                         suggestion.command,
@@ -260,12 +320,13 @@ class AssistantListenerService : Service() {
                     renderIdleOverlay()
                 },
                 onStopSpeechClick = {
-                    ttsResponder.stop()
+                    if (::audioSession.isInitialized) audioSession.stopBargeInMonitor()
+                    ttsResponder.bargeInStop()
+                    setSessionState(JarvisSessionState.IDLE)
                     renderIdleOverlay()
                 },
                 onContinueListenClick = {
-                    ttsResponder.stop()
-                    beginPttListening()
+                    triggerRealTimeBargeIn()
                 }
             )
             running = true
@@ -289,8 +350,9 @@ class AssistantListenerService : Service() {
         if (intent?.action == ACTION_TRIGGER_PTT) {
             beginPttListening()
         } else if (firstStart) {
+            setSessionState(if (currentMode() == ListeningMode.CONTINUOUS) JarvisSessionState.LISTENING else JarvisSessionState.IDLE)
             renderIdleOverlay()
-            if (AssistantPrefs.listeningMode(this) == ListeningMode.CONTINUOUS) {
+            if (currentMode() == ListeningMode.CONTINUOUS) {
                 listenOnce()
             }
         }
@@ -300,24 +362,97 @@ class AssistantListenerService : Service() {
     override fun onDestroy() {
         running = false
         instance = null
+        setSessionState(JarvisSessionState.IDLE)
+        GeminiCommandInterpreter.cancelActiveJarvisTurn()
         GeminiCommandInterpreter.removeRotationListener(geminiRotationListener)
         silentAudio.restore()
         EmoBrainHub.onIdleStandby()
         handler.removeCallbacksAndMessages(null)
         activeFlowJob?.cancel()
         serviceScope.cancel()
-        recognizer?.destroy()
-        recognizer = null
+        destroyRecognizer()
+        if (::audioSession.isInitialized) audioSession.detach()
         if (::ttsResponder.isInitialized) ttsResponder.shutdown()
         if (::overlay.isInitialized) overlay.hide()
         super.onDestroy()
     }
 
-    // ------------------------------------------------------------ mode & overlay helpers
+    private fun destroyRecognizer() {
+        recognizer?.let {
+            runCatching { it.cancel() }
+            runCatching { it.destroy() }
+        }
+        recognizer = null
+    }
+
+    private fun setSessionState(state: JarvisSessionState) {
+        if (currentSessionState != state) {
+            currentSessionState = state
+            if (running) {
+                refreshNotificationText()
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ real-time barge-in & mode helpers
+
+    /**
+     * Real-time interruption entry point: stops TTS & VAD immediately, cancels stale Gemini HTTP
+     * calls, records truncated speech progress, preserves active task context, and switches
+     * immediately to live microphone listening.
+     */
+    private fun triggerRealTimeBargeIn() {
+        if (!running || paused) return
+        handler.removeCallbacks(restart)
+        if (::audioSession.isInitialized) audioSession.stopBargeInMonitor()
+
+        val wasTtsSpeaking = ::ttsResponder.isInitialized && ttsResponder.isSpeaking.value
+        val interrupted = if (::ttsResponder.isInitialized) {
+            ttsResponder.bargeInStop()
+        } else {
+            JarvisVoiceResponder.InterruptedSpeechSummary(false, "", "")
+        }
+
+        if (geminiInFlight) {
+            GeminiCommandInterpreter.cancelActiveJarvisTurn()
+            geminiInFlight = false
+            EmoKeyboardCoachHub.clearThinking("jarvis")
+        }
+
+        if (wasTtsSpeaking) {
+            JarvisConversationMemory.markLastTurnInterrupted(interrupted.spokenPortion)
+        }
+
+        // Preserve pending confirmation or active background task context so follow-ups know what was happening
+        awakeUntil = SystemClock.elapsedRealtime() + CONVERSATION_AWAKE_WINDOW_MS
+        pttSessionActive = true
+        setSessionState(JarvisSessionState.INTERRUPTED)
+
+        if (::overlay.isInitialized && overlay.isOverlayPermittedAndEnabled()) {
+            overlay.render(
+                CommandOverlayManager.OverlayState.Interrupted(
+                    previousReplySnippet = interrupted.spokenPortion.ifBlank { currentHeardSnippet },
+                    langMode = currentLangMode()
+                )
+            )
+        }
+
+        EmoBrainHub.onListeningStarted(isPtt = true)
+        handler.postDelayed({
+            if (running && !paused) {
+                listenOnce()
+            }
+        }, 90L)
+    }
 
     private fun currentMode(): ListeningMode = AssistantPrefs.listeningMode(this)
 
     private fun currentLangMode(): VoiceLangMode = AssistantPrefs.voiceLangMode(this)
+
+    private fun isVoiceSessionActive(): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        return pttSessionActive || now < awakeUntil || currentMode() == ListeningMode.CONTINUOUS
+    }
 
     private fun cycleVoiceLanguageMode() {
         val next = when (currentLangMode()) {
@@ -340,7 +475,7 @@ class AssistantListenerService : Service() {
         val langMode = currentLangMode()
         return when {
             pttSessionActive -> CommandOverlayManager.OverlayState.Listening("", null, isPtt = true, langMode = langMode)
-            currentMode() == ListeningMode.PUSH_TO_TALK ->
+            currentMode() == ListeningMode.PUSH_TO_TALK && now >= awakeUntil ->
                 CommandOverlayManager.OverlayState.Dormant(isBangla = uiBangla)
             now < awakeUntil -> {
                 val sec = ((awakeUntil - now) / 1000L).toInt().coerceAtLeast(1)
@@ -359,14 +494,15 @@ class AssistantListenerService : Service() {
         overlay.refreshPosition()
         if (paused) return
         if (currentMode() == ListeningMode.PUSH_TO_TALK) {
-            if (!pttSessionActive) {
+            if (!pttSessionActive && SystemClock.elapsedRealtime() >= awakeUntil) {
                 handler.removeCallbacks(restart)
-                recognizer?.cancel()
-                recognizer?.destroy()
-                recognizer = null
+                if (::audioSession.isInitialized) audioSession.stopBargeInMonitor()
+                destroyRecognizer()
+                setSessionState(JarvisSessionState.IDLE)
             }
             renderIdleOverlay()
         } else {
+            setSessionState(JarvisSessionState.LISTENING)
             renderIdleOverlay()
             if (recognizer == null) scheduleNext(200)
         }
@@ -374,13 +510,26 @@ class AssistantListenerService : Service() {
 
     private fun beginPttListening() {
         if (!running) return
-        if (::ttsResponder.isInitialized) ttsResponder.stop()
+        if (::audioSession.isInitialized) audioSession.stopBargeInMonitor()
+        if (::ttsResponder.isInitialized && ttsResponder.isSpeaking.value) {
+            val interrupted = ttsResponder.bargeInStop()
+            if (interrupted.spokenPortion.isNotBlank()) {
+                JarvisConversationMemory.markLastTurnInterrupted(interrupted.spokenPortion)
+            }
+        }
+        if (geminiInFlight) {
+            GeminiCommandInterpreter.cancelActiveJarvisTurn()
+            geminiInFlight = false
+            EmoKeyboardCoachHub.clearThinking("jarvis")
+        }
         AfkAutoChatAgent.onUserTouchOrTyping(applicationContext)
         paused = false
+        pausedByFocusLoss = false
         pendingCommand = null
         pendingRemainingSteps = null
         pttSessionActive = true
-        awakeUntil = SystemClock.elapsedRealtime() + AssistantConfig.AWAKE_WINDOW_MS
+        awakeUntil = SystemClock.elapsedRealtime() + CONVERSATION_AWAKE_WINDOW_MS
+        setSessionState(JarvisSessionState.LISTENING)
         EmoBrainHub.onListeningStarted(isPtt = true)
         overlay.render(
             CommandOverlayManager.OverlayState.Listening(
@@ -395,7 +544,16 @@ class AssistantListenerService : Service() {
     }
 
     private fun dismissActiveListening() {
+        if (::audioSession.isInitialized) {
+            audioSession.stopBargeInMonitor()
+            audioSession.abandonAudioFocus()
+        }
         if (::ttsResponder.isInitialized) ttsResponder.stop()
+        if (geminiInFlight) {
+            GeminiCommandInterpreter.cancelActiveJarvisTurn()
+            geminiInFlight = false
+            EmoKeyboardCoachHub.clearThinking("jarvis")
+        }
         awakeUntil = 0L
         pttSessionActive = false
         pendingCommand = null
@@ -403,9 +561,10 @@ class AssistantListenerService : Service() {
         EmoBrainHub.onIdleStandby()
         if (currentMode() == ListeningMode.PUSH_TO_TALK) {
             handler.removeCallbacks(restart)
-            recognizer?.cancel()
-            recognizer?.destroy()
-            recognizer = null
+            destroyRecognizer()
+            setSessionState(JarvisSessionState.IDLE)
+        } else {
+            setSessionState(JarvisSessionState.LISTENING)
         }
         renderIdleOverlay()
     }
@@ -414,10 +573,15 @@ class AssistantListenerService : Service() {
 
     private fun scheduleNext(delayMs: Long) {
         handler.removeCallbacks(restart)
-        if (!running || paused) return
+        if (!running || paused || pausedByFocusLoss) return
+        val keepConversationAlive = SystemClock.elapsedRealtime() < awakeUntil
         val shouldContinue =
-            currentMode() == ListeningMode.CONTINUOUS || pttSessionActive || pendingCommand != null
+            currentMode() == ListeningMode.CONTINUOUS ||
+                pttSessionActive ||
+                pendingCommand != null ||
+                keepConversationAlive
         if (!shouldContinue) {
+            setSessionState(JarvisSessionState.IDLE)
             renderIdleOverlay()
             return
         }
@@ -428,14 +592,19 @@ class AssistantListenerService : Service() {
         paused = p
         if (p) {
             silentAudio.restore()
+            if (::audioSession.isInitialized) {
+                audioSession.stopBargeInMonitor()
+                audioSession.abandonAudioFocus()
+            }
+            if (::ttsResponder.isInitialized) ttsResponder.stop()
             handler.removeCallbacks(restart)
-            recognizer?.cancel()
-            recognizer?.destroy()
-            recognizer = null
+            destroyRecognizer()
+            setSessionState(JarvisSessionState.IDLE)
             if (::overlay.isInitialized) overlay.hide()
         } else if (running) {
+            pausedByFocusLoss = false
             renderIdleOverlay()
-            if (currentMode() == ListeningMode.CONTINUOUS || pttSessionActive) {
+            if (currentMode() == ListeningMode.CONTINUOUS || pttSessionActive || SystemClock.elapsedRealtime() < awakeUntil) {
                 scheduleNext(400)
             }
         }
@@ -447,7 +616,7 @@ class AssistantListenerService : Service() {
             VoiceLangMode.BANGLA -> "bn-BD"
             VoiceLangMode.ENGLISH -> "en-US"
             VoiceLangMode.AUTO_BILINGUAL -> {
-                if (bilingualFlip) "en-US" else if (AssistantSetup.isBangla(this)) "bn-BD" else "bn-BD"
+                if (bilingualFlip) "en-US" else "bn-BD"
             }
         }
         val secondaryLang = if (primaryLang == "bn-BD") "en-US" else "bn-BD"
@@ -462,29 +631,37 @@ class AssistantListenerService : Service() {
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2600L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2100L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 15000L)
+            // Natural pause tolerance so thinking mid-sentence does not cut user off
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 3000L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2300L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 16000L)
         }
     }
 
     private fun listenOnce() {
         val ttsSpeaking = ::ttsResponder.isInitialized && ttsResponder.isSpeaking.value
-        if (!running || paused || geminiInFlight || ttsSpeaking || activeFlowJob?.isActive == true) return
-        if (currentMode() == ListeningMode.PUSH_TO_TALK && !pttSessionActive && pendingCommand == null) {
+        if (!running || paused || pausedByFocusLoss || geminiInFlight || ttsSpeaking) return
+        if (::audioSession.isInitialized && audioSession.isPhoneCallActive()) {
+            scheduleNext(2000L)
+            return
+        }
+        val hasAwakeConversation = SystemClock.elapsedRealtime() < awakeUntil
+        if (currentMode() == ListeningMode.PUSH_TO_TALK && !pttSessionActive && pendingCommand == null && !hasAwakeConversation) {
+            setSessionState(JarvisSessionState.IDLE)
             renderIdleOverlay()
             return
         }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            setSessionState(JarvisSessionState.ERROR)
             toast(AppLocale.pick(this, "Speech recognizer unavailable on this device", "এই ফোনে speech recognizer নেই"))
             stopSelf()
             return
         }
-        recognizer?.let {
-            try { it.cancel() } catch (_: Exception) {}
-            try { it.destroy() } catch (_: Exception) {}
-        }
-        recognizer = null
+
+        // Stop VAD monitor before opening SpeechRecognizer so Android audio hardware never conflicts
+        if (::audioSession.isInitialized) audioSession.stopBargeInMonitor()
+        destroyRecognizer()
+
         val r = try {
             SpeechRecognizer.createSpeechRecognizer(this)
         } catch (e: Exception) {
@@ -492,14 +669,15 @@ class AssistantListenerService : Service() {
             null
         }
         if (r == null) {
+            setSessionState(JarvisSessionState.ERROR)
             errorStreak = (errorStreak + 1).coerceAtMost(6)
             scheduleNext(1000L * errorStreak)
             return
         }
         recognizer = r
+        setSessionState(JarvisSessionState.LISTENING)
         r.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {
-                // Restore beep streams right after recognizer opens audio focus
                 handler.postDelayed({ silentAudio.restore() }, 180L)
                 if (pendingCommand == null && activeFlowJob?.isActive != true) {
                     renderIdleOverlay()
@@ -510,7 +688,21 @@ class AssistantListenerService : Service() {
                 silentAudio.restore()
             }
 
-            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onRmsChanged(rmsdB: Float) {
+                if (!running || !::audioSession.isInitialized) return
+                audioSession.updateLiveRmsDb(rmsdB)
+                val now = SystemClock.elapsedRealtime()
+                val cur = overlay.currentOverlayState()
+                if (cur is CommandOverlayManager.OverlayState.Listening &&
+                    (cur.isPtt || cur.awakeSec != null) &&
+                    !cur.isThinking &&
+                    now - lastRmsRenderMs >= 160L
+                ) {
+                    lastRmsRenderMs = now
+                    overlay.render(cur.copy(audioLevel = audioSession.audioLevel.value))
+                }
+            }
+
             override fun onBufferReceived(buffer: ByteArray?) {}
 
             override fun onEndOfSpeech() {
@@ -520,7 +712,7 @@ class AssistantListenerService : Service() {
             override fun onEvent(eventType: Int, params: Bundle?) {}
 
             override fun onPartialResults(partialResults: Bundle?) {
-                if (pendingCommand != null || activeFlowJob?.isActive == true) return
+                if (pendingCommand != null) return
                 val text = partialResults
                     ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     ?.firstOrNull()
@@ -532,11 +724,12 @@ class AssistantListenerService : Service() {
                 val alreadyAwake = pttSessionActive || now < awakeUntil
                 val (woke, rest) = SmartCommandResolver.splitWakeSmart(text)
                 if (alreadyAwake || woke) {
-                    awakeUntil = maxOf(awakeUntil, now + AssistantConfig.AWAKE_WINDOW_MS)
+                    awakeUntil = maxOf(awakeUntil, now + CONVERSATION_AWAKE_WINDOW_MS)
                     val sec = if (now < awakeUntil) ((awakeUntil - now) / 1000L).toInt().coerceAtLeast(1) else null
                     val display = if (woke) {
                         rest.ifEmpty { AppLocale.pick(this@AssistantListenerService, "Listening…", "শুনছি…") }
                     } else text
+                    currentHeardSnippet = display
 
                     val isBn = AppLocale.isBangla(this@AssistantListenerService)
                     val liveMatches = LiveCommandSuggester.suggest(display, isBn, maxResults = 3)
@@ -547,7 +740,8 @@ class AssistantListenerService : Service() {
                             awakeSec = sec,
                             isPtt = pttSessionActive,
                             suggestions = liveMatches,
-                            langMode = currentLangMode()
+                            langMode = currentLangMode(),
+                            audioLevel = if (::audioSession.isInitialized) audioSession.audioLevel.value else 0.35f
                         )
                     )
                 }
@@ -556,23 +750,31 @@ class AssistantListenerService : Service() {
             override fun onError(error: Int) {
                 silentAudio.restore()
                 if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                    setSessionState(JarvisSessionState.ERROR)
                     toast(AppLocale.pick(this@AssistantListenerService, "Grant Microphone permission", "মাইক্রোফোন permission দিন"))
                     stopSelf()
                     return
                 }
-                if (pttSessionActive) {
+                if (pttSessionActive && error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
                     pttSessionActive = false
-                    if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
-                        showFeedback(
-                            null,
-                            null,
-                            AppLocale.pick(this@AssistantListenerService, "No speech heard", "কথা শোনা যায়নি"),
-                            isSuccess = false,
-                            canRetry = true
-                        )
-                    } else {
-                        renderIdleOverlay()
-                    }
+                    setSessionState(JarvisSessionState.ERROR)
+                    showFeedback(
+                        null,
+                        null,
+                        AppLocale.pick(this@AssistantListenerService, "Mic busy — tap to retry", "মাইক ব্যস্ত — আবার চেষ্টা করুন"),
+                        isSuccess = false,
+                        canRetry = true
+                    )
+                    return
+                }
+
+                // In active conversation window, NO_MATCH/TIMEOUT stays gently open until window expires
+                val inAwakeWindow = SystemClock.elapsedRealtime() < awakeUntil
+                if (pttSessionActive && !inAwakeWindow &&
+                    (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
+                ) {
+                    pttSessionActive = false
+                    renderIdleOverlay()
                     return
                 }
 
@@ -581,22 +783,23 @@ class AssistantListenerService : Service() {
                     if (currentLangMode() == VoiceLangMode.AUTO_BILINGUAL) {
                         bilingualFlip = !bilingualFlip
                     }
+                    pttSessionActive = false
                 } else {
                     errorStreak = (errorStreak + 1).coerceAtMost(6)
+                    if (error == SpeechRecognizer.ERROR_CLIENT || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) {
+                        destroyRecognizer()
+                    }
                 }
+
                 val delay = when (error) {
-                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> 1500L
-                    SpeechRecognizer.ERROR_CLIENT -> 700L * (errorStreak.coerceAtLeast(1))
+                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> 900L
+                    SpeechRecognizer.ERROR_CLIENT -> 650L * (errorStreak.coerceAtLeast(1))
                     SpeechRecognizer.ERROR_NETWORK,
                     SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
-                    SpeechRecognizer.ERROR_SERVER -> 3000L
+                    SpeechRecognizer.ERROR_SERVER -> 2400L
                     SpeechRecognizer.ERROR_NO_MATCH,
-                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> 250L
+                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> 220L
                     else -> 500L * errorStreak.coerceAtLeast(1)
-                }
-                if (error == SpeechRecognizer.ERROR_CLIENT || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) {
-                    recognizer?.destroy()
-                    recognizer = null
                 }
                 scheduleNext(delay)
             }
@@ -608,17 +811,16 @@ class AssistantListenerService : Service() {
                 val wasPtt = pttSessionActive
                 pttSessionActive = false
                 if (list.isEmpty() && wasPtt) {
-                    showFeedback(
-                        null,
-                        null,
-                        AppLocale.pick(this@AssistantListenerService, "No speech heard", "কথা শোনা যায়নি"),
-                        isSuccess = false,
-                        canRetry = true
-                    )
+                    renderIdleOverlay()
+                    if (SystemClock.elapsedRealtime() < awakeUntil) {
+                        scheduleNext(260L)
+                    }
+                    return
                 }
                 handleResults(list, wasPtt)
                 val speakingNow = ::ttsResponder.isInitialized && ttsResponder.isSpeaking.value
-                if ((currentMode() == ListeningMode.CONTINUOUS || pendingCommand != null) &&
+                val inAwake = SystemClock.elapsedRealtime() < awakeUntil
+                if ((currentMode() == ListeningMode.CONTINUOUS || pendingCommand != null || inAwake) &&
                     !geminiInFlight && !speakingNow && activeFlowJob?.isActive != true
                 ) {
                     scheduleNext(260)
@@ -633,7 +835,7 @@ class AssistantListenerService : Service() {
             silentAudio.restore()
             AssistantLog.w("startListening failed", e)
             errorStreak = (errorStreak + 1).coerceAtMost(6)
-            scheduleNext(1000L * errorStreak)
+            scheduleNext(900L * errorStreak)
         }
     }
 
@@ -644,11 +846,13 @@ class AssistantListenerService : Service() {
         val now = SystemClock.elapsedRealtime()
         val isBn = AppLocale.isBangla(this)
 
-        // 1. Pending confirmation voice check
+        // 1. Pending confirmation voice check (e.g. "Yes, send" / "Cancel")
         if (pendingCommand != null) {
             if (handleConfirmationVoice(candidates)) return
+            // User spoke something unrelated while a confirmation was pending — fall through so they can modify/redirect cleanly
             pendingCommand = null
             pendingRemainingSteps = null
+            JarvisConversationMemory.updateActiveTask(pendingConfirmationQuestion = "")
         }
 
         val alreadyAwake = wasPtt || now < awakeUntil
@@ -656,7 +860,7 @@ class AssistantListenerService : Service() {
         AssistantMemory.shared.updateScreenContext(fgPkg)
         val activeAppKey = AssistantMemory.appKeyFromPackage(fgPkg)
 
-        // 2. Check wake word across candidates
+        // 2. Wake word check
         var wokeAny = false
         var bestTextAfterWake = candidates.first()
         for (c in candidates) {
@@ -669,14 +873,14 @@ class AssistantListenerService : Service() {
         }
         if (!wokeAny && !alreadyAwake) return
 
-        // Just "Hey EMO" without follow-up words
+        // Bare wake word -> prompt warmly
         if (wokeAny && bestTextAfterWake.isBlank()) {
-            awakeUntil = now + AssistantConfig.AWAKE_WINDOW_MS
+            awakeUntil = now + CONVERSATION_AWAKE_WINDOW_MS
             EmoBrainHub.onWakeDetected()
             overlay.render(
                 CommandOverlayManager.OverlayState.Listening(
-                    partialText = AppLocale.pick(this, "Speak…", "বলুন…"),
-                    awakeSec = (AssistantConfig.AWAKE_WINDOW_MS / 1000L).toInt(),
+                    partialText = AppLocale.pick(this, "Yes Boss, listening…", "হ্যাঁ বস, শুনছি…"),
+                    awakeSec = (CONVERSATION_AWAKE_WINDOW_MS / 1000L).toInt(),
                     isPtt = wasPtt,
                     langMode = currentLangMode()
                 )
@@ -684,7 +888,9 @@ class AssistantListenerService : Service() {
             return
         }
 
-        // 3. Urgent zero-latency hardware/safety controls always bypass AI roundtrip
+        setSessionState(JarvisSessionState.PROCESSING)
+
+        // 3. Urgent zero-latency hardware/safety controls bypass AI roundtrip
         val urgentRes = SmartCommandResolver.resolveWithMemory(
             candidates = candidates,
             alreadyAwake = alreadyAwake,
@@ -693,13 +899,14 @@ class AssistantListenerService : Service() {
         )
         val urgentCmd = urgentRes.command
         if (urgentCmd != null && isUrgentLocalCommand(urgentCmd)) {
-            awakeUntil = now + AssistantConfig.AWAKE_WINDOW_MS
+            awakeUntil = now + CONVERSATION_AWAKE_WINDOW_MS
             dispatchCommand(urgentCmd, urgentRes.heardText, urgentRes.summary)
             return
         }
 
-        // 4. Conversational Jarvis AI Engine (screen-aware + multi-turn memory + TTS)
+        // 4. Conversational Jarvis AI Engine (screen-aware + rolling memory + SSE streaming + TTS)
         val queryText = urgentRes.heardText.ifBlank { bestTextAfterWake }.ifBlank { candidates.first() }
+        currentHeardSnippet = queryText
         val liveSuggestions = LiveCommandSuggester.suggest(queryText, isBn, maxResults = 3)
         val screenSnapshot = JarvisScreenContextBuilder.captureFromService(
             AssistantAccessibilityService.instance,
@@ -708,6 +915,7 @@ class AssistantListenerService : Service() {
 
         if (GeminiConfig.hasKey(applicationContext) && queryText.isNotBlank()) {
             geminiInFlight = true
+            setSessionState(JarvisSessionState.THINKING)
             EmoKeyboardCoachHub.reportAiThinking(
                 sourceTag = "jarvis",
                 boardTitle = "JARVIS...",
@@ -720,21 +928,35 @@ class AssistantListenerService : Service() {
                     awakeSec = null,
                     isPtt = false,
                     suggestions = liveSuggestions,
-                    langMode = currentLangMode()
+                    langMode = currentLangMode(),
+                    isThinking = true
                 )
             )
             GeminiCommandInterpreter.interpretJarvisTurn(
                 ctx = applicationContext,
                 spokenText = queryText,
                 screenContext = screenSnapshot,
-                history = JarvisConversationMemory.snapshot()
+                history = JarvisConversationMemory.snapshot(),
+                onPartialSpokenText = { partialStream ->
+                    if (running && geminiInFlight) {
+                        overlay.render(
+                            CommandOverlayManager.OverlayState.Listening(
+                                partialText = partialStream,
+                                awakeSec = null,
+                                isPtt = false,
+                                langMode = currentLangMode(),
+                                isThinking = true
+                            )
+                        )
+                    }
+                }
             ) { outcome ->
                 geminiInFlight = false
                 EmoKeyboardCoachHub.clearThinking("jarvis")
                 if (!running) return@interpretJarvisTurn
                 when (outcome) {
                     is GeminiCommandInterpreter.JarvisTurnOutcome.Tasks -> {
-                        awakeUntil = SystemClock.elapsedRealtime() + AssistantConfig.AWAKE_WINDOW_MS
+                        awakeUntil = SystemClock.elapsedRealtime() + CONVERSATION_AWAKE_WINDOW_MS
                         val taskSteps = outcome.steps.mapIndexed { idx, s ->
                             TaskPlanner.TaskStep(
                                 index = idx,
@@ -747,6 +969,7 @@ class AssistantListenerService : Service() {
                         executeJarvisTaskPlan(
                             steps = taskSteps,
                             heardText = queryText,
+                            preSpeech = outcome.preSpeech,
                             spokenReply = outcome.spokenReply,
                             keepListening = outcome.keepListening,
                             modelLabel = badge,
@@ -754,7 +977,15 @@ class AssistantListenerService : Service() {
                         )
                     }
                     is GeminiCommandInterpreter.JarvisTurnOutcome.Reply -> {
-                        awakeUntil = SystemClock.elapsedRealtime() + AssistantConfig.AWAKE_WINDOW_MS
+                        awakeUntil = SystemClock.elapsedRealtime() + CONVERSATION_AWAKE_WINDOW_MS
+                        if (outcome.needsClarification) {
+                            JarvisConversationMemory.updateActiveTask(
+                                activeApp = screenSnapshot.appLabel,
+                                awaitingClarification = outcome.spokenReply
+                            )
+                        } else {
+                            JarvisConversationMemory.updateActiveTask(awaitingClarification = "")
+                        }
                         JarvisConversationMemory.recordTurn(
                             userText = queryText,
                             jarvisReply = outcome.spokenReply,
@@ -764,12 +995,13 @@ class AssistantListenerService : Service() {
                         speakJarvisReply(
                             heardText = queryText,
                             reply = outcome.spokenReply,
-                            keepListening = outcome.keepListening,
+                            keepListening = outcome.keepListening || outcome.needsClarification,
                             modelLabel = badge
                         )
                     }
                     is GeminiCommandInterpreter.JarvisTurnOutcome.Unavailable -> {
                         if (!runOfflineFallback(candidates, queryText, activeAppKey, urgentRes, liveSuggestions, screenSnapshot)) {
+                            setSessionState(JarvisSessionState.ERROR)
                             showFeedback(
                                 queryText,
                                 null,
@@ -840,7 +1072,7 @@ class AssistantListenerService : Service() {
         for (c in candidates) {
             val steps = TaskPlanner.planLocal(c, activeAppKey)
             if (steps != null && steps.size >= 2) {
-                awakeUntil = now + AssistantConfig.AWAKE_WINDOW_MS
+                awakeUntil = now + CONVERSATION_AWAKE_WINDOW_MS
                 val reply = GeminiCommandInterpreter.defaultSpokenReply(
                     steps.map { GeminiCommandInterpreter.PlannedStep(it.command, it.labelEn, it.labelBn) },
                     AssistantPrefs.jarvisVoiceStyle(applicationContext)
@@ -848,6 +1080,7 @@ class AssistantListenerService : Service() {
                 executeJarvisTaskPlan(
                     steps = steps,
                     heardText = queryText,
+                    preSpeech = "",
                     spokenReply = reply,
                     keepListening = AssistantPrefs.jarvisFollowUpListenEnabled(applicationContext),
                     modelLabel = "EMO Offline",
@@ -858,7 +1091,7 @@ class AssistantListenerService : Service() {
         }
 
         val cmd = resolvedSingle.command ?: return false
-        awakeUntil = now + AssistantConfig.AWAKE_WINDOW_MS
+        awakeUntil = now + CONVERSATION_AWAKE_WINDOW_MS
         if (cmd is Command.ReadScreen) {
             val summary = screenSnapshot.toReadAloudSummary(AssistantPrefs.jarvisVoiceStyle(applicationContext))
             JarvisConversationMemory.recordTurn(queryText, summary, screenSnapshot.appLabel, "read_screen")
@@ -878,6 +1111,7 @@ class AssistantListenerService : Service() {
         executeJarvisTaskPlan(
             steps = listOf(step),
             heardText = resolvedSingle.heardText.ifBlank { queryText },
+            preSpeech = "",
             spokenReply = reply,
             keepListening = AssistantPrefs.jarvisFollowUpListenEnabled(applicationContext),
             modelLabel = "EMO Offline",
@@ -886,58 +1120,101 @@ class AssistantListenerService : Service() {
         return true
     }
 
+    /**
+     * Executes JARVIS tasks cleanly with:
+     * - Prepare-before-confirm split for human messages (e.g. Open WhatsApp -> Find Rahim -> Draft text -> Ask confirmation -> Send & verify!).
+     * - Pre-execution speech narration when provided, with active Barge-In monitoring.
+     * - Strict post-execution result verification before speaking success.
+     */
     private fun executeJarvisTaskPlan(
         steps: List<TaskPlanner.TaskStep>,
         heardText: String,
+        preSpeech: String,
         spokenReply: String,
         keepListening: Boolean,
         modelLabel: String,
         activeApp: String
     ) {
         val isBn = AppLocale.isBangla(this)
-        val mutableSteps = steps.toMutableList()
-        val riskyStep = mutableSteps.firstOrNull { needsConfirmation(it.command) != null }
-        if (riskyStep != null) {
+        val preparedSteps = expandPrepareBeforeConfirmSteps(steps, isBn).toMutableList()
+        val firstRiskyIdx = preparedSteps.indexOfFirst { needsConfirmation(it.command) != null }
+
+        // If step 0 itself requires confirmation (e.g. Call / CloseAllApps / Lock), gate upfront
+        if (firstRiskyIdx == 0) {
+            val riskyStep = preparedSteps[0]
             val q = needsConfirmation(riskyStep.command)!!
-            pendingCommand = riskyStep.command
-            pendingSummary = riskyStep.label(isBn)
-            pendingRemainingSteps = mutableSteps
-            EmoBrainHub.onAwaitingConfirm()
-            overlay.render(
-                CommandOverlayManager.OverlayState.AwaitingConfirm(
-                    heardText = heardText,
-                    actionSummary = mutableSteps.joinToString(" → ") { it.label(isBn) },
-                    question = q
-                )
+            enterConfirmationGate(
+                heardText = heardText,
+                riskyStep = riskyStep,
+                remainingSteps = preparedSteps,
+                question = q,
+                activeApp = activeApp
             )
-            if (::ttsResponder.isInitialized) {
-                recognizer?.cancel()
-                ttsResponder.speak(q) {
-                    if (running && pendingCommand != null && !paused) {
-                        scheduleNext(200)
-                    }
-                }
-            }
             return
         }
 
+        // Update active task memory before running
+        val firstAppMsg = steps.firstOrNull()?.command as? Command.AppMessage
+        JarvisConversationMemory.updateActiveTask(
+            activeApp = firstAppMsg?.appName ?: activeApp,
+            goalSummary = heardText,
+            targetContact = firstAppMsg?.contact.orEmpty(),
+            draftText = firstAppMsg?.text.orEmpty(),
+            currentStepLabel = preparedSteps.firstOrNull()?.label(isBn).orEmpty(),
+            pendingConfirmationQuestion = "",
+            awaitingClarification = "",
+            isExecuting = true
+        )
+
         activeFlowJob?.cancel()
-        val total = mutableSteps.size
+        val total = preparedSteps.size
+        setSessionState(JarvisSessionState.EXECUTING_TASK)
         EmoBrainHub.onFlowRunning("Jarvis 1/$total")
+
+        // Speak optional brief pre-speech while task begins, allowing barge-in interruption
+        if (preSpeech.isNotBlank() && ::ttsResponder.isInitialized) {
+            ttsResponder.speak(preSpeech, onStart = {
+                if (::audioSession.isInitialized) audioSession.startBargeInMonitor(isVoiceSessionActive())
+            }, onDone = {
+                // Keep VAD running if flow is still executing
+            })
+        } else if (::audioSession.isInitialized && isVoiceSessionActive()) {
+            audioSession.startBargeInMonitor(isVoiceSessionActive = true)
+        }
 
         activeFlowJob = serviceScope.launch {
             var completedCount = 0
             var readScreenOutput: String? = null
+            var pausedForConfirmation = false
             try {
-                for (i in mutableSteps.indices) {
-                    val step = mutableSteps[i]
-                    mutableSteps[i] = step.copy(status = TaskPlanner.StepStatus.RUNNING)
-                    val headerLabel = if (isBn) "Jarvis (${i + 1}/$total)" else "Jarvis (${i + 1}/$total)"
+                for (i in preparedSteps.indices) {
+                    val step = preparedSteps[i]
+
+                    // Pause cleanly right BEFORE any sensitive action (e.g., tapping Send after drafting!)
+                    val confirmQ = needsConfirmation(step.command)
+                    if (confirmQ != null) {
+                        val remaining = preparedSteps.subList(i, preparedSteps.size).toList()
+                        pausedForConfirmation = true
+                        JarvisConversationMemory.updateActiveTask(isExecuting = false, pendingConfirmationQuestion = confirmQ)
+                        enterConfirmationGate(
+                            heardText = heardText,
+                            riskyStep = step,
+                            remainingSteps = remaining,
+                            question = confirmQ,
+                            activeApp = activeApp
+                        )
+                        return@launch
+                    }
+
+                    preparedSteps[i] = step.copy(status = TaskPlanner.StepStatus.RUNNING)
+                    val headerLabel = "Jarvis (${i + 1}/$total)"
+                    JarvisConversationMemory.updateActiveTask(currentStepLabel = step.label(isBn), isExecuting = true)
                     overlay.render(
                         CommandOverlayManager.OverlayState.RunningFlow(
                             appLabel = headerLabel,
                             stepStatus = step.label(isBn),
-                            steps = mutableSteps.toList()
+                            steps = preparedSteps.toList(),
+                            canBargeIn = isVoiceSessionActive()
                         )
                     )
                     val stepResult = if (executor.isAsync(step.command)) {
@@ -946,7 +1223,8 @@ class AssistantListenerService : Service() {
                                 CommandOverlayManager.OverlayState.RunningFlow(
                                     appLabel = headerLabel,
                                     stepStatus = prog,
-                                    steps = mutableSteps.toList()
+                                    steps = preparedSteps.toList(),
+                                    canBargeIn = isVoiceSessionActive()
                                 )
                             )
                         }
@@ -957,41 +1235,57 @@ class AssistantListenerService : Service() {
                         readScreenOutput = stepResult
                     }
                     val ok = !isFailureMessage(stepResult)
-                    mutableSteps[i] = step.copy(
+                    preparedSteps[i] = step.copy(
                         status = if (ok) TaskPlanner.StepStatus.COMPLETED else TaskPlanner.StepStatus.FAILED,
                         detail = stepResult
                     )
-                    if (ok) completedCount++
-                    if (i < mutableSteps.lastIndex) {
+                    if (ok) {
+                        completedCount++
+                    } else {
+                        // Stop remaining dependent steps if preparation step failed
+                        break
+                    }
+                    if (i < preparedSteps.lastIndex) {
                         val settleMs = when (step.command) {
-                            is Command.OpenApp -> 1300L
-                            is Command.InAppSearch, is Command.YoutubeSearch -> 1700L
-                            else -> 650L
+                            is Command.OpenApp -> 1150L
+                            is Command.InAppSearch, is Command.YoutubeSearch -> 1500L
+                            else -> 550L
                         }
                         delay(settleMs)
                     }
                 }
 
-                val finalSpoken = readScreenOutput?.takeIf { it.isNotBlank() } ?: if (completedCount == total) {
+                if (pausedForConfirmation) return@launch
+
+                if (::audioSession.isInitialized) audioSession.stopBargeInMonitor()
+                JarvisConversationMemory.clearActiveTask(preserveApp = true)
+
+                val allSucceeded = completedCount == total
+                val lastDetail = preparedSteps.firstOrNull { it.status == TaskPlanner.StepStatus.FAILED }?.detail
+                    ?: preparedSteps.lastOrNull()?.detail.orEmpty()
+
+                val verifiedSpoken = readScreenOutput?.takeIf { it.isNotBlank() } ?: if (allSucceeded) {
                     spokenReply
                 } else {
-                    if (isBn) "বস, সবটুকু করা যায়নি — ${mutableSteps.lastOrNull()?.detail.orEmpty()}"
-                    else "Boss, couldn't complete everything — ${mutableSteps.lastOrNull()?.detail.orEmpty()}"
+                    if (isBn) "বস, কাজটা পুরোপুরি সম্পন্ন হয়নি — ${lastDetail.ifBlank { "আবার চেষ্টা করতে বলুন" }}"
+                    else "Boss, I couldn't verify completion — ${lastDetail.ifBlank { "please check the screen" }}"
                 }
                 JarvisConversationMemory.recordTurn(
                     userText = heardText,
-                    jarvisReply = finalSpoken,
+                    jarvisReply = verifiedSpoken,
                     activeApp = activeApp,
-                    actionsSummary = mutableSteps.joinToString(", ") { it.label(false) }
+                    actionsSummary = preparedSteps.joinToString(", ") { "${it.label(false)}(${it.status.name})" }
                 )
                 speakJarvisReply(
                     heardText = heardText,
-                    reply = finalSpoken,
+                    reply = verifiedSpoken,
                     keepListening = keepListening,
-                    steps = mutableSteps.toList(),
+                    steps = preparedSteps.toList(),
                     modelLabel = modelLabel
                 )
             } catch (_: CancellationException) {
+                if (::audioSession.isInitialized) audioSession.stopBargeInMonitor()
+                JarvisConversationMemory.updateActiveTask(isExecuting = false)
                 showFeedback(
                     heardText,
                     null,
@@ -1000,6 +1294,8 @@ class AssistantListenerService : Service() {
                     canRetry = false
                 )
             } catch (e: Exception) {
+                if (::audioSession.isInitialized) audioSession.stopBargeInMonitor()
+                JarvisConversationMemory.updateActiveTask(isExecuting = false)
                 AssistantLog.w("Jarvis task execution failed", e)
                 showFeedback(
                     heardText,
@@ -1012,6 +1308,88 @@ class AssistantListenerService : Service() {
         }
     }
 
+    /**
+     * Splits an `AppMessage(..., send = true)` step into a safe draft-preparation step
+     * (`AppMessage(..., send = false)`) followed by a `SubmitActiveInput` send step when human
+     * send confirmation is enabled — so WhatsApp/Messenger opens, finds the contact, and drafts the
+     * message first, then confirms right before sending!
+     */
+    private fun expandPrepareBeforeConfirmSteps(
+        steps: List<TaskPlanner.TaskStep>,
+        isBn: Boolean
+    ): List<TaskPlanner.TaskStep> {
+        if (!AssistantPrefs.confirmBeforeHumanSend(this)) return steps
+        val out = mutableListOf<TaskPlanner.TaskStep>()
+        for (s in steps) {
+            val cmd = s.command
+            if (cmd is Command.AppMessage && cmd.send) {
+                out.add(
+                    TaskPlanner.TaskStep(
+                        index = out.size,
+                        labelEn = "Open ${cmd.appName}, find ${cmd.contact} & draft",
+                        labelBn = "${cmd.appName}-এ ${cmd.contact}-কে খুঁজে মেসেজ লিখুন",
+                        command = cmd.copy(send = false)
+                    )
+                )
+                out.add(
+                    TaskPlanner.TaskStep(
+                        index = out.size,
+                        labelEn = "Send message to ${cmd.contact}",
+                        labelBn = "${cmd.contact}-কে মেসেজ পাঠান",
+                        command = Command.SubmitActiveInput
+                    )
+                )
+            } else {
+                out.add(s.copy(index = out.size))
+            }
+        }
+        return out
+    }
+
+    private fun enterConfirmationGate(
+        heardText: String,
+        riskyStep: TaskPlanner.TaskStep,
+        remainingSteps: List<TaskPlanner.TaskStep>,
+        question: String,
+        activeApp: String
+    ) {
+        val isBn = AppLocale.isBangla(this)
+        if (::audioSession.isInitialized) audioSession.stopBargeInMonitor()
+        pendingCommand = riskyStep.command
+        pendingSummary = riskyStep.label(isBn)
+        pendingRemainingSteps = remainingSteps
+        JarvisConversationMemory.updateActiveTask(
+            activeApp = activeApp,
+            pendingConfirmationQuestion = question,
+            isExecuting = false
+        )
+        EmoBrainHub.onAwaitingConfirm()
+        overlay.render(
+            CommandOverlayManager.OverlayState.AwaitingConfirm(
+                heardText = heardText,
+                actionSummary = remainingSteps.joinToString(" → ") { it.label(isBn) },
+                question = question
+            )
+        )
+        if (::ttsResponder.isInitialized) {
+            destroyRecognizer()
+            setSessionState(JarvisSessionState.SPEAKING)
+            ttsResponder.speak(
+                question,
+                onStart = {
+                    if (::audioSession.isInitialized) audioSession.startBargeInMonitor(isVoiceSessionActive())
+                },
+                onDone = {
+                    if (::audioSession.isInitialized) audioSession.stopBargeInMonitor()
+                    if (running && pendingCommand != null && !paused) {
+                        awakeUntil = SystemClock.elapsedRealtime() + CONVERSATION_AWAKE_WINDOW_MS
+                        scheduleNext(180)
+                    }
+                }
+            )
+        }
+    }
+
     private fun speakJarvisReply(
         heardText: String,
         reply: String,
@@ -1019,6 +1397,7 @@ class AssistantListenerService : Service() {
         steps: List<TaskPlanner.TaskStep> = emptyList(),
         modelLabel: String = "EMO Jarvis"
     ) {
+        setSessionState(JarvisSessionState.SPEAKING)
         EmoBrainHub.onCommandSuccess(reply)
         if (::overlay.isInitialized && overlay.isOverlayPermittedAndEnabled()) {
             overlay.renderJarvisWithAutoReset(
@@ -1040,23 +1419,38 @@ class AssistantListenerService : Service() {
 
         val followUpEnabled = keepListening && AssistantPrefs.jarvisFollowUpListenEnabled(this)
         if (::ttsResponder.isInitialized) {
-            recognizer?.cancel()
-            ttsResponder.speak(reply) {
-                if (!running || paused || geminiInFlight || activeFlowJob?.isActive == true || pendingCommand != null) {
-                    return@speak
-                }
-                if (followUpEnabled) {
-                    awakeUntil = SystemClock.elapsedRealtime() + AssistantConfig.AWAKE_WINDOW_MS
-                    if (currentMode() == ListeningMode.PUSH_TO_TALK) {
-                        pttSessionActive = true
+            destroyRecognizer()
+            ttsResponder.speak(
+                reply,
+                onStart = {
+                    if (::audioSession.isInitialized) {
+                        audioSession.startBargeInMonitor(isVoiceSessionActive())
                     }
-                    scheduleNext(260)
-                } else if (currentMode() == ListeningMode.CONTINUOUS) {
-                    scheduleNext(350)
+                },
+                onDone = {
+                    if (::audioSession.isInitialized) {
+                        audioSession.stopBargeInMonitor()
+                    }
+                    if (!running || paused || pausedByFocusLoss || geminiInFlight || pendingCommand != null) {
+                        return@speak
+                    }
+                    if (followUpEnabled) {
+                        awakeUntil = SystemClock.elapsedRealtime() + CONVERSATION_AWAKE_WINDOW_MS
+                        if (currentMode() == ListeningMode.PUSH_TO_TALK) {
+                            pttSessionActive = true
+                        }
+                        scheduleNext(200)
+                    } else if (currentMode() == ListeningMode.CONTINUOUS) {
+                        scheduleNext(300)
+                    } else {
+                        setSessionState(JarvisSessionState.IDLE)
+                    }
                 }
-            }
+            )
         } else if (followUpEnabled || currentMode() == ListeningMode.CONTINUOUS) {
-            scheduleNext(350)
+            scheduleNext(300)
+        } else {
+            setSessionState(JarvisSessionState.IDLE)
         }
     }
 
@@ -1067,7 +1461,6 @@ class AssistantListenerService : Service() {
         activeFlowJob?.cancel()
         val mutableSteps = steps.toMutableList()
 
-        // If any step requires confirmation (Call / Messenger send), gate before starting
         val riskyStep = mutableSteps.firstOrNull { needsConfirmation(it.command) != null }
         if (riskyStep != null) {
             val q = needsConfirmation(riskyStep.command)!!
@@ -1091,6 +1484,7 @@ class AssistantListenerService : Service() {
     private fun runStepsCoroutine(mutableSteps: MutableList<TaskPlanner.TaskStep>, heardText: String) {
         val isBn = AppLocale.isBangla(this)
         val total = mutableSteps.size
+        setSessionState(JarvisSessionState.EXECUTING_TASK)
         EmoBrainHub.onFlowRunning("Task 1/$total")
 
         activeFlowJob = serviceScope.launch {
@@ -1105,7 +1499,8 @@ class AssistantListenerService : Service() {
                         CommandOverlayManager.OverlayState.RunningFlow(
                             appLabel = headerLabel,
                             stepStatus = step.label(isBn),
-                            steps = mutableSteps.toList()
+                            steps = mutableSteps.toList(),
+                            canBargeIn = isVoiceSessionActive()
                         )
                     )
 
@@ -1115,7 +1510,8 @@ class AssistantListenerService : Service() {
                                 CommandOverlayManager.OverlayState.RunningFlow(
                                     appLabel = headerLabel,
                                     stepStatus = prog,
-                                    steps = mutableSteps.toList()
+                                    steps = mutableSteps.toList(),
+                                    canBargeIn = isVoiceSessionActive()
                                 )
                             )
                         }
@@ -1135,11 +1531,11 @@ class AssistantListenerService : Service() {
                         CommandOverlayManager.OverlayState.RunningFlow(
                             appLabel = headerLabel,
                             stepStatus = stepResult.ifBlank { step.label(isBn) },
-                            steps = mutableSteps.toList()
+                            steps = mutableSteps.toList(),
+                            canBargeIn = isVoiceSessionActive()
                         )
                     )
 
-                    // Give newly opened apps / searches time to settle before next step
                     if (i < mutableSteps.lastIndex) {
                         val settleMs = when (step.command) {
                             is Command.OpenApp -> 1300L
@@ -1157,14 +1553,30 @@ class AssistantListenerService : Service() {
                 } else {
                     if (isBn) "⚠️ $completedCount/$total ধাপ সম্পন্ন হয়েছে" else "⚠️ Completed $completedCount/$total steps"
                 }
-                showFeedback(
-                    heardText = heardText,
-                    summary = mutableSteps.lastOrNull()?.label(isBn),
-                    message = summaryMsg,
-                    isSuccess = completedCount == total,
-                    canRetry = completedCount < total,
-                    resetAfterMs = 3600L
-                )
+                JarvisConversationMemory.clearActiveTask(preserveApp = true)
+                if (AssistantPrefs.jarvisVoiceReplyEnabled(this@AssistantListenerService)) {
+                    val replyText = if (completedCount == total) {
+                        if (isBn) "বস, কাজটি সফলভাবে সম্পন্ন হয়েছে।" else "Your task has been completed successfully."
+                    } else {
+                        if (isBn) "বস, পুরো কাজটা শেষ করা যায়নি।" else "Boss, I couldn't complete every step."
+                    }
+                    speakJarvisReply(
+                        heardText = heardText,
+                        reply = replyText,
+                        keepListening = AssistantPrefs.jarvisFollowUpListenEnabled(this@AssistantListenerService),
+                        steps = mutableSteps.toList(),
+                        modelLabel = "EMO Jarvis"
+                    )
+                } else {
+                    showFeedback(
+                        heardText = heardText,
+                        summary = mutableSteps.lastOrNull()?.label(isBn),
+                        message = summaryMsg,
+                        isSuccess = completedCount == total,
+                        canRetry = completedCount < total,
+                        resetAfterMs = 3600L
+                    )
+                }
             } catch (_: CancellationException) {
                 showFeedback(
                     heardText,
@@ -1183,7 +1595,10 @@ class AssistantListenerService : Service() {
                     canRetry = true
                 )
             } finally {
-                if (running && currentMode() == ListeningMode.CONTINUOUS && !paused) {
+                if (running && (currentMode() == ListeningMode.CONTINUOUS || SystemClock.elapsedRealtime() < awakeUntil) &&
+                    !paused && !pausedByFocusLoss &&
+                    !(::ttsResponder.isInitialized && ttsResponder.isSpeaking.value)
+                ) {
                     scheduleNext(450)
                 }
             }
@@ -1205,8 +1620,19 @@ class AssistantListenerService : Service() {
         return false
     }
 
-    private fun needsConfirmation(cmd: Command): String? =
-        GeminiCommandInterpreter.requiresSafetyConfirmation(this, cmd)
+    private fun needsConfirmation(cmd: Command): String? {
+        if (cmd is Command.SubmitActiveInput) {
+            val task = JarvisConversationMemory.activeTaskSnapshot()
+            if (task.targetContact.isNotBlank() && AssistantPrefs.confirmBeforeHumanSend(this)) {
+                return when (AssistantPrefs.jarvisVoiceStyle(this)) {
+                    JarvisVoiceStyle.BANGLA_BOSS -> "বস, ${task.targetContact}-কে মেসেজটি এখন পাঠিয়ে দেবো?"
+                    JarvisVoiceStyle.BANGLISH_BOSS -> "Boss, ${task.targetContact}-ke message ready — send kore debo?"
+                    JarvisVoiceStyle.ENGLISH_JARVIS -> "Boss, message is ready for ${task.targetContact} — should I send it now?"
+                }
+            }
+        }
+        return GeminiCommandInterpreter.requiresSafetyConfirmation(this, cmd)
+    }
 
     private fun dispatchCommand(cmd: Command, heardText: String?, summary: String?) {
         val isBn = AppLocale.isBangla(this)
@@ -1215,6 +1641,8 @@ class AssistantListenerService : Service() {
                 awakeUntil = 0L
                 pendingCommand = null
                 pendingRemainingSteps = null
+                if (::audioSession.isInitialized) audioSession.stopBargeInMonitor()
+                if (::ttsResponder.isInitialized) ttsResponder.stop()
                 EmoBrainHub.onSleep()
                 showFeedback(
                     heardText,
@@ -1266,6 +1694,7 @@ class AssistantListenerService : Service() {
         pendingCommand = null
         pendingSummary = ""
         pendingRemainingSteps = null
+        JarvisConversationMemory.updateActiveTask(pendingConfirmationQuestion = "")
         if (queuedSteps != null && queuedSteps.isNotEmpty()) {
             runStepsCoroutine(queuedSteps.toMutableList(), sum)
         } else {
@@ -1277,6 +1706,7 @@ class AssistantListenerService : Service() {
         pendingCommand = null
         pendingSummary = ""
         pendingRemainingSteps = null
+        JarvisConversationMemory.clearActiveTask(preserveApp = true)
         showFeedback(
             null,
             null,
@@ -1288,14 +1718,19 @@ class AssistantListenerService : Service() {
 
     private fun panicStopAll() {
         val isBn = AppLocale.isBangla(this)
-        if (::ttsResponder.isInitialized) ttsResponder.stop()
+        if (::audioSession.isInitialized) audioSession.stopBargeInMonitor()
+        if (::ttsResponder.isInitialized) ttsResponder.bargeInStop()
+        GeminiCommandInterpreter.cancelActiveJarvisTurn()
+        geminiInFlight = false
         pendingCommand = null
         pendingSummary = ""
         pendingRemainingSteps = null
+        JarvisConversationMemory.clearActiveTask(preserveApp = false)
         activeFlowJob?.cancel()
         activeFlowJob = null
         awakeUntil = 0L
         pttSessionActive = false
+        setSessionState(JarvisSessionState.IDLE)
         showFeedback(
             null,
             if (isBn) "সব কাজ বন্ধ" else "All actions stopped",
@@ -1309,7 +1744,9 @@ class AssistantListenerService : Service() {
         result.startsWith("⚠️") || result.startsWith("❌") || result.startsWith("⏱") ||
             result.contains("পাইনি") || result.contains("পারলাম না") ||
             result.contains("not found", ignoreCase = true) ||
-            result.contains("could not", ignoreCase = true)
+            result.contains("could not", ignoreCase = true) ||
+            result.contains("এখনো রয়ে গেছে") ||
+            result.contains("still sits", ignoreCase = true)
 
     private fun executeNow(cmd: Command, heardText: String?, summary: String) {
         val isBn = AppLocale.isBangla(this)
@@ -1326,17 +1763,25 @@ class AssistantListenerService : Service() {
                 Command.PlayMostViewedOnScreen -> "YouTube"
                 else -> "EMO"
             }
+            setSessionState(JarvisSessionState.EXECUTING_TASK)
             EmoBrainHub.onFlowRunning(label)
             overlay.render(
                 CommandOverlayManager.OverlayState.RunningFlow(
                     label,
-                    if (isBn) "শুরু হচ্ছে…" else "Starting…"
+                    if (isBn) "শুরু হচ্ছে…" else "Starting…",
+                    canBargeIn = isVoiceSessionActive()
                 )
             )
             activeFlowJob = serviceScope.launch {
                 try {
                     val result = executor.executeAsync(cmd) { progress ->
-                        overlay.render(CommandOverlayManager.OverlayState.RunningFlow(label, progress))
+                        overlay.render(
+                            CommandOverlayManager.OverlayState.RunningFlow(
+                                label,
+                                progress,
+                                canBargeIn = isVoiceSessionActive()
+                            )
+                        )
                     }
                     val ok = !isFailureMessage(result)
                     showFeedback(heardText, summary, result, isSuccess = ok, canRetry = !ok)
@@ -1358,7 +1803,9 @@ class AssistantListenerService : Service() {
                         canRetry = true
                     )
                 } finally {
-                    if (running && currentMode() == ListeningMode.CONTINUOUS && !paused) {
+                    if (running && (currentMode() == ListeningMode.CONTINUOUS || SystemClock.elapsedRealtime() < awakeUntil) &&
+                        !paused && !pausedByFocusLoss
+                    ) {
                         scheduleNext(350)
                     }
                 }
@@ -1419,11 +1866,11 @@ class AssistantListenerService : Service() {
 
     // --------------------------------------------------------- notification
 
-    private fun startAsForeground(): Boolean {
+    private fun buildNotification(): Notification {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= 26) {
             nm.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "EMO Robot", NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(CHANNEL_ID, "EMO Jarvis", NotificationManager.IMPORTANCE_LOW)
             )
         }
         val stopPi = PendingIntent.getService(
@@ -1443,26 +1890,43 @@ class AssistantListenerService : Service() {
 
         val isBn = AppLocale.isBangla(this)
         val isPtt = currentMode() == ListeningMode.PUSH_TO_TALK
-        val contentText = if (isPtt) {
-            if (isBn) "Quiet Push-to-Talk চালু — ভাসমান EMO বাটন বা 'বলুন' চাপুন"
-            else "Quiet Push-to-Talk active — tap floating EMO or 'Speak'"
-        } else {
-            if (isBn) "Silent Mic (বাংলা + English) চালু — \"Hey EMO\" বলুন"
-            else "Silent Mic (Bangla + English) active — say \"Hey EMO\""
+        val stateLabel = when (currentSessionState) {
+            JarvisSessionState.LISTENING -> if (isBn) "মাইক শুনছে" else "Mic Listening"
+            JarvisSessionState.PROCESSING,
+            JarvisSessionState.THINKING -> if (isBn) "Jarvis ভাবছে…" else "Jarvis Thinking…"
+            JarvisSessionState.SPEAKING -> if (isBn) "কথা বলছে (Barge-In চালু)" else "Speaking (Speak to interrupt)"
+            JarvisSessionState.EXECUTING_TASK -> if (isBn) "কাজ চলছে (Barge-In চালু)" else "Executing Task (Speak to interrupt)"
+            JarvisSessionState.INTERRUPTED -> if (isBn) "ইন্টারাপ্ট — শুনছে" else "Interrupted — Listening"
+            JarvisSessionState.ERROR -> if (isBn) "সাময়িক ত্রুটি" else "Temporary error"
+            JarvisSessionState.IDLE -> if (isPtt) {
+                if (isBn) "Push-to-Talk অপেক্ষায়" else "Quiet Push-to-Talk standby"
+            } else {
+                if (isBn) "Continuous Jarvis সচল" else "Continuous Jarvis ready"
+            }
         }
 
         val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL_ID)
         else @Suppress("DEPRECATION") Notification.Builder(this)
         @Suppress("DEPRECATION")
-        val n = b.setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle(if (isBn) "EMO রোবট চালু" else "EMO Robot Active")
-            .setContentText(contentText)
+        return b.setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setContentTitle(if (isBn) "EMO Jarvis সক্রিয়" else "EMO Jarvis Active")
+            .setContentText(stateLabel)
             .setContentIntent(openPi)
             .addAction(android.R.drawable.ic_btn_speak_now, if (isBn) "বলুন" else "Speak", pttPi)
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, if (isBn) "বন্ধ করুন" else "Stop", stopPi)
             .setOngoing(true)
             .build()
+    }
 
+    private fun refreshNotificationText() {
+        runCatching {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.notify(NOTIF_ID, buildNotification())
+        }
+    }
+
+    private fun startAsForeground(): Boolean {
+        val n = buildNotification()
         return try {
             if (Build.VERSION.SDK_INT >= 29) {
                 startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)

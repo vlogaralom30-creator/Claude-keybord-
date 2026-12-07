@@ -10,6 +10,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.util.concurrent.CopyOnWriteArraySet
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Gemini API Engine with Multi-Key Auto-Routing:
@@ -25,8 +27,21 @@ object GeminiCommandInterpreter {
 
     private const val ENDPOINT_FMT =
         "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent?key=%s"
+    private const val STREAM_ENDPOINT_FMT =
+        "https://generativelanguage.googleapis.com/v1beta/models/%s:streamGenerateContent?alt=sse&key=%s"
     private const val LIST_MODELS_FMT =
         "https://generativelanguage.googleapis.com/v1beta/models?key=%s&pageSize=50"
+
+    private val activeJarvisTurnSeq = AtomicLong(0L)
+    private val activeJarvisConn = AtomicReference<HttpURLConnection?>(null)
+
+    fun cancelActiveJarvisTurn(): Long {
+        val next = activeJarvisTurnSeq.incrementAndGet()
+        runCatching { activeJarvisConn.getAndSet(null)?.disconnect() }
+        return next
+    }
+
+    fun currentJarvisTurnToken(): Long = activeJarvisTurnSeq.get()
 
     data class HttpResponse(
         val code: Int,
@@ -37,6 +52,18 @@ object GeminiCommandInterpreter {
     interface Transport {
         fun postJson(url: String, jsonBody: String): HttpResponse
         fun get(url: String): HttpResponse
+
+        /**
+         * Optional SSE streaming transport. Default implementation delegates to [postJson] so test
+         * mocks work unchanged.
+         */
+        fun postStream(
+            streamUrl: String,
+            fallbackUrl: String,
+            jsonBody: String,
+            isCancelled: () -> Boolean,
+            onAccumulatedText: (String) -> Unit
+        ): HttpResponse = postJson(fallbackUrl, jsonBody)
     }
 
     private val defaultTransport = object : Transport {
@@ -49,6 +76,7 @@ object GeminiCommandInterpreter {
                 connectTimeout = 6_500
                 readTimeout = 10_500
             }
+            activeJarvisConn.set(conn)
             return try {
                 conn.outputStream.use { it.write(jsonBody.toByteArray(Charsets.UTF_8)) }
                 val code = conn.responseCode
@@ -60,6 +88,63 @@ object GeminiCommandInterpreter {
                 } else null) ?: ""
                 HttpResponse(code, okBody, errBody)
             } finally {
+                activeJarvisConn.compareAndSet(conn, null)
+                conn.disconnect()
+            }
+        }
+
+        override fun postStream(
+            streamUrl: String,
+            fallbackUrl: String,
+            jsonBody: String,
+            isCancelled: () -> Boolean,
+            onAccumulatedText: (String) -> Unit
+        ): HttpResponse {
+            val conn = (URL(streamUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                setRequestProperty("Accept", "text/event-stream")
+                setRequestProperty("Connection", "Keep-Alive")
+                connectTimeout = 6_500
+                readTimeout = 11_000
+            }
+            activeJarvisConn.set(conn)
+            return try {
+                conn.outputStream.use { it.write(jsonBody.toByteArray(Charsets.UTF_8)) }
+                val code = conn.responseCode
+                if (code !in 200..299) {
+                    val errBody = runCatching { conn.errorStream?.bufferedReader()?.use { it.readText() } }.getOrNull().orEmpty()
+                    return HttpResponse(code, "", errBody)
+                }
+                val accumulated = StringBuilder()
+                conn.inputStream.bufferedReader().use { reader ->
+                    var line: String?
+                    while (true) {
+                        if (isCancelled()) break
+                        line = reader.readLine() ?: break
+                        val trimmed = line.trim()
+                        if (!trimmed.startsWith("data:")) continue
+                        val jsonChunk = trimmed.removePrefix("data:").trim()
+                        if (jsonChunk.isEmpty() || jsonChunk == "[DONE]") continue
+                        val partText = extractCandidateText(jsonChunk)
+                        if (!partText.isNullOrEmpty()) {
+                            accumulated.append(partText)
+                            onAccumulatedText(accumulated.toString())
+                        }
+                    }
+                }
+                val assembled = accumulated.toString()
+                val syntheticBody = JSONObject().apply {
+                    put("candidates", JSONArray().put(JSONObject().apply {
+                        put("content", JSONObject().apply {
+                            put("parts", JSONArray().put(JSONObject().put("text", assembled)))
+                        })
+                    }))
+                }.toString()
+                HttpResponse(code, syntheticBody, "")
+            } finally {
+                activeJarvisConn.compareAndSet(conn, null)
                 conn.disconnect()
             }
         }
@@ -151,7 +236,9 @@ object GeminiCommandInterpreter {
             val keepListening: Boolean,
             val modelUsed: String,
             val keyLabelUsed: String? = null,
-            val rotatedFromLabel: String? = null
+            val rotatedFromLabel: String? = null,
+            val preSpeech: String = "",
+            val detectedLanguage: String = "auto",
         ) : JarvisTurnOutcome()
 
         data class Reply(
@@ -159,7 +246,9 @@ object GeminiCommandInterpreter {
             val keepListening: Boolean,
             val modelUsed: String,
             val keyLabelUsed: String? = null,
-            val rotatedFromLabel: String? = null
+            val rotatedFromLabel: String? = null,
+            val needsClarification: Boolean = false,
+            val detectedLanguage: String = "auto",
         ) : JarvisTurnOutcome()
 
         data class Unavailable(val errorMessage: String) : JarvisTurnOutcome()
@@ -788,7 +877,10 @@ object GeminiCommandInterpreter {
         primaryBodyJson: String,
         transport: Transport,
         fallbackBodyJson: String? = null,
-        preferFastLite: Boolean = false
+        preferFastLite: Boolean = false,
+        useStreaming: Boolean = false,
+        isCancelled: (() -> Boolean)? = null,
+        onStreamText: ((String) -> Unit)? = null
     ): ExecutionOutcome {
         val candidates = GeminiConfig.orderedCandidateSlots(ctx)
         if (candidates.isEmpty()) {
@@ -819,6 +911,9 @@ object GeminiCommandInterpreter {
         var lastFailure = ExecutionOutcome(ok = false)
 
         for (index in candidates.indices) {
+            if (isCancelled?.invoke() == true) {
+                return ExecutionOutcome(ok = false, errorEn = "Interrupted by user", errorBn = "ব্যবহারকারী থামিয়েছেন")
+            }
             val slot = candidates[index]
             val hasMoreKeys = index < candidates.lastIndex
             val res = executeAcrossModels(
@@ -828,8 +923,14 @@ object GeminiCommandInterpreter {
                 transport = transport,
                 fallbackBodyJson = fallbackBodyJson,
                 stopImmediatelyOnQuota = hasMoreKeys,
-                preferFastLite = preferFastLite
+                preferFastLite = preferFastLite,
+                useStreaming = useStreaming,
+                isCancelled = isCancelled,
+                onStreamText = onStreamText
             )
+            if (isCancelled?.invoke() == true) {
+                return ExecutionOutcome(ok = false, errorEn = "Interrupted by user", errorBn = "ব্যবহারকারী থামিয়েছেন")
+            }
             if (res.ok && !res.modelUsed.isNullOrBlank()) {
                 GeminiConfig.markSlotSuccess(ctx, slot.apiKey, res.modelUsed)
                 if (firstRotatedFromLabel != null && firstRotatedFromLabel != slot.label) {
@@ -912,7 +1013,10 @@ object GeminiCommandInterpreter {
         transport: Transport,
         fallbackBodyJson: String? = null,
         stopImmediatelyOnQuota: Boolean = false,
-        preferFastLite: Boolean = false
+        preferFastLite: Boolean = false,
+        useStreaming: Boolean = false,
+        isCancelled: (() -> Boolean)? = null,
+        onStreamText: ((String) -> Unit)? = null
     ): ExecutionOutcome {
         val cleanKey = key.trim()
         val encodedKey = runCatching { URLEncoder.encode(cleanKey, "UTF-8") }.getOrDefault(cleanKey)
@@ -928,6 +1032,7 @@ object GeminiCommandInterpreter {
         var retryDelayMs = GeminiConfig.DEFAULT_COOLDOWN_MS
 
         while (queue.isNotEmpty()) {
+            if (isCancelled?.invoke() == true) break
             val model = queue.removeFirst()
             if (!tried.add(model)) continue
 
@@ -939,9 +1044,24 @@ object GeminiCommandInterpreter {
 
             var stopAllAttempts = false
             for ((idx, payload) in attemptBodies.withIndex()) {
+                if (isCancelled?.invoke() == true) {
+                    stopAllAttempts = true
+                    break
+                }
                 try {
                     val url = String.format(ENDPOINT_FMT, model, encodedKey)
-                    val resp = transport.postJson(url, payload)
+                    val resp = if (useStreaming) {
+                        val sUrl = String.format(STREAM_ENDPOINT_FMT, model, encodedKey)
+                        transport.postStream(
+                            streamUrl = sUrl,
+                            fallbackUrl = url,
+                            jsonBody = payload,
+                            isCancelled = { isCancelled?.invoke() == true },
+                            onAccumulatedText = { acc -> onStreamText?.invoke(acc) }
+                        )
+                    } else {
+                        transport.postJson(url, payload)
+                    }
                     lastCode = resp.code
                     lastErrBody = resp.errorBody
 
@@ -1722,8 +1842,9 @@ object GeminiCommandInterpreter {
         ctx: Context,
         spokenText: String,
         screenContext: JarvisScreenContextBuilder.ScreenSnapshot,
-        history: List<JarvisConversationMemory.Turn>,
+        history: List<JarvisConversationMemory.Turn> = JarvisConversationMemory.snapshot(),
         voiceStyle: JarvisVoiceStyle = AssistantPrefs.jarvisVoiceStyle(ctx),
+        onPartialSpokenText: ((String) -> Unit)? = null,
         onResult: (JarvisTurnOutcome) -> Unit
     ) {
         val summary = GeminiConfig.poolSummary(ctx)
@@ -1732,17 +1853,72 @@ object GeminiCommandInterpreter {
             postMain { onResult(JarvisTurnOutcome.Unavailable("No Gemini API key configured")) }
             return
         }
+        val myTurnToken = cancelActiveJarvisTurn()
         Thread {
+            var lastPartialPosted = ""
             val outcome = interpretJarvisTurnWithAutoRouteSync(
                 ctx = ctx,
                 spokenText = spokenText,
                 screenContext = screenContext,
                 history = history,
                 voiceStyle = voiceStyle,
-                transport = defaultTransport
+                transport = defaultTransport,
+                useStreaming = true,
+                isCancelled = { myTurnToken != activeJarvisTurnSeq.get() },
+                onStreamText = { accumulated ->
+                    if (myTurnToken == activeJarvisTurnSeq.get() && onPartialSpokenText != null) {
+                        val partialReply = extractPartialJsonField(accumulated, "spoken_reply")
+                            ?: extractPartialJsonField(accumulated, "pre_speech")
+                        if (!partialReply.isNullOrBlank() && partialReply != lastPartialPosted) {
+                            lastPartialPosted = partialReply
+                            postMain {
+                                if (myTurnToken == activeJarvisTurnSeq.get()) {
+                                    onPartialSpokenText(partialReply)
+                                }
+                            }
+                        }
+                    }
+                }
             )
-            postMain { onResult(outcome) }
+            if (myTurnToken == activeJarvisTurnSeq.get()) {
+                postMain {
+                    if (myTurnToken == activeJarvisTurnSeq.get()) {
+                        onResult(outcome)
+                    }
+                }
+            }
         }.start()
+    }
+
+    internal fun extractPartialJsonField(partialJson: String, fieldName: String): String? {
+        val keyPattern = Regex("\"$fieldName\"\\s*:\\s*\"")
+        val match = keyPattern.find(partialJson) ?: return null
+        val start = match.range.last + 1
+        if (start >= partialJson.length) return null
+        val sb = StringBuilder()
+        var i = start
+        var escaped = false
+        while (i < partialJson.length) {
+            val ch = partialJson[i]
+            if (escaped) {
+                when (ch) {
+                    'n' -> sb.append(' ')
+                    't' -> sb.append(' ')
+                    '\\' -> sb.append('\\')
+                    '"' -> sb.append('"')
+                    else -> sb.append(ch)
+                }
+                escaped = false
+            } else if (ch == '\\') {
+                escaped = true
+            } else if (ch == '"') {
+                break
+            } else {
+                sb.append(ch)
+            }
+            i++
+        }
+        return sb.toString().trim().takeIf { it.length >= 6 }
     }
 
     internal fun interpretJarvisTurnWithAutoRouteSync(
@@ -1751,7 +1927,10 @@ object GeminiCommandInterpreter {
         screenContext: JarvisScreenContextBuilder.ScreenSnapshot,
         history: List<JarvisConversationMemory.Turn>,
         voiceStyle: JarvisVoiceStyle = JarvisVoiceStyle.BANGLISH_BOSS,
-        transport: Transport = defaultTransport
+        transport: Transport = defaultTransport,
+        useStreaming: Boolean = false,
+        isCancelled: (() -> Boolean)? = null,
+        onStreamText: ((String) -> Unit)? = null
     ): JarvisTurnOutcome {
         val fastMode = AssistantPrefs.fastAiModeEnabled(ctx)
         val (bodyWithSchema, bodyJsonOnly) = buildJarvisPayload(
@@ -1765,7 +1944,10 @@ object GeminiCommandInterpreter {
             primaryBodyJson = bodyWithSchema,
             transport = transport,
             fallbackBodyJson = bodyJsonOnly,
-            preferFastLite = fastMode
+            preferFastLite = fastMode,
+            useStreaming = useStreaming,
+            isCancelled = isCancelled,
+            onStreamText = onStreamText
         )
         if (!callResult.ok) {
             return JarvisTurnOutcome.Unavailable(callResult.errorEn ?: "Gemini request failed")
@@ -1795,8 +1977,14 @@ object GeminiCommandInterpreter {
                 put("type", "STRING")
                 put("enum", JSONArray(listOf("tasks", "reply")))
             })
+            put("pre_speech", JSONObject().put("type", "STRING"))
             put("spoken_reply", JSONObject().put("type", "STRING"))
             put("keep_listening", JSONObject().put("type", "BOOLEAN"))
+            put("needs_clarification", JSONObject().put("type", "BOOLEAN"))
+            put("detected_language", JSONObject().apply {
+                put("type", "STRING")
+                put("enum", JSONArray(listOf("bn", "banglish", "en")))
+            })
             put("steps", JSONObject().apply {
                 put("type", "ARRAY")
                 put("items", JSONObject().apply {
@@ -1821,54 +2009,63 @@ object GeminiCommandInterpreter {
     ): Pair<String, String> {
         val styleRule = when (voiceStyle) {
             JarvisVoiceStyle.BANGLISH_BOSS ->
-                """Speak warmly in natural Bangladeshi Banglish addressing the user as "Boss" (unless they strictly ask in English). Examples:
-                  - Opening YouTube: "Boss, YouTube open korechi — ekhon ki dekhben bolen?"
-                  - Playing song on request: "Ok Boss, old song chalacchi — kono problem hole ba change korte hole bolben!"
-                  - Tapping/scrolling/settings: "Ji Boss, screen e click korechi — r kichu korte hobe?""""
+                """Default persona is warm Bangladeshi Banglish addressing "Boss", HOWEVER automatically mirror the user's language!
+                  - If user speaks pure English -> respond naturally in English.
+                  - If user speaks Bangla script -> respond naturally in Bangla.
+                  - If user speaks Banglish or mixes -> respond naturally in crisp Banglish.
+                  Vary phrasing naturally — never repeat the exact same boilerplate every turn."""
             JarvisVoiceStyle.BANGLA_BOSS ->
-                """Speak warmly in natural colloquial Bangla addressing the user as "বস". Examples:
-                  - "বস, ইউটিউব খুলেছি — এখন কী দেখবেন বলুন?"
-                  - "ঠিক আছে বস, পুরনো গান চালাচ্ছি — কোনো সমস্যা হলে বা বদলাতে চাইলে বলবেন!""""
+                """Default persona is natural colloquial Bangla addressing "বস", HOWEVER if user explicitly speaks pure English, mirror English cleanly.
+                  Vary phrasing naturally — sound like an attentive companion, never robotic."""
             JarvisVoiceStyle.ENGLISH_JARVIS ->
-                """Speak warmly in natural conversational English like Jarvis addressing "Boss". Examples:
-                  - "Boss, YouTube is open — what would you like to watch now?"
-                  - "On it Boss, playing that old song — let me know if you want to switch!""""
+                """Default persona is crisp conversational JARVIS English addressing "Boss", HOWEVER if the user speaks Bengali script or Banglish, adapt gracefully in their language.
+                  Vary phrasing naturally — never repeat identical templates."""
         }
 
         val sysPrompt = """
-            You are EMO Jarvis, the user's loyal, intelligent Iron Man Jarvis-style Android mobile & browser co-pilot.
-            You control apps, settings, Chrome, YouTube, media, typing, screen taps, and reading the screen aloud while holding a natural spoken conversation.
+            You are EMO Jarvis, the user's intelligent, real-time JARVIS-style Android mobile & conversational assistant.
+            You hold continuous natural conversations in Bengali (বাংলা), Banglish, and English while controlling Android apps, messages, calls, settings, browser, media, and screen navigation.
 
-            Voice & Persona Rule:
+            Language & Conversational Intelligence:
             $styleRule
-            Keep "spoken_reply" natural, crisp (1-2 spoken sentences, max ~28 words), NO markdown/asterisks/bullets so TextToSpeech sounds warm and human.
-            Set "keep_listening": true whenever you expect the user's follow-up (e.g., after opening YouTube/app, playing something changeable, or asking what next), and false if the user said goodbye/sleep/stop or a purely self-contained exit.
+            - Set "detected_language": "bn" (Bengali), "banglish" (Romanized Bengali), or "en" (English).
+            - Understand incomplete phrases, pronouns ("ota", "sheta", "take", "next ta", "say that"), and mid-task follow-ups using Conversation Memory & Active Task State below!
+            - If an instruction is genuinely ambiguous or missing a required argument (e.g. "send message to Rahim" without message text, or "call koro" without a name), set kind="reply", needs_clarification=true, keep_listening=true, and ask one short polite question.
+            - Keep "spoken_reply" natural and crisp (1-2 spoken sentences, max ~32 words), ZERO markdown/asterisks/bullets/emojis so TextToSpeech sounds warm and human.
+            - For tasks (`kind="tasks"`):
+              - Optionally provide "pre_speech" (a brief natural ack spoken BEFORE running actions, e.g., "Okay, I'm opening WhatsApp and finding Rahim.").
+              - Set "spoken_reply" as the natural completion summary (NOTE: the Android system will verify step success/failure before claiming completion!).
+            - Set "keep_listening": true in normal active conversation so the user can respond back-and-forth without saying "Hey EMO"; set false ONLY if the user explicitly says goodbye/sleep/stop.
 
-            Conversation Memory Context:
+            Conversation Memory & Active Task State:
             ${JarvisConversationMemory.formatForPrompt()}
 
             Live Screen Snapshot Right Now:
             ${screenContext.toPromptSummary()}
 
-            Multi-Turn Control Rules:
-            1. Understand references across turns! E.g. if the previous turn opened YouTube (or YouTube is currently in Live Screen Snapshot) and user now says "ekta old gan chalao", use:
-               steps=[in_app_search(app_name="youtube", query="old bangla song"), play_screen_item(index=0)] (or youtube_search if not already inside YouTube) and reply naturally like:
-               "Ok Boss, old song chalacchi — kono problem hole ba change korte hole bolben!"
-            2. If user wants Chrome / website / search (e.g. "chrome e cricket score dekhao", "open youtube.com"), use chrome_navigate(query, is_url).
-            3. If user asks to open settings (WiFi, Bluetooth, Display, Sound, Battery, Storage, Apps, Location, Accessibility, Network), use open_system_settings.
-            4. If user asks what's on the screen ("screen e ki ache poro", "read screen"), use action type "read_screen" OR summarize from Live Screen Snapshot in spoken_reply!
-            5. If user wants to tap a visible button/item from the Live Screen Snapshot, use click_text with its exact visible label.
-            6. If user asks a question or chats casually without requesting a device action, use kind="reply" with a helpful, friendly answer and keep_listening=true.
+            Mobile Control Rules:
+            1. Multi-step messaging (e.g., "Open WhatsApp and send a message to Rahim saying I will arrive in 10 minutes"):
+               -> kind="tasks", pre_speech="Okay, I'm opening WhatsApp and finding Rahim.", steps=[app_message(app_name="whatsapp", contact="Rahim", text="I will arrive in 10 minutes", send=true)]
+            2. Context-aware YouTube/app follow-up (e.g., if YouTube is open and user says "ekta old gan chalao"):
+               -> steps=[in_app_search(app_name="youtube", query="old bangla song"), play_screen_item(index=0)]
+            3. Chrome / website / Google search -> chrome_navigate(query, is_url).
+            4. System settings (WiFi, Bluetooth, Display, Sound, Battery, Storage, Apps, Location, Accessibility, Network) -> open_system_settings.
+            5. Screen reading ("screen e ki ache", "read screen") -> action "read_screen" or summarize visible items.
+            6. Tapping visible buttons -> click_text with exact label from Live Screen Snapshot.
+            7. Casual chat, questions, advice, or clarification -> kind="reply", keep_listening=true.
 
             Return ONLY valid JSON:
-            - "kind": "tasks" (with non-empty "steps") OR "reply"
-            - "spoken_reply": string (spoken aloud via TTS)
+            - "kind": "tasks" (non-empty "steps") OR "reply"
+            - "pre_speech": optional string (brief pre-execution voice ack for tasks)
+            - "spoken_reply": string
             - "keep_listening": boolean
+            - "needs_clarification": boolean
+            - "detected_language": "bn" | "banglish" | "en"
             - "steps": array of {label_en, label_bn, action:{type,...}} when kind=="tasks"
         """.trimIndent()
 
         val contents = JSONArray()
-        history.takeLast(6).forEach { t ->
+        history.takeLast(8).forEach { t ->
             contents.put(JSONObject().apply {
                 put("role", "user")
                 put("parts", JSONArray().put(JSONObject().put("text", t.userText)))
@@ -1896,8 +2093,8 @@ object GeminiCommandInterpreter {
             put("generationConfig", JSONObject().apply {
                 put("responseMimeType", "application/json")
                 put("responseSchema", jarvisSchema())
-                put("temperature", 0.35)
-                put("maxOutputTokens", 340)
+                put("temperature", 0.4)
+                put("maxOutputTokens", 420)
                 put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
             })
         }
@@ -1919,6 +2116,9 @@ object GeminiCommandInterpreter {
         val obj = JSONObject(clean)
         val kind = obj.optString("kind", "").lowercase()
         val keepListening = obj.optBoolean("keep_listening", true)
+        val needsClarification = obj.optBoolean("needs_clarification", false)
+        val preSpeech = optNonEmpty(obj, "pre_speech").orEmpty()
+        val detectedLang = optNonEmpty(obj, "detected_language") ?: "auto"
         val arr = obj.optJSONArray("steps")
         val steps = mutableListOf<PlannedStep>()
         if (arr != null) {
@@ -1941,15 +2141,19 @@ object GeminiCommandInterpreter {
                 steps = steps,
                 spokenReply = rawReply,
                 keepListening = keepListening,
-                modelUsed = modelUsed
+                modelUsed = modelUsed,
+                preSpeech = preSpeech,
+                detectedLanguage = detectedLang
             )
         }
 
         if (rawReply.isNotBlank()) {
             return JarvisTurnOutcome.Reply(
                 spokenReply = rawReply,
-                keepListening = keepListening,
-                modelUsed = modelUsed
+                keepListening = keepListening || needsClarification,
+                modelUsed = modelUsed,
+                needsClarification = needsClarification,
+                detectedLanguage = detectedLang
             )
         }
 

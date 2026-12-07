@@ -13,11 +13,22 @@ import java.util.UUID
 
 /**
  * Natural spoken feedback engine for EMO Jarvis powered by Android [TextToSpeech].
- * Supports Bangla (`bn-BD`/`bn-IN`), Banglish (`en-IN` / natural cadence), and English (`en-US`),
- * safely coordinates with SpeechRecognizer to avoid microphone self-echo, and triggers
- * follow-up listening cleanly once speech completes.
+ * Supports:
+ * - Bilingual Bangla (`bn-BD`/`bn-IN`), Banglish (`en-IN` / natural cadence), and English (`en-US`).
+ * - Sentence-chunked queuing (`QUEUE_FLUSH` first chunk, `QUEUE_ADD` rest) for low first-byte latency.
+ * - Instant `bargeInStop()` truncation returning the spoken vs remaining chunks so conversation memory
+ *   stays accurate when interrupted mid-sentence.
  */
-class JarvisVoiceResponder(context: Context) {
+class JarvisVoiceResponder(
+    context: Context,
+    private val audioSessionManager: JarvisAudioSessionManager? = null
+) {
+
+    data class InterruptedSpeechSummary(
+        val wasSpeaking: Boolean,
+        val spokenPortion: String,
+        val remainingPortion: String
+    )
 
     private val appCtx = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -28,7 +39,10 @@ class JarvisVoiceResponder(context: Context) {
     @Volatile private var tts: TextToSpeech? = null
     @Volatile private var ready: Boolean = false
     @Volatile private var initFailed: Boolean = false
-    @Volatile private var activeUtteranceId: String? = null
+    @Volatile private var activeTurnPrefix: String? = null
+    @Volatile private var activeChunks: List<String> = emptyList()
+    @Volatile private var currentChunkIndex: Int = 0
+    @Volatile private var activeTimeoutRunnable: Runnable? = null
 
     private data class PendingSpeech(
         val text: String,
@@ -51,26 +65,33 @@ class JarvisVoiceResponder(context: Context) {
                     initFailed = false
                     tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                         override fun onStart(utteranceId: String?) {
-                            if (utteranceId == activeUtteranceId) {
+                            val idx = parseChunkIndex(utteranceId)
+                            if (idx >= 0) {
+                                currentChunkIndex = idx
                                 _isSpeaking.value = true
                             }
                         }
 
                         override fun onDone(utteranceId: String?) {
-                            if (utteranceId == activeUtteranceId) {
+                            val prefix = activeTurnPrefix ?: return
+                            if (utteranceId == null || !utteranceId.startsWith(prefix)) return
+                            val idx = parseChunkIndex(utteranceId)
+                            if (idx >= activeChunks.lastIndex) {
                                 finishUtterance()
                             }
                         }
 
                         @Deprecated("Deprecated in Java")
                         override fun onError(utteranceId: String?) {
-                            if (utteranceId == activeUtteranceId) {
+                            val prefix = activeTurnPrefix ?: return
+                            if (utteranceId != null && utteranceId.startsWith(prefix)) {
                                 finishUtterance()
                             }
                         }
 
                         override fun onError(utteranceId: String?, errorCode: Int) {
-                            if (utteranceId == activeUtteranceId) {
+                            val prefix = activeTurnPrefix ?: return
+                            if (utteranceId != null && utteranceId.startsWith(prefix)) {
                                 finishUtterance()
                             }
                         }
@@ -92,6 +113,12 @@ class JarvisVoiceResponder(context: Context) {
             ready = false
             initFailed = true
         }
+    }
+
+    private fun parseChunkIndex(utteranceId: String?): Int {
+        val prefix = activeTurnPrefix ?: return -1
+        if (utteranceId == null || !utteranceId.startsWith(prefix)) return -1
+        return utteranceId.removePrefix("${prefix}_").toIntOrNull() ?: -1
     }
 
     fun speak(
@@ -132,38 +159,64 @@ class JarvisVoiceResponder(context: Context) {
             onDone?.let { mainHandler.post { it() } }
             return
         }
+        cancelPendingTimeout()
+        audioSessionManager?.requestVoiceFocus()
         applyPreferredLocale(engine, cleaned)
         engine.setSpeechRate(AssistantPrefs.jarvisSpeechRate(appCtx))
         engine.setPitch(1.03f)
 
-        val uttId = "jarvis_${UUID.randomUUID()}"
-        activeUtteranceId = uttId
+        val chunks = splitIntoSpeakableChunks(cleaned)
+        val turnPrefix = "jarvis_${UUID.randomUUID().toString().take(12)}"
+        activeTurnPrefix = turnPrefix
+        activeChunks = chunks
+        currentChunkIndex = 0
         currentDoneCallback = onDone
         _isSpeaking.value = true
         onStart?.let { mainHandler.post { it() } }
 
-        val res = try {
-            engine.speak(cleaned, TextToSpeech.QUEUE_FLUSH, null, uttId)
-        } catch (_: Throwable) {
-            TextToSpeech.ERROR
+        var anyFailed = false
+        for ((index, chunk) in chunks.withIndex()) {
+            val mode = if (index == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+            val uttId = "${turnPrefix}_$index"
+            val res = try {
+                engine.speak(chunk, mode, null, uttId)
+            } catch (_: Throwable) {
+                TextToSpeech.ERROR
+            }
+            if (res == TextToSpeech.ERROR && index == 0) {
+                anyFailed = true
+                break
+            }
         }
 
-        if (res == TextToSpeech.ERROR) {
+        if (anyFailed) {
             finishUtterance()
         } else {
-            // Failsafe timeout in case TTS engine silently drops utterance callback
-            mainHandler.postDelayed({
-                if (activeUtteranceId == uttId) {
+            val failsafe = Runnable {
+                if (activeTurnPrefix == turnPrefix) {
                     finishUtterance()
                 }
-            }, (cleaned.length * 95L + 3200L).coerceIn(3500L, 16_000L))
+            }
+            activeTimeoutRunnable = failsafe
+            mainHandler.postDelayed(
+                failsafe,
+                (cleaned.length * 95L + 3600L).coerceIn(3800L, 22_000L)
+            )
         }
     }
 
+    private fun cancelPendingTimeout() {
+        activeTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+        activeTimeoutRunnable = null
+    }
+
     private fun finishUtterance() {
+        cancelPendingTimeout()
         val cb = currentDoneCallback
         currentDoneCallback = null
-        activeUtteranceId = null
+        activeTurnPrefix = null
+        activeChunks = emptyList()
+        currentChunkIndex = 0
         _isSpeaking.value = false
         if (cb != null) {
             mainHandler.post { cb() }
@@ -207,10 +260,39 @@ class JarvisVoiceResponder(context: Context) {
         }
     }
 
+    /**
+     * Immediately halts current TTS synthesis & queued sentences due to user barge-in or cancel,
+     * suppresses stale `onDone` completion callbacks, and returns what was spoken vs truncated.
+     */
+    fun bargeInStop(): InterruptedSpeechSummary {
+        val wasSpeaking = _isSpeaking.value || pendingSpeech != null
+        val chunks = activeChunks
+        val idx = currentChunkIndex.coerceIn(0, (chunks.size - 1).coerceAtLeast(0))
+        val spoken = if (chunks.isNotEmpty()) {
+            chunks.subList(0, (idx + 1).coerceAtMost(chunks.size)).joinToString(" ").trim()
+        } else {
+            ""
+        }
+        val remaining = if (chunks.isNotEmpty() && idx + 1 < chunks.size) {
+            chunks.subList(idx + 1, chunks.size).joinToString(" ").trim()
+        } else {
+            ""
+        }
+        stop()
+        return InterruptedSpeechSummary(
+            wasSpeaking = wasSpeaking,
+            spokenPortion = spoken,
+            remainingPortion = remaining
+        )
+    }
+
     fun stop() {
+        cancelPendingTimeout()
         pendingSpeech = null
         currentDoneCallback = null
-        activeUtteranceId = null
+        activeTurnPrefix = null
+        activeChunks = emptyList()
+        currentChunkIndex = 0
         _isSpeaking.value = false
         try {
             tts?.stop()
@@ -243,6 +325,38 @@ class JarvisVoiceResponder(context: Context) {
     companion object {
         private val MARKDOWN_REGEX = Regex("""[*_`#~|>]+""")
         private val MULTI_SPACE_REGEX = Regex("""\s+""")
+        private val SENTENCE_SPLIT_REGEX = Regex("""(?<=[.!?।])\s+""")
+
+        /**
+         * Splits speech into natural sentence chunks so TTS starts immediately on the first clause
+         * and supports clean mid-reply truncation if the user interrupts.
+         */
+        fun splitIntoSpeakableChunks(cleanedText: String, maxChunkChars: Int = 110): List<String> {
+            val trimmed = cleanedText.trim()
+            if (trimmed.isEmpty()) return emptyList()
+            val rawSentences = trimmed.split(SENTENCE_SPLIT_REGEX).map { it.trim() }.filter { it.isNotEmpty() }
+            if (rawSentences.isEmpty()) return listOf(trimmed)
+            val result = mutableListOf<String>()
+            for (s in rawSentences) {
+                if (s.length <= maxChunkChars) {
+                    result.add(s)
+                } else {
+                    // Further split long clauses on commas/semicolons
+                    val parts = s.split(Regex("""(?<=[,;—])\s+"""))
+                    val buf = StringBuilder()
+                    for (p in parts) {
+                        if (buf.isNotEmpty() && buf.length + p.length + 1 > maxChunkChars) {
+                            result.add(buf.toString().trim())
+                            buf.clear()
+                        }
+                        if (buf.isNotEmpty()) buf.append(' ')
+                        buf.append(p)
+                    }
+                    if (buf.isNotEmpty()) result.add(buf.toString().trim())
+                }
+            }
+            return result
+        }
 
         /** Strips emojis & markdown tokens so Android TTS reads cleanly without awkward symbol names. */
         fun cleanForSpeech(raw: String): String {

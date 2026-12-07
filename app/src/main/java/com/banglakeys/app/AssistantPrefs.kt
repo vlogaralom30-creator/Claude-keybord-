@@ -60,6 +60,7 @@ object AssistantPrefs {
     private const val KEY_OVERLAY_X_RATIO = "overlay_x_ratio"
     private const val KEY_JARVIS_VOICE_REPLY = "jarvis_voice_reply_enabled"
     private const val KEY_JARVIS_FOLLOWUP_LISTEN = "jarvis_followup_listen_enabled"
+    private const val KEY_JARVIS_BARGE_IN = "jarvis_barge_in_enabled"
     private const val KEY_JARVIS_VOICE_STYLE = "jarvis_voice_style"
     private const val KEY_JARVIS_SPEECH_RATE = "jarvis_speech_rate"
     private const val KEY_FAST_AI_MODE = "fast_ai_mode_enabled"
@@ -366,6 +367,13 @@ object AssistantPrefs {
 
     fun setJarvisFollowUpListenEnabled(ctx: Context, enabled: Boolean) {
         prefs(ctx).edit().putBoolean(KEY_JARVIS_FOLLOWUP_LISTEN, enabled).apply()
+    }
+
+    fun jarvisBargeInEnabled(ctx: Context): Boolean =
+        prefs(ctx).getBoolean(KEY_JARVIS_BARGE_IN, true)
+
+    fun setJarvisBargeInEnabled(ctx: Context, enabled: Boolean) {
+        prefs(ctx).edit().putBoolean(KEY_JARVIS_BARGE_IN, enabled).apply()
     }
 
     fun jarvisVoiceStyle(ctx: Context): JarvisVoiceStyle {

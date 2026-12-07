@@ -149,6 +149,7 @@ class AssistantActivity : Activity() {
     private lateinit var switchBodyHaptics: Switch
     private lateinit var switchJarvisVoice: Switch
     private lateinit var switchJarvisFollowUp: Switch
+    private lateinit var switchJarvisBargeIn: Switch
     private lateinit var chipJarvisBanglish: LinearLayout
     private lateinit var chipJarvisBanglishText: TextView
     private lateinit var chipJarvisBangla: LinearLayout
@@ -1024,6 +1025,18 @@ class AssistantActivity : Activity() {
         ) { checked ->
             AssistantPrefs.setJarvisFollowUpListenEnabled(this, checked)
         }.apply { tag = "switch_jarvis_followup" }
+
+        switchJarvisBargeIn = addToggleRow(
+            card,
+            tr("Real-Time Voice Interruption (Barge-In)", "কথার মাঝে কথা বলে থামানো (Barge-In)"),
+            tr(
+                "Interrupt Jarvis mid-sentence or mid-task simply by speaking",
+                "জার্ভিস কথা বলা বা কাজ করার মাঝেই কথা বললে সাথে সাথে থেমে আপনার কথা শুনবে"
+            ),
+            AssistantPrefs.jarvisBargeInEnabled(this)
+        ) { checked ->
+            AssistantPrefs.setJarvisBargeInEnabled(this, checked)
+        }.apply { tag = "switch_jarvis_barge_in" }
 
         card.addView(TextView(this).apply {
             text = tr("Jarvis Spoken Persona", "জার্ভিসের কথা বলার ধরন")
@@ -2047,6 +2060,9 @@ class AssistantActivity : Activity() {
         if (::switchJarvisVoice.isInitialized) {
             switchJarvisVoice.isChecked = AssistantPrefs.jarvisVoiceReplyEnabled(this)
             switchJarvisFollowUp.isChecked = AssistantPrefs.jarvisFollowUpListenEnabled(this)
+            if (::switchJarvisBargeIn.isInitialized) {
+                switchJarvisBargeIn.isChecked = AssistantPrefs.jarvisBargeInEnabled(this)
+            }
             val jStyle = AssistantPrefs.jarvisVoiceStyle(this)
             fun stylePersona(box: LinearLayout, label: TextView, selected: Boolean) {
                 if (selected) {

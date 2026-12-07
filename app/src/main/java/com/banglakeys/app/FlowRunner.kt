@@ -138,12 +138,21 @@ class FlowRunner(private val ctx: Context) {
             svc.submitFromInput(svc.findEditable() ?: inputNode, sendHints)
         }
         AssistantLog.d("FlowRunner.runAppChat: submitFromInput(send=$sendHints) -> $sent")
-        return if (sent) {
-            pick("✅ Sent in $appLabel", "✅ $appLabel-এ পাঠানো হয়েছে")
-        } else {
-            pick(
+        if (!sent) {
+            return pick(
                 "⚠️ Send button not found in $appLabel (text entered)",
                 "⚠️ $appLabel-এ send বাটন পাইনি (লেখা বসানো আছে)"
+            )
+        }
+        delay(350)
+        val remainingText = svc.findEditable()?.text?.toString()?.trim().orEmpty()
+        val clearedOrSubmitted = remainingText.isEmpty() || !remainingText.equals(text.trim(), ignoreCase = true)
+        return if (clearedOrSubmitted) {
+            pick("✅ Verified sent in $appLabel", "✅ $appLabel-এ পাঠানো নিশ্চিত হয়েছে")
+        } else {
+            pick(
+                "⚠️ Message still sits in $appLabel input box — verify before closing",
+                "⚠️ $appLabel বক্সে লেখা এখনো রয়ে গেছে — নিশ্চিত হয়ে পাঠান"
             )
         }
     }
@@ -694,12 +703,21 @@ class FlowRunner(private val ctx: Context) {
             svc.submitFromInput(svc.findEditable() ?: msgInput, flow.sendHints)
         }
         AssistantLog.d("FlowRunner(${flow.key}): submitFromInput(send=$send) -> $sent")
-        return if (sent) {
-            pick("✅ Sent to $contact on ${flow.key}", "✅ ${flow.key}-তে $contact-কে পাঠানো হয়েছে")
-        } else {
-            pick(
+        if (!sent) {
+            return pick(
                 "⚠️ Send button not found on ${flow.key} (message typed)",
                 "⚠️ ${flow.key}-তে send বাটন পাইনি (লেখা বসানো আছে)"
+            )
+        }
+        delay(380)
+        val remainingDraft = svc.findEditable()?.text?.toString()?.trim().orEmpty()
+        val verifiedCleared = remainingDraft.isEmpty() || !remainingDraft.equals(text.trim(), ignoreCase = true)
+        return if (verifiedCleared) {
+            pick("✅ Verified sent to $contact on ${flow.key}", "✅ ${flow.key}-তে $contact-কে মেসেজ পাঠানো নিশ্চিত হয়েছে")
+        } else {
+            pick(
+                "⚠️ Typed message still in ${flow.key} box — please check if Send succeeded",
+                "⚠️ ${flow.key}-তে মেসেজ বক্সে লেখা এখনো আছে — পাঠানো হয়েছে কিনা দেখুন"
             )
         }
     }

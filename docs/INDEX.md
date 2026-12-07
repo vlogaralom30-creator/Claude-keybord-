@@ -1,7 +1,8 @@
-# Documentation Index (`EMO Keys v3.3`)
+# Documentation Index (`EMO Keys v3.5+`)
 
 | Topic | Document |
 |---|---|
+| Overview, Uniqueness, Comparison & How-to-Use Guide | [README.md](../README.md), [CHANGELOG.md](../CHANGELOG.md) |
 | Architecture & Extension Map | [ARCHITECTURE.md](ARCHITECTURE.md), [APP-FLOWS.md](APP-FLOWS.md) |
 | Privacy & Password-Safe Guarantee | [SECRET-MESSAGE.md](SECRET-MESSAGE.md) |
 | Themes & EMO Visual Controls | [THEMES.md](THEMES.md) |
