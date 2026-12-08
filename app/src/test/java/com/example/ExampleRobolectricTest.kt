@@ -2,24 +2,24 @@ package com.example
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
-import com.banglakeys.app.AppFlows
-import com.banglakeys.app.AppResolver
-import com.banglakeys.app.AssistantPrefs
-import com.banglakeys.app.ClipboardMemory
-import com.banglakeys.app.Command
-import com.banglakeys.app.CommandOverlayManager
-import com.banglakeys.app.CommandParser
-import com.banglakeys.app.Dir
-import com.banglakeys.app.GeminiCommandInterpreter
-import com.banglakeys.app.GeminiConfig
-import com.banglakeys.app.KeyType
-import com.banglakeys.app.Layouts
-import com.banglakeys.app.ListeningMode
-import com.banglakeys.app.Notes
-import com.banglakeys.app.Phonetic
-import com.banglakeys.app.SettingsTarget
-import com.banglakeys.app.SmartCommandResolver
-import com.banglakeys.app.Suggestions
+import com.emokeys.app.AppFlows
+import com.emokeys.app.AppResolver
+import com.emokeys.app.AssistantPrefs
+import com.emokeys.app.ClipboardMemory
+import com.emokeys.app.Command
+import com.emokeys.app.CommandOverlayManager
+import com.emokeys.app.CommandParser
+import com.emokeys.app.Dir
+import com.emokeys.app.GeminiCommandInterpreter
+import com.emokeys.app.GeminiConfig
+import com.emokeys.app.KeyType
+import com.emokeys.app.Layouts
+import com.emokeys.app.ListeningMode
+import com.emokeys.app.Notes
+import com.emokeys.app.Phonetic
+import com.emokeys.app.SettingsTarget
+import com.emokeys.app.SmartCommandResolver
+import com.emokeys.app.Suggestions
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -92,7 +92,7 @@ class ExampleRobolectricTest {
     assertFalse(symbolsFirstRow.any { it.type == KeyType.TRANSLATE })
     assertFalse(symbolsFirstRow.any { it.type == KeyType.ASSISTANT })
     assertFalse(symbolsFirstRow.any { it.type == KeyType.SECRET })
-    val actions = com.banglakeys.app.KeyboardView.QuickAction.values().map { it.name }
+    val actions = com.emokeys.app.KeyboardView.QuickAction.values().map { it.name }
     assertTrue(actions.containsAll(listOf("NOTEPAD", "TRANSLATE", "ASSISTANT", "SECRET")))
   }
 
@@ -269,14 +269,14 @@ class ExampleRobolectricTest {
 
   @Test
   fun `assistant activity and vector icons render without errors`() {
-    val activity = org.robolectric.Robolectric.buildActivity(com.banglakeys.app.AssistantActivity::class.java)
+    val activity = org.robolectric.Robolectric.buildActivity(com.emokeys.app.AssistantActivity::class.java)
       .create()
       .start()
       .resume()
       .get()
     assertNotNull(activity)
 
-    val kv = com.banglakeys.app.KeyboardView(activity)
+    val kv = com.emokeys.app.KeyboardView(activity)
     kv.setLayout(Layouts.phonetic(numberRow = false, bnDigits = true), "বাংলা", 1f)
     kv.measure(
       android.view.View.MeasureSpec.makeMeasureSpec(1080, android.view.View.MeasureSpec.EXACTLY),
@@ -290,8 +290,8 @@ class ExampleRobolectricTest {
     )
     kv.draw(android.graphics.Canvas(bmp))
 
-    for (kind in com.banglakeys.app.AssistantIcons.Kind.values()) {
-      val d = com.banglakeys.app.AssistantIcons.drawable(activity, kind, 0xFF00796B.toInt(), 24)
+    for (kind in com.emokeys.app.AssistantIcons.Kind.values()) {
+      val d = com.emokeys.app.AssistantIcons.drawable(activity, kind, 0xFF00796B.toInt(), 24)
       d.setBounds(0, 0, d.intrinsicWidth, d.intrinsicHeight)
       d.draw(android.graphics.Canvas(bmp))
     }
@@ -509,7 +509,7 @@ class ExampleRobolectricTest {
   @Test
   fun `keyboardView renders typing composing badge plus pills and dispatches idle quick actions`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
-    val kv = com.banglakeys.app.KeyboardView(context)
+    val kv = com.emokeys.app.KeyboardView(context)
     kv.setLayout(Layouts.phonetic(numberRow = false, bnDigits = true), "বাংলা", 1f)
     kv.measure(
       android.view.View.MeasureSpec.makeMeasureSpec(1080, android.view.View.MeasureSpec.EXACTLY),
@@ -526,7 +526,7 @@ class ExampleRobolectricTest {
     var assistantTapped = 0
     var secretTapped = 0
 
-    kv.listener = object : com.banglakeys.app.KeyboardView.Listener {
+    kv.listener = object : com.emokeys.app.KeyboardView.Listener {
       override fun onText(text: String) {}
       override fun onDelete() {}
       override fun onEnter() {}
@@ -588,7 +588,7 @@ class ExampleRobolectricTest {
     assertFalse(kv.stripExpandToggleRect().isEmpty)
     val collapsedActions = kv.stripQuickActionRects()
     assertEquals(1, collapsedActions.size)
-    assertNotNull(collapsedActions[com.banglakeys.app.KeyboardView.QuickAction.VOICE])
+    assertNotNull(collapsedActions[com.emokeys.app.KeyboardView.QuickAction.VOICE])
     assertTrue(kv.stripSuggestionRects().isNotEmpty())
 
     // Expand the Extra Tools Drawer (^/v) -> re-measure & layout TOP_BAR
@@ -608,18 +608,18 @@ class ExampleRobolectricTest {
     val actions = kv.stripQuickActionRects()
     assertEquals(8, actions.size)
 
-    tap(actions[com.banglakeys.app.KeyboardView.QuickAction.EMOJI]!!.centerX(),
-      actions[com.banglakeys.app.KeyboardView.QuickAction.EMOJI]!!.centerY())
-    tap(actions[com.banglakeys.app.KeyboardView.QuickAction.NOTEPAD]!!.centerX(),
-      actions[com.banglakeys.app.KeyboardView.QuickAction.NOTEPAD]!!.centerY())
-    tap(actions[com.banglakeys.app.KeyboardView.QuickAction.TRANSLATE]!!.centerX(),
-      actions[com.banglakeys.app.KeyboardView.QuickAction.TRANSLATE]!!.centerY())
-    tap(actions[com.banglakeys.app.KeyboardView.QuickAction.VOICE]!!.centerX(),
-      actions[com.banglakeys.app.KeyboardView.QuickAction.VOICE]!!.centerY())
-    tap(actions[com.banglakeys.app.KeyboardView.QuickAction.ASSISTANT]!!.centerX(),
-      actions[com.banglakeys.app.KeyboardView.QuickAction.ASSISTANT]!!.centerY())
-    tap(actions[com.banglakeys.app.KeyboardView.QuickAction.SECRET]!!.centerX(),
-      actions[com.banglakeys.app.KeyboardView.QuickAction.SECRET]!!.centerY())
+    tap(actions[com.emokeys.app.KeyboardView.QuickAction.EMOJI]!!.centerX(),
+      actions[com.emokeys.app.KeyboardView.QuickAction.EMOJI]!!.centerY())
+    tap(actions[com.emokeys.app.KeyboardView.QuickAction.NOTEPAD]!!.centerX(),
+      actions[com.emokeys.app.KeyboardView.QuickAction.NOTEPAD]!!.centerY())
+    tap(actions[com.emokeys.app.KeyboardView.QuickAction.TRANSLATE]!!.centerX(),
+      actions[com.emokeys.app.KeyboardView.QuickAction.TRANSLATE]!!.centerY())
+    tap(actions[com.emokeys.app.KeyboardView.QuickAction.VOICE]!!.centerX(),
+      actions[com.emokeys.app.KeyboardView.QuickAction.VOICE]!!.centerY())
+    tap(actions[com.emokeys.app.KeyboardView.QuickAction.ASSISTANT]!!.centerX(),
+      actions[com.emokeys.app.KeyboardView.QuickAction.ASSISTANT]!!.centerY())
+    tap(actions[com.emokeys.app.KeyboardView.QuickAction.SECRET]!!.centerX(),
+      actions[com.emokeys.app.KeyboardView.QuickAction.SECRET]!!.centerY())
 
     assertEquals(1, emojiTapped)
     assertEquals(1, notepadTapped)
@@ -632,7 +632,7 @@ class ExampleRobolectricTest {
   @Test
   fun `keyboardView renders probhat layout cleanly and globe tap switches language`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
-    val kv = com.banglakeys.app.KeyboardView(context)
+    val kv = com.emokeys.app.KeyboardView(context)
     kv.setLayout(Layouts.probhat(bnDigits = true), "বাংলা", 1f)
     kv.measure(
       android.view.View.MeasureSpec.makeMeasureSpec(1080, android.view.View.MeasureSpec.EXACTLY),
@@ -642,7 +642,7 @@ class ExampleRobolectricTest {
     assertTrue(kv.measuredHeight > 0)
 
     var switchCount = 0
-    kv.listener = object : com.banglakeys.app.KeyboardView.Listener {
+    kv.listener = object : com.emokeys.app.KeyboardView.Listener {
       override fun onText(text: String) {}
       override fun onDelete() {}
       override fun onEnter() {}
@@ -684,12 +684,12 @@ class ExampleRobolectricTest {
   fun `side-edge overlay prefs persist edge, clamped height, and compact vs expanded widths`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     AssistantPrefs.resetOverlayPosition(context)
-    assertEquals(com.banglakeys.app.OverlayEdge.RIGHT, AssistantPrefs.overlayEdge(context))
+    assertEquals(com.emokeys.app.OverlayEdge.RIGHT, AssistantPrefs.overlayEdge(context))
     assertEquals(AssistantPrefs.DEFAULT_OVERLAY_Y_RATIO, AssistantPrefs.overlayYRatio(context), 0.001f)
 
-    AssistantPrefs.setOverlayEdge(context, com.banglakeys.app.OverlayEdge.LEFT)
+    AssistantPrefs.setOverlayEdge(context, com.emokeys.app.OverlayEdge.LEFT)
     AssistantPrefs.setOverlayYRatio(context, 0.99f)
-    assertEquals(com.banglakeys.app.OverlayEdge.LEFT, AssistantPrefs.overlayEdge(context))
+    assertEquals(com.emokeys.app.OverlayEdge.LEFT, AssistantPrefs.overlayEdge(context))
     assertEquals(AssistantPrefs.MAX_OVERLAY_Y_RATIO, AssistantPrefs.overlayYRatio(context), 0.001f)
 
     val overlay = CommandOverlayManager(
@@ -742,7 +742,7 @@ class ExampleRobolectricTest {
       r: Int = 1040,
       b: Int = 140,
       parentId: Int = 0
-    ) = com.banglakeys.app.AdSkipper.AdNode(
+    ) = com.emokeys.app.AdSkipper.AdNode(
       id = id,
       viewId = viewId,
       className = cls,
@@ -767,7 +767,7 @@ class ExampleRobolectricTest {
       node(1, viewId = "com.google.android.youtube:id/ad_badge", text = "Sponsored", clickable = false),
       node(2, viewId = "com.google.android.youtube:id/skip_ad_button", text = "Skip", l = 800, t = 900, r = 1040, b = 980)
     )
-    val ytMatch = com.banglakeys.app.AdSkipper.findSkipTarget("com.google.android.youtube", 1080, 1920, ytReady, allowGameAds = false)
+    val ytMatch = com.emokeys.app.AdSkipper.findSkipTarget("com.google.android.youtube", 1080, 1920, ytReady, allowGameAds = false)
     assertNotNull(ytMatch)
     assertEquals(2, ytMatch?.nodeId)
 
@@ -775,7 +775,7 @@ class ExampleRobolectricTest {
     val ytCountdown = listOf(
       node(1, viewId = "com.google.android.youtube:id/skip_ad_button", text = "Skip in 4", l = 800, t = 900, r = 1040, b = 980)
     )
-    assertEquals(null, com.banglakeys.app.AdSkipper.findSkipTarget("com.google.android.youtube", 1080, 1920, ytCountdown, allowGameAds = true))
+    assertEquals(null, com.emokeys.app.AdSkipper.findSkipTarget("com.google.android.youtube", 1080, 1920, ytCountdown, allowGameAds = true))
 
     // 3. Positive: Game interstitial with verified AdMob/AppLovin proof + corner X close (ignores Install CTA)
     val gameAd = listOf(
@@ -783,10 +783,10 @@ class ExampleRobolectricTest {
       node(2, text = "Install Now", l = 100, t = 1500, r = 980, b = 1650),
       node(3, viewId = "com.applovin.sdk:id/al_close_button", desc = "×", l = 960, t = 50, r = 1040, b = 130)
     )
-    val gameMatch = com.banglakeys.app.AdSkipper.findSkipTarget("com.example.puzzle.game", 1080, 1920, gameAd, allowGameAds = true)
+    val gameMatch = com.emokeys.app.AdSkipper.findSkipTarget("com.example.puzzle.game", 1080, 1920, gameAd, allowGameAds = true)
     assertNotNull(gameMatch)
     assertEquals(3, gameMatch?.nodeId)
-    assertEquals(null, com.banglakeys.app.AdSkipper.findSkipTarget("com.example.puzzle.game", 1080, 1920, gameAd, allowGameAds = false))
+    assertEquals(null, com.emokeys.app.AdSkipper.findSkipTarget("com.example.puzzle.game", 1080, 1920, gameAd, allowGameAds = false))
 
     // 4. Negative: Registration / Sign-Up form with "Skip" button MUST NEVER be clicked
     val signUpForm = listOf(
@@ -794,20 +794,20 @@ class ExampleRobolectricTest {
       node(2, cls = "android.widget.EditText", hint = "Phone number", editable = true, clickable = true, l = 40, t = 300, r = 900, b = 420),
       node(3, text = "Skip", l = 860, t = 80, r = 1020, b = 150)
     )
-    assertEquals(null, com.banglakeys.app.AdSkipper.findSkipTarget("com.some.social.app", 1080, 1920, signUpForm, allowGameAds = true))
+    assertEquals(null, com.emokeys.app.AdSkipper.findSkipTarget("com.some.social.app", 1080, 1920, signUpForm, allowGameAds = true))
 
     // 5. Negative: Onboarding "Skip for now" or generic Close dialog with no Ad-SDK proof MUST NOT be clicked
     val onboarding = listOf(
       node(1, text = "Welcome! Choose your interests", clickable = false, l = 40, t = 120, r = 800, b = 220),
       node(2, text = "Skip for now", l = 820, t = 80, r = 1040, b = 140)
     )
-    assertEquals(null, com.banglakeys.app.AdSkipper.findSkipTarget("com.some.news.app", 1080, 1920, onboarding, allowGameAds = true))
+    assertEquals(null, com.emokeys.app.AdSkipper.findSkipTarget("com.some.news.app", 1080, 1920, onboarding, allowGameAds = true))
 
     val regularDialog = listOf(
       node(1, text = "Save changes before closing?", clickable = false, l = 100, t = 700, r = 900, b = 850),
       node(2, desc = "×", l = 920, t = 80, r = 1000, b = 150)
     )
-    assertEquals(null, com.banglakeys.app.AdSkipper.findSkipTarget("com.some.editor.app", 1080, 1920, regularDialog, allowGameAds = true))
+    assertEquals(null, com.emokeys.app.AdSkipper.findSkipTarget("com.some.editor.app", 1080, 1920, regularDialog, allowGameAds = true))
   }
 
   @Test

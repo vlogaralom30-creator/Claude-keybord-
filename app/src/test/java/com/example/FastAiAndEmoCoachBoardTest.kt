@@ -7,21 +7,22 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import androidx.test.core.app.ApplicationProvider
-import com.banglakeys.app.AssistantPrefs
-import com.banglakeys.app.AutoReplyIntelligence
-import com.banglakeys.app.EmoKeyboardCoachHub
-import com.banglakeys.app.GeminiCommandInterpreter
-import com.banglakeys.app.GeminiConfig
-import com.banglakeys.app.KeyboardView
-import com.banglakeys.app.Key
-import com.banglakeys.app.robot.EmoCompanionRenderer
-import com.banglakeys.app.robot.EmoForm
-import com.banglakeys.app.robot.EmoProp
-import com.banglakeys.app.robot.EmoPropRenderer
-import com.banglakeys.app.robot.FaceId
-import com.banglakeys.app.robot.HdEyeStyle
-import com.banglakeys.app.robot.PropAnchorSpec
-import com.banglakeys.app.robot.RobotBodyPose
+import com.emokeys.app.AssistantConfig
+import com.emokeys.app.AssistantPrefs
+import com.emokeys.app.AutoReplyIntelligence
+import com.emokeys.app.EmoKeyboardCoachHub
+import com.emokeys.app.GeminiCommandInterpreter
+import com.emokeys.app.GeminiConfig
+import com.emokeys.app.KeyboardView
+import com.emokeys.app.Key
+import com.emokeys.app.robot.EmoCompanionRenderer
+import com.emokeys.app.robot.EmoForm
+import com.emokeys.app.robot.EmoProp
+import com.emokeys.app.robot.EmoPropRenderer
+import com.emokeys.app.robot.FaceId
+import com.emokeys.app.robot.HdEyeStyle
+import com.emokeys.app.robot.PropAnchorSpec
+import com.emokeys.app.robot.RobotBodyPose
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -349,5 +350,61 @@ class FastAiAndEmoCoachBoardTest {
         assertEquals(EmoKeyboardCoachHub.FixAction.OPEN_API_VAULT, capturedFixAction)
 
         bitmap.recycle()
+    }
+
+    @Test
+    fun `coach tips and error alerts are off by default, toggleable, and keep tiktok and web feed exempt`() {
+        ctx.getSharedPreferences(AssistantConfig.PREFS, Context.MODE_PRIVATE).edit().clear().commit()
+        assertFalse(AssistantPrefs.emoKeyboardCoachEnabled(ctx))
+
+        EmoKeyboardCoachHub.syncCoachSetting(ctx)
+        val kv = KeyboardView(ctx)
+        kv.setLayout(
+            newRows = listOf(listOf(Key("a"), Key("s"), Key("ENTER"))),
+            space = "English",
+            scale = 1.0f,
+        )
+
+        // Regular tips and error banners must NOT appear on keyboard strip while Coach Tips is OFF
+        EmoKeyboardCoachHub.reportMissingSetting(EmoKeyboardCoachHub.MissingSettingKind.API_KEY)
+        assertNull(kv.activeCoachMessageForStrip())
+
+        EmoKeyboardCoachHub.reportAiError("Quota exceeded", "কোটা শেষ")
+        assertNull(kv.activeCoachMessageForStrip())
+
+        // TikTok downloader and Web Feed banners remain exempt
+        EmoKeyboardCoachHub.publish(
+            EmoKeyboardCoachHub.EmoCoachMessage(
+                id = "tiktok_dl_test",
+                severity = EmoKeyboardCoachHub.CoachSeverity.COACHING_TIP,
+                boardTitle = "TIKTOK",
+                subtitleBanglish = "Downloading video...",
+                subtitleBangla = "ভিডিও ডাউনলোড হচ্ছে...",
+                sourceTag = "tiktok_dl",
+            )
+        )
+        assertEquals("tiktok_dl_test", kv.activeCoachMessageForStrip()?.id)
+        EmoKeyboardCoachHub.dismissCurrent()
+
+        AssistantPrefs.setWebFeedNotifyInKeyboard(ctx, true)
+        EmoKeyboardCoachHub.publish(
+            EmoKeyboardCoachHub.EmoCoachMessage(
+                id = "web_feed_test",
+                severity = EmoKeyboardCoachHub.CoachSeverity.COACHING_TIP,
+                boardTitle = "UPDATE",
+                subtitleBanglish = "New post available",
+                subtitleBangla = "নতুন আপডেট এসেছে",
+                sourceTag = "web_feed",
+            )
+        )
+        assertEquals("web_feed_test", kv.activeCoachMessageForStrip()?.id)
+        EmoKeyboardCoachHub.dismissCurrent()
+
+        // Turning Coach Tips ON re-enables coaching/errors on strip immediately
+        AssistantPrefs.setEmoKeyboardCoachEnabled(ctx, true)
+        assertTrue(EmoKeyboardCoachHub.coachSettingEnabled.value)
+        EmoKeyboardCoachHub.reportMissingSetting(EmoKeyboardCoachHub.MissingSettingKind.ACCESSIBILITY)
+        assertNotNull(kv.activeCoachMessageForStrip())
+        assertEquals("ON KORO!", kv.activeCoachMessageForStrip()?.boardTitle)
     }
 }

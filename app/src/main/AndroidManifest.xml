@@ -53,7 +53,7 @@
     </queries>
 
     <application
-        android:name="com.banglakeys.app.EmoKeysApplication"
+        android:name="com.emokeys.app.EmoKeysApplication"
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
@@ -211,41 +211,41 @@
         </activity-alias>
 
         <activity
-            android:name="com.banglakeys.app.NotepadActivity"
+            android:name="com.emokeys.app.NotepadActivity"
             android:exported="false"
             android:label="@string/notepad_title"
             android:theme="@style/Theme.MyApplication"
             android:windowSoftInputMode="adjustResize" />
 
         <activity
-            android:name="com.banglakeys.app.AssistantActivity"
+            android:name="com.emokeys.app.AssistantActivity"
             android:exported="true"
             android:label="@string/emo_control_title"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
 
         <activity
-            android:name="com.banglakeys.app.robot.EmoBodyActivity"
+            android:name="com.emokeys.app.robot.EmoBodyActivity"
             android:exported="false"
             android:label="@string/emo_body_title"
             android:screenOrientation="portrait"
             android:theme="@style/Theme.EmoOpen" />
 
         <activity
-            android:name="com.banglakeys.app.robot.EmoLearningActivity"
+            android:name="com.emokeys.app.robot.EmoLearningActivity"
             android:exported="false"
             android:label="@string/emo_learning_title"
             android:theme="@style/Theme.EmoOpen"
             android:windowSoftInputMode="adjustResize" />
 
         <activity
-            android:name="com.banglakeys.app.CommandGuideActivity"
+            android:name="com.emokeys.app.CommandGuideActivity"
             android:exported="false"
             android:label="@string/command_guide_title"
             android:theme="@style/Theme.MyApplication"
             android:windowSoftInputMode="adjustResize" />
 
         <service
-            android:name="com.banglakeys.app.AssistantAccessibilityService"
+            android:name="com.emokeys.app.AssistantAccessibilityService"
             android:exported="false"
             android:label="@string/assistant_a11y_label"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
@@ -258,42 +258,42 @@
         </service>
 
         <service
-            android:name="com.banglakeys.app.AssistantListenerService"
+            android:name="com.emokeys.app.AssistantListenerService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
 
         <service
-            android:name="com.banglakeys.app.SecretClipboardMonitorService"
+            android:name="com.emokeys.app.SecretClipboardMonitorService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
         <activity
-            android:name="com.banglakeys.app.VoicePermissionActivity"
+            android:name="com.emokeys.app.VoicePermissionActivity"
             android:exported="false"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <activity
-            android:name="com.banglakeys.app.robot.RobotFaceDemoActivity"
+            android:name="com.emokeys.app.robot.RobotFaceDemoActivity"
             android:exported="false"
             android:label="@string/robot_face_demo_title"
             android:theme="@style/Theme.MyApplication" />
 
         <activity
-            android:name="com.banglakeys.app.SettingsActivity"
+            android:name="com.emokeys.app.SettingsActivity"
             android:exported="true"
             android:label="@string/settings_title"
             android:theme="@style/Theme.MyApplication"
             android:windowSoftInputMode="adjustResize" />
 
         <activity
-            android:name="com.banglakeys.app.SecretComposeActivity"
+            android:name="com.emokeys.app.SecretComposeActivity"
             android:exported="true"
             android:label="@string/secret_compose_label"
             android:theme="@style/Theme.MyApplication"
             android:windowSoftInputMode="adjustResize" />
 
         <service
-            android:name="com.banglakeys.app.BanglaIME"
+            android:name="com.emokeys.app.BanglaIME"
             android:exported="true"
             android:label="@string/ime_name"
             android:permission="android.permission.BIND_INPUT_METHOD">

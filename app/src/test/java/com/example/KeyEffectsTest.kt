@@ -1,11 +1,11 @@
 package com.example
 
-import com.banglakeys.app.EffectsConfig
-import com.banglakeys.app.KeyEffects
-import com.banglakeys.app.KeyStyle
-import com.banglakeys.app.KeyboardTheme
-import com.banglakeys.app.PerfRecorder
-import com.banglakeys.app.Themes
+import com.emokeys.app.EffectsConfig
+import com.emokeys.app.KeyEffects
+import com.emokeys.app.KeyStyle
+import com.emokeys.app.KeyboardTheme
+import com.emokeys.app.PerfRecorder
+import com.emokeys.app.Themes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

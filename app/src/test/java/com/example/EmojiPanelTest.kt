@@ -7,13 +7,13 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
-import com.banglakeys.app.EmojiCategory
-import com.banglakeys.app.EmojiPanelView
-import com.banglakeys.app.EmojiRepository
-import com.banglakeys.app.KeyType
-import com.banglakeys.app.KeyboardHostLayout
-import com.banglakeys.app.KeyboardView
-import com.banglakeys.app.Layouts
+import com.emokeys.app.EmojiCategory
+import com.emokeys.app.EmojiPanelView
+import com.emokeys.app.EmojiRepository
+import com.emokeys.app.KeyType
+import com.emokeys.app.KeyboardHostLayout
+import com.emokeys.app.KeyboardView
+import com.emokeys.app.Layouts
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -113,7 +113,7 @@ class EmojiPanelTest {
         assertTrue(keyboardHeight > 0)
 
         var emojiToggleFromKey = 0
-        kv.listener = object : com.banglakeys.app.KeyboardView.Listener {
+        kv.listener = object : com.emokeys.app.KeyboardView.Listener {
             override fun onText(text: String) {}
             override fun onDelete() {}
             override fun onEnter() {}

@@ -70,5 +70,5 @@
 ## কমান্ড কাজ না করলে
 
 - Toast-এ "বুঝিনি: ..." এলে — Recognizer যা শুনেছে সেটা দেখা যায়; ওই শব্দটা `has(...)` এ যোগ করুন।
-- "Accessibility চালু করুন" এলে — Settings > Accessibility তে BanglaKeys Assistant ON আছে কিনা দেখুন।
+- "Accessibility চালু করুন" এলে — Settings > Accessibility তে Emo Keys Assistant ON আছে কিনা দেখুন।
 - App খোলে না — "Display over other apps" permission দিন।

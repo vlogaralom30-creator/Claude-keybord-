@@ -1,4 +1,4 @@
-# BanglaKeys Assistant — App Flows ও কমান্ড গাইড
+# Emo Keys Assistant — App Flows ও কমান্ড গাইড
 
 এই গাইডে বাংলায় ধাপে ধাপে দেখানো হয়েছে কীভাবে:
 1. **`AppFlows.kt`**-এ নতুন একটি অ্যাপ যোগ করবেন (কোনো নতুন লজিক না লিখেই)।
@@ -10,7 +10,7 @@
 
 ## ১. `AppFlows.kt`-এ নতুন অ্যাপ যোগ (মাত্র ১টা Row)
 
-`app/src/main/java/com/banglakeys/app/AppFlows.kt` ফাইল খুলুন এবং `AppFlows.all` লিস্টের ভেতর একটা নতুন `AppFlow(...)` row কপি করে বসান।
+`app/src/main/java/com/emokeys/app/AppFlows.kt` ফাইল খুলুন এবং `AppFlows.all` লিস্টের ভেতর একটা নতুন `AppFlow(...)` row কপি করে বসান।
 
 ### উদাহরণ (ধরুন **Perplexity** বা **Viber** যোগ করবেন)
 
@@ -57,7 +57,7 @@ AppFlow(
 
 ## ৩. নতুন অ্যাপ ফোনে টেস্ট করার ধাপ
 
-1. ফোনে **BanglaKeys Assistant** অ্যাপ খুলে:
+1. ফোনে **Emo Keys Assistant** অ্যাপ খুলে:
    - ✅ **Accessibility** চালু আছে কিনা দেখুন (Android 13+ হলে আগে App info > ⋮ > *Allow restricted settings*)।
    - ✅ **Display over other apps** এবং **Microphone / Contacts** অনুমতি দেওয়া আছে কিনা দেখুন।
    - প্রয়োজনে **App-flow timeout** স্লাইডার (2–15 সেকেন্ড) বাড়িয়ে নিন যদি আপনার ফোন বা অ্যাপ খুলতে সময় নেয়।

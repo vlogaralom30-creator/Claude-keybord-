@@ -1,7 +1,7 @@
 package com.example
 
-import com.banglakeys.app.KeyType
-import com.banglakeys.app.Layouts
+import com.emokeys.app.KeyType
+import com.emokeys.app.Layouts
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -9,7 +9,7 @@ import org.junit.Test
 /** ?123 পেজে কিবোর্ড যেন না লাফায়/key না সরে — row সংখ্যা, সারিবদ্ধতা, নিচের সারি। */
 class SymbolsLayoutStabilityTest {
 
-    private fun total(row: List<com.banglakeys.app.Key>) = row.sumOf { it.weight.toDouble() }
+    private fun total(row: List<com.emokeys.app.Key>) = row.sumOf { it.weight.toDouble() }
 
     @Test fun `symbols and symbols2 have consistent four rows`() {
         assertEquals(4, Layouts.symbols(true, true).size)

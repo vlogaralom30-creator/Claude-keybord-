@@ -2,12 +2,12 @@ package com.example
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
-import com.banglakeys.app.AssistantConfig
-import com.banglakeys.app.AssistantPrefs
-import com.banglakeys.app.EmoKeyboardCoachHub
-import com.banglakeys.app.WebFeedCategory
-import com.banglakeys.app.WebFeedRepository
-import com.banglakeys.app.WebFeedSourceKind
+import com.emokeys.app.AssistantConfig
+import com.emokeys.app.AssistantPrefs
+import com.emokeys.app.EmoKeyboardCoachHub
+import com.emokeys.app.WebFeedCategory
+import com.emokeys.app.WebFeedRepository
+import com.emokeys.app.WebFeedSourceKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull

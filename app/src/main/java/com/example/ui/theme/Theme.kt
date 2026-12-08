@@ -12,9 +12,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import com.banglakeys.app.AppAppearancePrefs
-import com.banglakeys.app.Themes
-import com.banglakeys.app.robot.EmoForm
+import com.emokeys.app.AppAppearancePrefs
+import com.emokeys.app.Themes
+import com.emokeys.app.robot.EmoForm
 
 /**
  * Curated airy light-mode Material 3 ColorScheme specs harmonized to Soft Light Purple

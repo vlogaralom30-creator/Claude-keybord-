@@ -2,13 +2,13 @@ package com.example
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
-import com.banglakeys.app.AfkAutoChatAgent
-import com.banglakeys.app.AutoReplyIntelligence
-import com.banglakeys.app.ChatScreenInspector
-import com.banglakeys.app.GeminiCommandInterpreter
-import com.banglakeys.app.GeminiConfig
-import com.banglakeys.app.ScreenInspector
-import com.banglakeys.app.ThreadContextReader
+import com.emokeys.app.AfkAutoChatAgent
+import com.emokeys.app.AutoReplyIntelligence
+import com.emokeys.app.ChatScreenInspector
+import com.emokeys.app.GeminiCommandInterpreter
+import com.emokeys.app.GeminiConfig
+import com.emokeys.app.ScreenInspector
+import com.emokeys.app.ThreadContextReader
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -257,5 +257,159 @@ class SmartAutoReplyUpgradeTest {
         assertFalse(reloaded.scrollHistoryEnabled)
         assertEquals(AutoReplyIntelligence.MoodPreference.FUN, reloaded.moodPreference)
         assertEquals(AfkAutoChatAgent.AfkTone.BANGLA, reloaded.tone)
+    }
+
+    @Test
+    fun `imo accessibility layout with contentDescription bubbles, ancestor send icon, and open keyboard box detects cleanly`() {
+        val imoNodes = listOf(
+            ScreenInspector.UiNodeInfo(
+                id = 1, parentId = 0, text = "Nabil", isVisible = true,
+                left = 160, top = 70, right = 420, bottom = 140
+            ),
+            ScreenInspector.UiNodeInfo(
+                id = 2, parentId = 0, className = "androidx.recyclerview.widget.RecyclerView",
+                isVisible = true, isScrollable = true,
+                left = 0, top = 180, right = 1080, bottom = 920
+            ),
+            ScreenInspector.UiNodeInfo(
+                id = 3, parentId = 2, text = "",
+                contentDescription = "ajke class e jabi na?",
+                isVisible = true,
+                left = 36, top = 460, right = 540, bottom = 580
+            ),
+            // Input box sits around 45% height when the soft keyboard is open
+            ScreenInspector.UiNodeInfo(
+                id = 4, parentId = 0, className = "android.widget.EditText",
+                viewId = "com.imo.android.imoim:id/et_msg",
+                isEditable = true, isVisible = true,
+                left = 30, top = 960, right = 880, bottom = 1100
+            ),
+            // Clickable parent wrapper + inner non-clickable ImageView send icon
+            ScreenInspector.UiNodeInfo(
+                id = 5, parentId = 0, className = "android.widget.FrameLayout",
+                viewId = "com.imo.android.imoim:id/btn_send",
+                isClickable = true, isVisible = true,
+                left = 900, top = 960, right = 1050, bottom = 1100
+            ),
+            ScreenInspector.UiNodeInfo(
+                id = 6, parentId = 5, className = "android.widget.ImageView",
+                viewId = "com.imo.android.imoim:id/iv_send",
+                isClickable = false, isVisible = true,
+                left = 920, top = 980, right = 1030, bottom = 1080
+            )
+        )
+
+        val snap = ChatScreenInspector.inspect(
+            packageName = "com.imo.android.imoim",
+            nodes = imoNodes,
+            screenWidth = 1080,
+            screenHeight = 2280,
+            allowUniversalDetection = true
+        )
+        assertTrue(snap.isOpenChatThread)
+        assertTrue(snap.hasMessageInput)
+        assertEquals("imo", snap.profile?.key)
+        assertEquals("ajke class e jabi na?", snap.latestIncoming?.text)
+
+        val companionSend = ScreenInspector.findCompanionActionButton(
+            nodes = imoNodes,
+            inputNode = imoNodes[3],
+            actionHints = snap.profile!!.sendHints,
+            screenWidth = 1080
+        )
+        assertNotNull(companionSend)
+
+        val byHints = ScreenInspector.findBestByHints(
+            imoNodes,
+            listOf("iv_send", "btn_send"),
+            preferClickable = true
+        )
+        assertNotNull(byHints)
+    }
+
+    @Test
+    fun `afk status pill reflects live phases and error retry state`() {
+        val watching = AfkAutoChatAgent.AfkState(
+            enabled = true,
+            phase = AfkAutoChatAgent.AfkPhase.WATCHING,
+            preset = AfkAutoChatAgent.AwayReasonPreset.BUSY
+        )
+        assertTrue(watching.statusPillLabel(isBn = false).startsWith("●"))
+
+        val reading = watching.copy(phase = AfkAutoChatAgent.AfkPhase.READING_HISTORY)
+        assertEquals("●Reading", reading.statusPillLabel(isBn = false))
+        assertEquals("●পড়ছে", reading.statusPillLabel(isBn = true))
+
+        val waiting = watching.copy(phase = AfkAutoChatAgent.AfkPhase.WAITING_DELAY, countdownSec = 3)
+        assertEquals("●3s", waiting.statusPillLabel(isBn = false))
+
+        val thinking = watching.copy(phase = AfkAutoChatAgent.AfkPhase.THINKING_GEMINI)
+        assertEquals("●Typing", thinking.statusPillLabel(isBn = false))
+
+        val sending = watching.copy(phase = AfkAutoChatAgent.AfkPhase.SENDING)
+        assertEquals("●Sending", sending.statusPillLabel(isBn = false))
+
+        val errored = sending.copy(lastError = "Send missing", lastErrorStep = "Send")
+        assertEquals("! AFK·Retry", errored.statusPillLabel(isBn = false))
+        assertEquals("! AFK·রিট্রাই", errored.statusPillLabel(isBn = true))
+    }
+
+    @Test
+    fun `smart converter detects banglish vs bangla direction, builds spelling repair prompt, and converts both ways`() {
+        assertEquals(
+            GeminiCommandInterpreter.SmartConvertDirection.BANGLISH_TO_BANGLA,
+            GeminiCommandInterpreter.detectBanglishOrBanglaDirection("Oi Ajke ami school jabo na ree")
+        )
+        assertEquals(
+            GeminiCommandInterpreter.SmartConvertDirection.BANGLA_TO_BANGLISH,
+            GeminiCommandInterpreter.detectBanglishOrBanglaDirection("ওই আজকে আমি স্কুলে যাবো না রে")
+        )
+
+        val (bnPrimary, bnFallback) = GeminiCommandInterpreter.buildSmartConvertPayloads(
+            "Oi Ajke ami shcool jbo na ree",
+            GeminiCommandInterpreter.SmartConvertDirection.BANGLISH_TO_BANGLA
+        )
+        assertTrue(bnPrimary.contains("Fix Spelling"))
+        assertTrue(bnPrimary.contains("NATURAL BANGLA SCRIPT"))
+        assertTrue(bnPrimary.contains("thinkingConfig"))
+        assertFalse(bnFallback.contains("thinkingConfig"))
+
+        GeminiConfig.clearAllUserKeys(context)
+        GeminiConfig.addKey(context, "AIzaSySmartConvertTestKey1234", label = "ConvKey", makeActive = true)
+        val convertTransport = object : GeminiCommandInterpreter.Transport {
+            override fun postJson(url: String, jsonBody: String): GeminiCommandInterpreter.HttpResponse {
+                val reply = if (jsonBody.contains("BANGLISH_TO_BANGLA") || jsonBody.contains("NATURAL BANGLA SCRIPT")) {
+                    """{"repaired_source":"Oi ajke ami school jabo na re","converted":"ওই আজ ইস্কুল যাবো না রে"}"""
+                } else {
+                    """{"repaired_source":"ওই আজকে আমি স্কুলে যাবো না রে","converted":"Oi ajke ami school jabo na re"}"""
+                }
+                val escaped = org.json.JSONObject.quote(reply)
+                return GeminiCommandInterpreter.HttpResponse(
+                    200,
+                    """{"candidates":[{"content":{"parts":[{"text":$escaped}]}}]}"""
+                )
+            }
+
+            override fun get(url: String) = GeminiCommandInterpreter.HttpResponse(200, "{}")
+        }
+
+        val toBangla = GeminiCommandInterpreter.convertBanglishBanglaSmartWithAutoRouteSync(
+            ctx = context,
+            text = "Oi Ajke ami shcool jbo na ree",
+            transport = convertTransport
+        )
+        assertTrue(toBangla.ok)
+        assertEquals(GeminiCommandInterpreter.SmartConvertDirection.BANGLISH_TO_BANGLA, toBangla.direction)
+        assertEquals("ওই আজ ইস্কুল যাবো না রে", toBangla.convertedText)
+        assertEquals("Oi ajke ami school jabo na re", toBangla.repairedOriginal)
+
+        val toBanglish = GeminiCommandInterpreter.convertBanglishBanglaSmartWithAutoRouteSync(
+            ctx = context,
+            text = "ওই আজ ইস্কুল যাবো না রে",
+            transport = convertTransport
+        )
+        assertTrue(toBanglish.ok)
+        assertEquals(GeminiCommandInterpreter.SmartConvertDirection.BANGLA_TO_BANGLISH, toBanglish.direction)
+        assertEquals("Oi ajke ami school jabo na re", toBanglish.convertedText)
     }
 }

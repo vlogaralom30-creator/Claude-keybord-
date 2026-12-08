@@ -1,15 +1,15 @@
 package com.example
 
-import com.banglakeys.app.robot.AbilityTriggerResult
-import com.banglakeys.app.robot.EmoBodyState
-import com.banglakeys.app.robot.EmoBrainHub
-import com.banglakeys.app.robot.EmoForm
-import com.banglakeys.app.robot.EmoPersonality
-import com.banglakeys.app.robot.FaceId
-import com.banglakeys.app.robot.RobotBodyMotionEngine
-import com.banglakeys.app.robot.RobotBodyMove
-import com.banglakeys.app.robot.RobotBrain
-import com.banglakeys.app.robot.RobotEvent
+import com.emokeys.app.robot.AbilityTriggerResult
+import com.emokeys.app.robot.EmoBodyState
+import com.emokeys.app.robot.EmoBrainHub
+import com.emokeys.app.robot.EmoForm
+import com.emokeys.app.robot.EmoPersonality
+import com.emokeys.app.robot.FaceId
+import com.emokeys.app.robot.RobotBodyMotionEngine
+import com.emokeys.app.robot.RobotBodyMove
+import com.emokeys.app.robot.RobotBrain
+import com.emokeys.app.robot.RobotEvent
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

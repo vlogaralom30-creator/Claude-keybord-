@@ -11,19 +11,19 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
-import com.banglakeys.app.GlyphAlphabet
-import com.banglakeys.app.GlyphStyle
-import com.banglakeys.app.KeyType
-import com.banglakeys.app.KeyboardView
-import com.banglakeys.app.Layouts
-import com.banglakeys.app.LocalAesVault
-import com.banglakeys.app.NotepadClipboardPanelView
-import com.banglakeys.app.SecretCipher
-import com.banglakeys.app.SecretClipboardDetector
-import com.banglakeys.app.SecretComposeActivity
-import com.banglakeys.app.SecretConfig
-import com.banglakeys.app.SecretDecodeBannerView
-import com.banglakeys.app.SecretInvite
+import com.emokeys.app.GlyphAlphabet
+import com.emokeys.app.GlyphStyle
+import com.emokeys.app.KeyType
+import com.emokeys.app.KeyboardView
+import com.emokeys.app.Layouts
+import com.emokeys.app.LocalAesVault
+import com.emokeys.app.NotepadClipboardPanelView
+import com.emokeys.app.SecretCipher
+import com.emokeys.app.SecretClipboardDetector
+import com.emokeys.app.SecretComposeActivity
+import com.emokeys.app.SecretConfig
+import com.emokeys.app.SecretDecodeBannerView
+import com.emokeys.app.SecretInvite
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -182,7 +182,7 @@ class SecretFlowTest {
 
   @Test
   fun `quick action bar includes SECRET key and KeyboardView toggles secret mode`() {
-    assertTrue(com.banglakeys.app.KeyboardView.QuickAction.values().any { it.name == "SECRET" })
+    assertTrue(com.emokeys.app.KeyboardView.QuickAction.values().any { it.name == "SECRET" })
     assertEquals(10, Layouts.symbols(bnDigits = true, taka = true).first().size)
 
     val kv = KeyboardView(context)

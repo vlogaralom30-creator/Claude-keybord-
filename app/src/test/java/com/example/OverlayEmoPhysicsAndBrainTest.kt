@@ -1,15 +1,15 @@
 package com.example
 
-import com.banglakeys.app.robot.EmoOverlayPhysics
-import com.banglakeys.app.robot.EmoProp
-import com.banglakeys.app.robot.FaceId
-import com.banglakeys.app.robot.ForegroundAppCategory
-import com.banglakeys.app.robot.OverlayEnvironmentMonitor
-import com.banglakeys.app.robot.OverlayEnvironmentState
-import com.banglakeys.app.robot.OverlayNodeSignal
-import com.banglakeys.app.robot.PropSource
-import com.banglakeys.app.robot.RobotBrain
-import com.banglakeys.app.robot.RobotEvent
+import com.emokeys.app.robot.EmoOverlayPhysics
+import com.emokeys.app.robot.EmoProp
+import com.emokeys.app.robot.FaceId
+import com.emokeys.app.robot.ForegroundAppCategory
+import com.emokeys.app.robot.OverlayEnvironmentMonitor
+import com.emokeys.app.robot.OverlayEnvironmentState
+import com.emokeys.app.robot.OverlayNodeSignal
+import com.emokeys.app.robot.PropSource
+import com.emokeys.app.robot.RobotBrain
+import com.emokeys.app.robot.RobotEvent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals

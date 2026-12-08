@@ -7,10 +7,10 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import androidx.test.core.app.ApplicationProvider
-import com.banglakeys.app.AssistantPrefs
-import com.banglakeys.app.KeyboardView
-import com.banglakeys.app.Layouts
-import com.banglakeys.app.ToolDrawerStyle
+import com.emokeys.app.AssistantPrefs
+import com.emokeys.app.KeyboardView
+import com.emokeys.app.Layouts
+import com.emokeys.app.ToolDrawerStyle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull

@@ -4,10 +4,10 @@ import android.content.Context
 import android.view.View
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
-import com.banglakeys.app.SecretConfig
-import com.banglakeys.app.SecretDecodeBannerView
-import com.banglakeys.app.SetupGuidance
-import com.banglakeys.app.Translator
+import com.emokeys.app.SecretConfig
+import com.emokeys.app.SecretDecodeBannerView
+import com.emokeys.app.SetupGuidance
+import com.emokeys.app.Translator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull

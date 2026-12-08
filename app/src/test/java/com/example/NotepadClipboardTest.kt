@@ -9,11 +9,11 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.test.core.app.ApplicationProvider
-import com.banglakeys.app.ClipboardMemory
-import com.banglakeys.app.KeyboardView
-import com.banglakeys.app.Layouts
-import com.banglakeys.app.NotepadClipboardPanelView
-import com.banglakeys.app.Notes
+import com.emokeys.app.ClipboardMemory
+import com.emokeys.app.KeyboardView
+import com.emokeys.app.Layouts
+import com.emokeys.app.NotepadClipboardPanelView
+import com.emokeys.app.Notes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -62,7 +62,7 @@ class NotepadClipboardTest {
 
     @Test
     fun `panel keeps exact keyboard height without jump and dispatches pin edit remove actions`() {
-        val host = com.banglakeys.app.KeyboardHostLayout(context).apply {
+        val host = com.emokeys.app.KeyboardHostLayout(context).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT

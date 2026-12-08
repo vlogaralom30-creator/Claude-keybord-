@@ -15,7 +15,7 @@ The **EMO Companion** runs seamlessly across the keyboard (`KeyboardView`), **Fu
 
 Selecting any EMO theme in `ThemePicker.kt` automatically syncs **EMO Body Mode**, **Open Screen**, **Full-Screen Overlay**, and the active **Brain Personality** (`EmoBrainHub.syncPersonality`).
 
-## Core Modules (`com.banglakeys.app.robot`)
+## Core Modules (`com.emokeys.app.robot`)
 - **`RobotBrain.kt` & `RobotBodySkin.kt` (`EmoPersonality`):** Autonomous life-like brain with per-character personality traits (restlessness speed, preferred prop affinity, favorite mood pools, signature particle aura, and bilingual idle thoughts), circadian time-of-day weighting, and self-play prop sessions (`HEADPHONES`, `GUITAR`, `MIC`).
 - **`EmoRoamingOverlayController.kt`, `EmoOverlayPhysics.kt` & `OverlayEnvironmentMonitor.kt`:** Uses `SYSTEM_ALERT_WINDOW` (`WRAP_CONTENT`, non-focusable touch-passthrough overlay) so the active EMO steps out cleanly (leaving the keyboard canvas completely empty with a compact top-strip recall icon), bounces elastically inside screen & open-IME walls, dashes playfully away on quick pokes while allowing smooth dragging on steady holds, reacts to foreground app categories, and automatically parks in a non-intrusive top-left corner whenever video playback or calls are detected.
 - **`CosmicAndBotRenderers.kt`, `PastelPuffRenderers.kt` & `EmoCompanionRenderer`:** High-DPI zero-allocation Canvas renderers for all 9 EMO forms sharing `EmoPropRenderer` (Headphones, Mic, Guitar), `EmoParticles` (`STAR_BURST`, `HOLO_SCAN`, `FOX_EMBERS`, `MIST_HEARTS`, `CLOUD_PUFFS`), 40 expressions (`FaceId.kt`), 12 animated eye styles, and 16 spring poses.

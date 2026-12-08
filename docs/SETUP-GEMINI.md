@@ -1,4 +1,4 @@
-# BanglaKeys — Gemini Voice-Command Setup
+# Emo Keys — Gemini Voice-Command Setup
 
 ## এই zip-এ যা আছে
 
@@ -8,7 +8,7 @@ GeminiConfig.kt              -> key ফোনে local-এ সেভ রাখ�
 GeminiCommandInterpreter.kt  -> local parser "বুঝিনি" বললে Gemini-কে জিজ্ঞাসা করে
 ```
 
-**২টা updated ফাইল** (আপনার `BanglaKeys-voice-assistant-FIX.zip`-এর এই দুটোর
+**২টা updated ফাইল** (আপনার `EmoKeys-voice-assistant-FIX.zip`-এর এই দুটোর
 জায়গায় বসবে, বাকি ফাইল অপরিবর্তিত):
 ```
 AssistantListenerService.kt  -> আগের cut-off fix + Gemini fallback যোগ
@@ -23,7 +23,7 @@ AssistantActivity.kt         -> settings screen-এ Gemini key বসানো�
    translate-feature setup-এ যোগ করা থাকার কথা; না থাকলে
    `<uses-permission android:name="android.permission.INTERNET" />` যোগ করুন)।
 4. Build করে ফোনে ইনস্টল করুন।
-5. App খুলে "🤖 BanglaKeys Assistant" settings screen-এ গিয়ে নতুন (regenerate করা)
+5. App খুলে "🤖 Emo Keys Assistant" settings screen-এ গিয়ে নতুন (regenerate করা)
    Gemini API key পেস্ট করে "💾 Gemini key সেভ করুন" চাপুন।
 6. Key না দিলেও আগের মতোই সব কমান্ড কাজ করবে — শুধু "বুঝিনি"-গুলো আর বুঝবে না।
 

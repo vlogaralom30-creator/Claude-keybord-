@@ -1,8 +1,8 @@
 package com.example
 
-import com.banglakeys.app.KeyType
-import com.banglakeys.app.KeyboardLanguageMode
-import com.banglakeys.app.Layouts
+import com.emokeys.app.KeyType
+import com.emokeys.app.KeyboardLanguageMode
+import com.emokeys.app.Layouts
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

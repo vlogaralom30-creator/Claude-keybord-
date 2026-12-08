@@ -12,10 +12,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import com.banglakeys.app.AppLocale
-import com.banglakeys.app.BanglaKeysScreen
-import com.banglakeys.app.EmoAppOpenScreen
-import com.banglakeys.app.MainAppTab
+import com.emokeys.app.AppLocale
+import com.emokeys.app.BanglaKeysScreen
+import com.emokeys.app.EmoAppOpenScreen
+import com.emokeys.app.MainAppTab
 import com.example.ui.theme.BanglaKeysTheme
 
 class MainActivity : ComponentActivity() {
@@ -26,7 +26,7 @@ class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     AppLocale.refresh(this)
-    com.banglakeys.app.AppAppearancePrefs.refresh(this)
+    com.emokeys.app.AppAppearancePrefs.refresh(this)
     enableEdgeToEdge()
     val requestedTab = parseTab(intent)
     val openUpdates = intent?.getBooleanExtra(EXTRA_OPEN_UPDATES, false) == true

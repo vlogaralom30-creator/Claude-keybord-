@@ -1,6 +1,6 @@
 # Architecture Map (`EMO Keys v3.3`)
 
-## 1. Core Package Layout (`com.banglakeys.app`)
+## 1. Core Package Layout (`com.emokeys.app`)
 
 | Component | Responsibility |
 |---|---|
@@ -12,7 +12,7 @@
 | `AssistantActivity.kt`, `AssistantListenerService.kt`, `AssistantAccessibilityService.kt` | EMO Control Center (40 faces + 35 event testers), hands-free voice listener, and accessibility actions |
 | `CommandParser.kt`, `CommandExecutor.kt`, `CommandOverlayManager.kt` | Voice command parsing, execution, and side-edge floating EMO HUD |
 
-## 2. Live EMO Companion (`com.banglakeys.app.robot`)
+## 2. Live EMO Companion (`com.emokeys.app.robot`)
 
 | File | Responsibility |
 |---|---|
@@ -27,5 +27,5 @@
 
 ## 3. Build & Namespace Notes
 - Gradle `namespace` is `com.example` (`import com.example.R`, `import com.example.BuildConfig`).
-- Kotlin app package is `com.banglakeys.app`; `versionCode = 33`, `versionName = "3.3"`.
+- Kotlin app package is `com.emokeys.app`; `versionCode = 35`, `versionName = "3.5"`.
 - Sensitive preferences remain excluded from cloud backup (`backup_rules.xml`), and all standard typing stays 100% on-device.

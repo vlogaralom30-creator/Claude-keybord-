@@ -5,18 +5,18 @@ import android.media.AudioManager
 import android.view.View
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
-import com.banglakeys.app.AssistantPrefs
-import com.banglakeys.app.Command
-import com.banglakeys.app.CommandOverlayManager
-import com.banglakeys.app.GeminiCommandInterpreter
-import com.banglakeys.app.GeminiConfig
-import com.banglakeys.app.JarvisAudioSessionManager
-import com.banglakeys.app.JarvisConversationMemory
-import com.banglakeys.app.JarvisScreenContextBuilder
-import com.banglakeys.app.JarvisVoiceResponder
-import com.banglakeys.app.JarvisVoiceStyle
-import com.banglakeys.app.TaskPlanner
-import com.banglakeys.app.VoiceLangMode
+import com.emokeys.app.AssistantPrefs
+import com.emokeys.app.Command
+import com.emokeys.app.CommandOverlayManager
+import com.emokeys.app.GeminiCommandInterpreter
+import com.emokeys.app.GeminiConfig
+import com.emokeys.app.JarvisAudioSessionManager
+import com.emokeys.app.JarvisConversationMemory
+import com.emokeys.app.JarvisScreenContextBuilder
+import com.emokeys.app.JarvisVoiceResponder
+import com.emokeys.app.JarvisVoiceStyle
+import com.emokeys.app.TaskPlanner
+import com.emokeys.app.VoiceLangMode
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -322,7 +322,7 @@ class JarvisUpgradeSuiteTest {
 
     @Test
     fun voiceLoopPolicyPreventsSecondFlickerAndExitsFollowUpCalmly() {
-        val d1 = com.banglakeys.app.AssistantListenerService.VoiceLoopPolicy.evaluateError(
+        val d1 = com.emokeys.app.AssistantListenerService.VoiceLoopPolicy.evaluateError(
             error = android.speech.SpeechRecognizer.ERROR_NO_MATCH,
             isContinuousMode = true,
             wasPttSession = false,
@@ -335,7 +335,7 @@ class JarvisUpgradeSuiteTest {
         assertFalse(d1.exitToIdle)
         assertTrue("Expected >= 950ms delay, got ${d1.retryDelayMs}", d1.retryDelayMs >= 950L)
 
-        val d3 = com.banglakeys.app.AssistantListenerService.VoiceLoopPolicy.evaluateError(
+        val d3 = com.emokeys.app.AssistantListenerService.VoiceLoopPolicy.evaluateError(
             error = android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT,
             isContinuousMode = true,
             wasPttSession = false,
@@ -347,7 +347,7 @@ class JarvisUpgradeSuiteTest {
         assertFalse(d3.shouldDestroyRecognizer)
 
         // Push-to-Talk follow-up window retries once calmly then exits to idle without 35s flicker
-        val pttMiss1 = com.banglakeys.app.AssistantListenerService.VoiceLoopPolicy.evaluateError(
+        val pttMiss1 = com.emokeys.app.AssistantListenerService.VoiceLoopPolicy.evaluateError(
             error = android.speech.SpeechRecognizer.ERROR_NO_MATCH,
             isContinuousMode = false,
             wasPttSession = true,
@@ -359,7 +359,7 @@ class JarvisUpgradeSuiteTest {
         assertFalse(pttMiss1.exitToIdle)
         assertEquals(1, pttMiss1.nextSilentTimeoutStreak)
 
-        val pttMiss2 = com.banglakeys.app.AssistantListenerService.VoiceLoopPolicy.evaluateError(
+        val pttMiss2 = com.emokeys.app.AssistantListenerService.VoiceLoopPolicy.evaluateError(
             error = android.speech.SpeechRecognizer.ERROR_NO_MATCH,
             isContinuousMode = false,
             wasPttSession = true,
@@ -371,7 +371,7 @@ class JarvisUpgradeSuiteTest {
         assertTrue(pttMiss2.exitToIdle)
 
         // Single post-TTS BUSY error in PTT gets 1 clean recovery retry and recycles recognizer
-        val busyOnce = com.banglakeys.app.AssistantListenerService.VoiceLoopPolicy.evaluateError(
+        val busyOnce = com.emokeys.app.AssistantListenerService.VoiceLoopPolicy.evaluateError(
             error = android.speech.SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
             isContinuousMode = false,
             wasPttSession = true,

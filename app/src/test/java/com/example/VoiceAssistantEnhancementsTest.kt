@@ -2,16 +2,16 @@ package com.example
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
-import com.banglakeys.app.AssistantMemory
-import com.banglakeys.app.AssistantPrefs
-import com.banglakeys.app.Command
-import com.banglakeys.app.CommandCatalog
-import com.banglakeys.app.CommandParser
-import com.banglakeys.app.Dir
-import com.banglakeys.app.ScrollScale
-import com.banglakeys.app.SmartCommandResolver
-import com.banglakeys.app.robot.EmoBrainHub
-import com.banglakeys.app.robot.FaceId
+import com.emokeys.app.AssistantMemory
+import com.emokeys.app.AssistantPrefs
+import com.emokeys.app.Command
+import com.emokeys.app.CommandCatalog
+import com.emokeys.app.CommandParser
+import com.emokeys.app.Dir
+import com.emokeys.app.ScrollScale
+import com.emokeys.app.SmartCommandResolver
+import com.emokeys.app.robot.EmoBrainHub
+import com.emokeys.app.robot.FaceId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -71,28 +71,28 @@ class VoiceAssistantEnhancementsTest {
         assertEquals(Command.ChromeNavigate("cricket", isUrl = false), c2)
 
         val c3 = CommandParser.parse("new tab khulo")
-        assertEquals(Command.AppAction("chrome", com.banglakeys.app.AppActionType.NEW_TAB), c3)
+        assertEquals(Command.AppAction("chrome", com.emokeys.app.AppActionType.NEW_TAB), c3)
     }
 
     @Test
     fun `test youtube facebook tiktok comments and actions`() {
         val c1 = CommandParser.parse("youtube e comment koro darun")
         assertEquals(
-            Command.AppAction("youtube", com.banglakeys.app.AppActionType.COMMENT, "darun"),
+            Command.AppAction("youtube", com.emokeys.app.AppActionType.COMMENT, "darun"),
             c1
         )
 
         val c2 = CommandParser.parse("subscribe koro")
-        assertEquals(Command.AppAction("youtube", com.banglakeys.app.AppActionType.SUBSCRIBE), c2)
+        assertEquals(Command.AppAction("youtube", com.emokeys.app.AppActionType.SUBSCRIBE), c2)
 
         val c3 = CommandParser.parse("tiktok follow koro")
-        assertEquals(Command.AppAction("tiktok", com.banglakeys.app.AppActionType.FOLLOW), c3)
+        assertEquals(Command.AppAction("tiktok", com.emokeys.app.AppActionType.FOLLOW), c3)
 
         val c4 = CommandParser.parse("porer video")
         assertEquals(Command.MediaStep(next = true), c4)
 
         val c5 = CommandParser.parse("call kato")
-        assertEquals(Command.AppAction(null, com.banglakeys.app.AppActionType.END_CALL), c5)
+        assertEquals(Command.AppAction(null, com.emokeys.app.AppActionType.END_CALL), c5)
     }
 
     @Test

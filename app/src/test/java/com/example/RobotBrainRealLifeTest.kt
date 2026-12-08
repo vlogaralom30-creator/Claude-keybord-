@@ -1,11 +1,11 @@
 package com.example
 
-import com.banglakeys.app.robot.EmoForm
-import com.banglakeys.app.robot.EmoLifeActivity
-import com.banglakeys.app.robot.EmoProp
-import com.banglakeys.app.robot.PropSource
-import com.banglakeys.app.robot.RobotBrain
-import com.banglakeys.app.robot.RobotEvent
+import com.emokeys.app.robot.EmoForm
+import com.emokeys.app.robot.EmoLifeActivity
+import com.emokeys.app.robot.EmoProp
+import com.emokeys.app.robot.PropSource
+import com.emokeys.app.robot.RobotBrain
+import com.emokeys.app.robot.RobotEvent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals

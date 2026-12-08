@@ -1,8 +1,8 @@
 package com.example
 
-import com.banglakeys.app.GlyphAlphabet
-import com.banglakeys.app.GlyphStyle
-import com.banglakeys.app.SecretCipher
+import com.emokeys.app.GlyphAlphabet
+import com.emokeys.app.GlyphStyle
+import com.emokeys.app.SecretCipher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

@@ -2,7 +2,7 @@
 
 > **The all-in-one Bangla & English Android keyboard where a living 9-character EMO companion types with you, generates custom stickers on the fly, decodes secret encrypted chats, saves copied TikTok videos to your gallery, and keeps your privacy 100% on-device.**
 
-- **Package:** `com.banglakeys.app` (`com.aistudio.banglakeys.kbmqrx`)
+- **Package:** `com.emokeys.app` (`com.aistudio.emokeys.kbmqrx`)
 - **Current Build:** `v3.5` (`Build 35` — Feature-Expanded Edition)
 - **Languages:** Full English & বাংলা (Bangla) interface switcher across the app & keyboard
 - **Privacy Guarantee:** 100% on-device keystrokes, zero cloud keylogging, automatic password-field protection, and zero ad clutter

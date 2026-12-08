@@ -8,22 +8,22 @@ import android.graphics.Paint
 import android.view.View
 import android.widget.Button
 import androidx.test.core.app.ApplicationProvider
-import com.banglakeys.app.AssistantActivity
-import com.banglakeys.app.KeyboardView
-import com.banglakeys.app.Layouts
-import com.banglakeys.app.ThemeStore
-import com.banglakeys.app.Themes
-import com.banglakeys.app.robot.BlinkAnimator
-import com.banglakeys.app.robot.EmoBrainHub
-import com.banglakeys.app.robot.EmoForm
-import com.banglakeys.app.robot.EmoFrameAnimator
-import com.banglakeys.app.robot.FaceId
-import com.banglakeys.app.robot.FaceRenderer
-import com.banglakeys.app.robot.RobotBrain
-import com.banglakeys.app.robot.RobotEvent
-import com.banglakeys.app.robot.RobotFaceDemoActivity
-import com.banglakeys.app.robot.RobotFaceView
-import com.banglakeys.app.robot.TypingMoodTracker
+import com.emokeys.app.AssistantActivity
+import com.emokeys.app.KeyboardView
+import com.emokeys.app.Layouts
+import com.emokeys.app.ThemeStore
+import com.emokeys.app.Themes
+import com.emokeys.app.robot.BlinkAnimator
+import com.emokeys.app.robot.EmoBrainHub
+import com.emokeys.app.robot.EmoForm
+import com.emokeys.app.robot.EmoFrameAnimator
+import com.emokeys.app.robot.FaceId
+import com.emokeys.app.robot.FaceRenderer
+import com.emokeys.app.robot.RobotBrain
+import com.emokeys.app.robot.RobotEvent
+import com.emokeys.app.robot.RobotFaceDemoActivity
+import com.emokeys.app.robot.RobotFaceView
+import com.emokeys.app.robot.TypingMoodTracker
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -206,13 +206,13 @@ class RobotFaceTest {
 
     // Switching AppLocale to Bangla switches RobotBrain speech dynamically
     val ctx = ApplicationProvider.getApplicationContext<Context>()
-    com.banglakeys.app.AppLocale.set(ctx, com.banglakeys.app.AppLanguage.BN)
+    com.emokeys.app.AppLocale.set(ctx, com.emokeys.app.AppLanguage.BN)
     try {
       clock += 6_000L
       brain.handle(RobotEvent.Tap)
       assertEquals("হাই! 👋", brain.speechText)
     } finally {
-      com.banglakeys.app.AppLocale.set(ctx, com.banglakeys.app.AppLanguage.EN)
+      com.emokeys.app.AppLocale.set(ctx, com.emokeys.app.AppLanguage.EN)
     }
 
     // Reset restores initial state

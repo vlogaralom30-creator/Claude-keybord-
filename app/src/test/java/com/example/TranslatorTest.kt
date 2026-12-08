@@ -1,6 +1,6 @@
 package com.example
 
-import com.banglakeys.app.Translator
+import com.emokeys.app.Translator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue

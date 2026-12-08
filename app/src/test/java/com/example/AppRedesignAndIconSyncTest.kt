@@ -1,11 +1,11 @@
 package com.example
 
-import com.banglakeys.app.AppAppearanceState
-import com.banglakeys.app.KeySpacingMode
-import com.banglakeys.app.KeyboardSizingPrefs
-import com.banglakeys.app.LauncherIconController
-import com.banglakeys.app.Themes
-import com.banglakeys.app.robot.EmoForm
+import com.emokeys.app.AppAppearanceState
+import com.emokeys.app.KeySpacingMode
+import com.emokeys.app.KeyboardSizingPrefs
+import com.emokeys.app.LauncherIconController
+import com.emokeys.app.Themes
+import com.emokeys.app.robot.EmoForm
 import com.example.ui.theme.AppThemePalettes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -107,13 +107,13 @@ class AppRedesignAndIconSyncTest {
 
   @Test
   fun `text edit and number pad actions and key types are registered`() {
-    val actionNames = com.banglakeys.app.KeyboardView.QuickAction.entries.map { it.name }
+    val actionNames = com.emokeys.app.KeyboardView.QuickAction.entries.map { it.name }
     assertTrue(actionNames.contains("TEXT_EDIT"))
     assertTrue(actionNames.contains("NUMPAD"))
     assertTrue(actionNames.contains("EMOJI"))
     assertTrue(actionNames.contains("NOTEPAD"))
 
-    val keyTypes = com.banglakeys.app.KeyType.entries.map { it.name }
+    val keyTypes = com.emokeys.app.KeyType.entries.map { it.name }
     assertTrue(keyTypes.containsAll(listOf(
       "EDIT_LEFT", "EDIT_RIGHT", "EDIT_UP", "EDIT_DOWN",
       "EDIT_SELECT", "EDIT_SELECT_ALL", "EDIT_COPY", "EDIT_PASTE",
