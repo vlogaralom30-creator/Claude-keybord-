@@ -119,9 +119,37 @@ class ExpandableToolDrawerTest {
     val drawerBox = kv.drawerContainerRectForTest()
     assertFalse(drawerBox.isEmpty)
     assertTrue(drawerBox.bottom <= kv.stripExpandToggleRect().top + 4f)
-    assertEquals(8, kv.stripQuickActionRects().size)
+    val drawerActions = kv.stripQuickActionRects()
+    assertEquals(9, drawerActions.size)
+    val aiThemeRect = drawerActions[KeyboardView.QuickAction.AI_THEME]
+    assertNotNull(aiThemeRect)
 
-    // Tapping toggle again collapses back to original height
+    var aiThemeOpened = false
+    kv.listener = object : KeyboardView.Listener {
+      override fun onText(text: String) {}
+      override fun onDelete() {}
+      override fun onEnter() {}
+      override fun onSpace() {}
+      override fun onSpaceLongPress() {}
+      override fun onSwitchLang() {}
+      override fun onSymbols(mode: Int) {}
+      override fun onComposingTap() {}
+      override fun onFeedback() {}
+      override fun onSuggestionTap(word: String) {}
+      override fun onSnippet(text: String) {}
+      override fun onNotepad() {}
+      override fun onTranslate() {}
+      override fun onVoice() {}
+      override fun onAssistant() {}
+      override fun onAiThemeStudio() { aiThemeOpened = true }
+    }
+    tap(kv, aiThemeRect!!.centerX(), aiThemeRect.centerY())
+    assertTrue(aiThemeOpened)
+    assertFalse(kv.isToolDrawerExpanded())
+
+    // Re-open then tap toggle again to collapse back to original height
+    kv.setToolDrawerExpanded(true, animate = false)
+    measureAndLayout(kv)
     val movedToggle = kv.stripExpandToggleRect()
     tap(kv, movedToggle.centerX(), movedToggle.centerY())
     kv.setToolDrawerExpanded(false, animate = false)

@@ -30,9 +30,12 @@ class MainActivity : ComponentActivity() {
     enableEdgeToEdge()
     val requestedTab = parseTab(intent)
     val openUpdates = intent?.getBooleanExtra(EXTRA_OPEN_UPDATES, false) == true
+    val openAiThemeStudio = intent?.getBooleanExtra(EXTRA_OPEN_AI_THEME_STUDIO, false) == true
     setContent {
       BanglaKeysTheme {
-        var showOpenScreen by rememberSaveable { mutableStateOf(requestedTab == null && !openUpdates) }
+        var showOpenScreen by rememberSaveable {
+          mutableStateOf(requestedTab == null && !openUpdates && !openAiThemeStudio)
+        }
         Crossfade(
           targetState = showOpenScreen,
           animationSpec = tween(durationMillis = 320),
@@ -44,6 +47,7 @@ class MainActivity : ComponentActivity() {
             BanglaKeysScreen(
               initialTab = requestedTab ?: MainAppTab.HOME,
               openUpdates = openUpdates,
+              openAiThemeStudio = openAiThemeStudio,
             )
           }
         }
@@ -62,6 +66,7 @@ class MainActivity : ComponentActivity() {
   companion object {
     const val EXTRA_OPEN_TAB = "extra_open_tab"
     const val EXTRA_OPEN_UPDATES = "extra_open_updates"
+    const val EXTRA_OPEN_AI_THEME_STUDIO = "extra_open_ai_theme_studio"
     const val TAB_HOME = "HOME"
     const val TAB_THEMES = "THEMES"
     const val TAB_SIZE = "SIZE"

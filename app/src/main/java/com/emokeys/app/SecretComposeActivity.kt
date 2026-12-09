@@ -138,6 +138,7 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
 
   var contacts by remember { mutableStateOf(SecretConfig.getContacts(context)) }
   var activeContact by remember { mutableStateOf(SecretConfig.getActiveContact(context)) }
+  var usePinMode by remember { mutableStateOf(SecretConfig.isPinModeEnabled(context)) }
   var selectedStyle by remember { mutableStateOf(SecretConfig.getStyle(context)) }
   var clipboardServiceEnabled by remember { mutableStateOf(SecretConfig.clipboardMonitorEnabled(context)) }
   val clipboardServiceRunning by SecretClipboardMonitorService.running.collectAsState()
@@ -171,6 +172,7 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
     activeContact =
       if (storedActive != null && contacts.containsKey(storedActive)) storedActive
       else contacts.keys.firstOrNull()
+    usePinMode = SecretConfig.isPinModeEnabled(context)
     selectedStyle = SecretConfig.getStyle(context)
     clipboardServiceEnabled = SecretConfig.clipboardMonitorEnabled(context)
     autoDetect = SecretConfig.autoDetectEnabled(context)
@@ -276,9 +278,9 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
             )
             Text(
               text = if (isBn) {
-                "একই passphrase ছাড়া কেউ (মানুষ বা AI) secret লেখা পড়তে পারবে না। সব passphrase, draft ও local cache ফোনে AES-256-GCM ভল্টে এনক্রিপ্ট হয়ে থাকে।"
+                "ডিফল্ট মোডে নাম, PIN বা contact ছাড়াই যেকোনো EMO Keys ইউজার secret মেসেজ লিখতে ও ডিকোড করতে পারবে। চাইলে নিচে PIN যোগ করে শুধু নির্দিষ্ট জনের জন্য লকও করতে পারবেন।"
               } else {
-                "No one (human or AI) can read secret messages without the matching passphrase. All passphrases, drafts, and local cache stay encrypted in your phone's AES-256-GCM vault."
+                "By default, anyone with EMO Keys can write and decode secret messages without a name, PIN, or contact. Optionally switch to PIN Mode below for private passphrase-locked chats."
               },
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -437,7 +439,85 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
           }
         }
 
-        // 2. Contacts & Passphrases
+        // 1b. Secret Writing Mode (Open No-PIN Default vs Optional PIN)
+        ElevatedCard(
+          modifier = Modifier.fillMaxWidth().testTag("secret_mode_card"),
+          colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+          shape = RoundedCornerShape(20.dp),
+        ) {
+          Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            SecretSectionHeader(
+              icon = if (usePinMode && contacts.isNotEmpty()) Icons.Filled.Lock else Icons.Filled.LockOpen,
+              title = if (isBn) "Secret Mode ধরন (পিন ছাড়া / PIN)" else "Secret Mode (Open / PIN)",
+            )
+            FlowRow(
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              FilterChip(
+                selected = !usePinMode,
+                onClick = {
+                  usePinMode = false
+                  SecretConfig.setPinModeEnabled(context, false)
+                  scope.launch {
+                    snackbarHostState.showSnackbar(
+                      if (isBn) "🔓 পিন ছাড়া (Open EMO) মোড চালু হয়েছে"
+                      else "🔓 Open (No PIN) mode active"
+                    )
+                  }
+                },
+                label = {
+                  Text(if (isBn) "🔓 পিন ছাড়া (Default)" else "🔓 Open · No PIN (Default)")
+                },
+                modifier = Modifier.minimumInteractiveComponentSize().testTag("secret_mode_open_chip"),
+              )
+              FilterChip(
+                selected = usePinMode,
+                onClick = {
+                  usePinMode = true
+                  SecretConfig.setPinModeEnabled(context, true)
+                  scope.launch {
+                    snackbarHostState.showSnackbar(
+                      if (contacts.isEmpty()) {
+                        if (isBn) "🔒 নিচে একটি PIN/Passphrase যোগ করুন"
+                        else "🔒 Add a PIN/Passphrase below"
+                      } else {
+                        if (isBn) "🔒 PIN মোড চালু হয়েছে (${activeContact ?: contacts.keys.first()})"
+                        else "🔒 PIN mode active (${activeContact ?: contacts.keys.first()})"
+                      }
+                    )
+                  }
+                },
+                label = {
+                  Text(if (isBn) "🔒 PIN / Passphrase মোড" else "🔒 PIN / Passphrase Mode")
+                },
+                modifier = Modifier.minimumInteractiveComponentSize().testTag("secret_mode_pin_chip"),
+              )
+            }
+            Text(
+              text = if (!usePinMode) {
+                if (isBn) {
+                  "পিন ছাড়া মোড চালু — কিবোর্ডের 🔐 বাটনে চাপলেই নাম বা PIN ছাড়া সরাসরি মেসেজ লিখতে পারবেন এবং যেকোনো EMO Keys ব্যবহারকারী তা ডিকোড করতে পারবে।"
+                } else {
+                  "Open Mode is active — tap 🔐 on the keyboard to type secret messages without a PIN or contact; anyone using EMO Keys can decode them."
+                }
+              } else {
+                if (isBn) {
+                  "PIN মোড চালু — কেবল যাদের কাছে আপনার সেট করা PIN/Passphrase আছে, তারাই মেসেজ ডিকোড করতে পারবে।"
+                } else {
+                  "PIN Mode is active — only people with the matching PIN/Passphrase can decode your messages."
+                }
+              },
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
+
+        // 2. Contacts & Passphrases (Optional PIN protection)
         ElevatedCard(
           modifier = Modifier.fillMaxWidth(),
           colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -449,7 +529,7 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
           ) {
             SecretSectionHeader(
               icon = Icons.Filled.PersonAdd,
-              title = if (isBn) "Contact ও Passphrase" else "Contacts & Passphrases",
+              title = if (isBn) "ঐচ্ছিক PIN ও Contact ভল্ট" else "Optional PIN & Contacts",
             )
 
             if (contacts.isEmpty()) {
@@ -460,13 +540,11 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
               ) {
                 Text(
                   text = if (isBn) {
-                    "শুরু করার ধাপ:\n" +
-                      "১. নিচে Contact নাম ও একই Passphrase লিখে 'Save' চাপুন (অথবা বন্ধুর BKEY1 code পেস্ট করে 'Import' করুন)।\n" +
-                      "২. Contact সেভ হলেই কিবোর্ডের 🔐 বাটন কাজ করবে।"
+                    "পিন ছাড়া (Open) মোড ইতিমধ্যেই চালু আছে — কিছু সেট না করেও কিবোর্ডের 🔐 দিয়ে লিখতে পারবেন।\n" +
+                      "যদি নির্দিষ্ট কারো জন্য PIN দিয়ে লক করতে চান, নিচে PIN লিখে 'Save' চাপুন (নাম না দিলেও চলবে)।"
                   } else {
-                    "Getting started:\n" +
-                      "1. Enter a Contact name and Passphrase below and tap 'Save' (or paste a friend's BKEY1 code to 'Import').\n" +
-                      "2. Once a contact is saved, the 🔐 button on the keyboard unlocks."
+                    "Open (No PIN) mode is already active — you can tap 🔐 on the keyboard right away.\n" +
+                      "If you want extra privacy with a PIN, enter a PIN/Passphrase below and tap 'Save' (name is optional)."
                   },
                   style = MaterialTheme.typography.bodySmall,
                   color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -476,7 +554,7 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
             } else {
               Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 contacts.entries.forEachIndexed { index, (name, pass) ->
-                  val isActive = name == activeContact
+                  val isActive = usePinMode && name == activeContact
                   val fp = remember(pass) { SecretInvite.fingerprint(pass) }
                   Surface(
                     color = if (isActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
@@ -487,11 +565,13 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
                       Modifier.fillMaxWidth()
                         .clickable {
                           activeContact = name
+                          usePinMode = true
                           SecretConfig.setActiveContact(context, name)
+                          SecretConfig.setPinModeEnabled(context, true)
                           scope.launch {
                             snackbarHostState.showSnackbar(
-                              if (isBn) "এখন $name-এর জন্য encrypt হবে"
-                              else "Now encrypting for $name"
+                              if (isBn) "এখন $name (PIN)-এর জন্য encrypt হবে"
+                              else "Now encrypting for $name (PIN)"
                             )
                           }
                         }
@@ -573,7 +653,7 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
               onValueChange = { contactName = it },
               label = {
                 Text(
-                  if (isBn) "Contact নাম (যেমন: বন্ধু, পরিবার)" else "Contact Name (e.g., Friend, Family)"
+                  if (isBn) "নাম (ঐচ্ছিক, যেমন: বন্ধু)" else "Name (optional, e.g., Friend)"
                 )
               },
               singleLine = true,
@@ -584,7 +664,7 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
             OutlinedTextField(
               value = contactPass,
               onValueChange = { contactPass = it },
-              label = { Text("Secret Passphrase") },
+              label = { Text(if (isBn) "Secret PIN বা Passphrase" else "Secret PIN or Passphrase") },
               singleLine = true,
               visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
               trailingIcon = {
@@ -612,8 +692,8 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
                   showPass = true
                   scope.launch {
                     snackbarHostState.showSnackbar(
-                      if (isBn) "নতুন random code তৈরি হয়েছে — নাম দিয়ে Save করুন"
-                      else "New random code generated — enter a name and tap Save"
+                      if (isBn) "নতুন random code তৈরি হয়েছে — Save করুন"
+                      else "New random code generated — tap Save"
                     )
                   }
                 },
@@ -626,18 +706,19 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
               }
               Button(
                 onClick = {
-                  val n = contactName.trim()
                   val p = contactPass
-                  if (n.isBlank() || p.isBlank()) {
+                  if (p.isBlank()) {
                     scope.launch {
                       snackbarHostState.showSnackbar(
-                        if (isBn) "নাম ও passphrase দুটোই লিখুন" else "Enter both name and passphrase"
+                        if (isBn) "PIN বা Passphrase লিখুন" else "Enter a PIN or Passphrase"
                       )
                     }
                     return@Button
                   }
+                  val n = contactName.trim().ifBlank { "PIN ${contacts.size + 1}" }
                   SecretConfig.setContact(context, n, p)
                   SecretConfig.setActiveContact(context, n)
+                  SecretConfig.setPinModeEnabled(context, true)
                   SecretBannerStateHolder.detector(context).resetDeduplication()
                   scope.launch(Dispatchers.Default) { SecretCipher.warmUp(listOf(p)) }
                   contactName = ""
@@ -645,8 +726,8 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
                   reloadState()
                   scope.launch {
                     snackbarHostState.showSnackbar(
-                      if (isBn) "AES ভল্টে সেভ হয়েছে (${SecretInvite.fingerprint(p)})"
-                      else "Saved to AES Vault (${SecretInvite.fingerprint(p)})"
+                      if (isBn) "$n সেভ ও PIN মোড চালু হয়েছে (${SecretInvite.fingerprint(p)})"
+                      else "$n saved & PIN mode enabled (${SecretInvite.fingerprint(p)})"
                     )
                   }
                 },
@@ -709,6 +790,7 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
                 val resolvedName = contactName.trim().ifBlank { "Contact ${contacts.size + 1}" }
                 SecretConfig.setContact(context, resolvedName, pass)
                 SecretConfig.setActiveContact(context, resolvedName)
+                SecretConfig.setPinModeEnabled(context, true)
                 SecretBannerStateHolder.detector(context).resetDeduplication()
                 scope.launch(Dispatchers.Default) { SecretCipher.warmUp(listOf(pass)) }
                 contactName = ""
@@ -776,14 +858,18 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
               icon = Icons.Filled.Lock,
               title = if (isBn) "Encrypt ও Decrypt করুন" else "Encrypt & Decrypt",
             )
+            val manualTarget = SecretConfig.resolveOutgoingTarget(context)
             Text(
-              text = if (activeContact != null) {
-                if (isBn) "সক্রিয় প্রাপক: $activeContact" else "Active recipient: $activeContact"
-              } else {
-                if (isBn) "উপরে থেকে একটি contact বেছে নিন বা যোগ করুন" else "Select or add a contact above"
+              text = when (manualTarget) {
+                is SecretConfig.OutgoingTarget.OpenNoPin ->
+                  if (isBn) "সক্রিয় মোড: 🔓 Open (পিন ছাড়া · সব EMO Keys-এ ডিকোড হবে)"
+                  else "Active mode: 🔓 Open (No PIN · decodable by any EMO Keys user)"
+                is SecretConfig.OutgoingTarget.PinContact ->
+                  if (isBn) "সক্রিয় প্রাপক: 🔒 ${manualTarget.name} (PIN)"
+                  else "Active recipient: 🔒 ${manualTarget.name} (PIN)"
               },
               style = MaterialTheme.typography.labelLarge,
-              color = if (activeContact != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+              color = MaterialTheme.colorScheme.primary,
             )
 
             OutlinedTextField(
@@ -798,15 +884,11 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
             Button(
               enabled = !isBusy,
               onClick = {
-                val targetName = activeContact
-                val pass = targetName?.let { contacts[it] }
-                if (targetName == null || pass.isNullOrBlank()) {
-                  scope.launch {
-                    snackbarHostState.showSnackbar(
-                      if (isBn) "আগে একটি contact সেভ/সিলেক্ট করুন" else "Save or select a contact first"
-                    )
-                  }
-                  return@Button
+                val (targetName, pass) = when (val resolved = SecretConfig.resolveOutgoingTarget(context)) {
+                  is SecretConfig.OutgoingTarget.OpenNoPin ->
+                    SecretCipher.OPEN_SENDER_LABEL to SecretCipher.OPEN_MODE_PASSPHRASE
+                  is SecretConfig.OutgoingTarget.PinContact ->
+                    resolved.name to resolved.passphrase
                 }
                 val text = plainInput.trim()
                 if (text.isBlank()) return@Button
@@ -893,15 +975,6 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
             FilledTonalButton(
               enabled = !isBusy,
               onClick = {
-                if (contacts.isEmpty()) {
-                  scope.launch {
-                    snackbarHostState.showSnackbar(
-                      if (isBn) "আগে অন্তত একটি contact/passphrase সেভ করুন"
-                      else "Save at least one contact/passphrase first"
-                    )
-                  }
-                  return@FilledTonalButton
-                }
                 val rawCipher = cipherInput.trim()
                 if (rawCipher.isBlank()) return@FilledTonalButton
                 isBusy = true
@@ -909,20 +982,31 @@ fun SecretComposeScreen(onNavigateBack: () -> Unit) {
                   val cleanGlyph = GlyphAlphabet.extractGlyphRun(rawCipher) ?: rawCipher
                   val match = withContext(Dispatchers.Default) {
                     val bytes = GlyphAlphabet.decodeAny(rawCipher)
-                    bytes?.let { SecretCipher.decryptWithMatchingContact(it, contacts) }
+                    bytes?.let { SecretCipher.decryptSmart(it, contacts) }
                   }
                   if (match != null) {
                     val style = GlyphAlphabet.detectStyle(cleanGlyph) ?: GlyphStyle.RUNIC
-                    SecretConfig.saveSecretCacheEntry(context, match.first, match.second, cleanGlyph, style, isOutgoing = false)
-                    decodedSender = match.first
-                    decodedOutput = match.second
+                    SecretConfig.saveSecretCacheEntry(
+                      context,
+                      match.senderName,
+                      match.plainText,
+                      cleanGlyph,
+                      style,
+                      isOutgoing = false,
+                    )
+                    decodedSender = if (match.isOpenMode) {
+                      if (isBn) "পিন ছাড়া (EMO Open)" else "EMO Open (No PIN)"
+                    } else {
+                      match.senderName
+                    }
+                    decodedOutput = match.plainText
                     reloadState()
                   } else {
                     decodedSender = null
                     decodedOutput = if (isBn) {
-                      "পড়া গেল না — কোনো সেভ করা passphrase মিলছে না, বা লেখা অসম্পূর্ণ।"
+                      "পড়া গেল না — কোনো সেভ করা PIN/passphrase মিলছে না, বা লেখা অসম্পূর্ণ।"
                     } else {
-                      "Could not decrypt — no saved passphrase matched, or the text is incomplete."
+                      "Could not decrypt — no saved PIN/passphrase matched, or the text is incomplete."
                     }
                   }
                   isBusy = false

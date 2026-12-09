@@ -312,4 +312,59 @@ class SecretMessagingUnitTest {
     controller.destroy()
     assertFalse(SecretClipboardMonitorService.running.value)
   }
+
+  @Test
+  fun `default open no-pin secret mode works without contacts and cycles cleanly with optional pin contacts`() {
+    // Default mode has zero contacts and uses OpenNoPin
+    assertFalse(SecretConfig.isPinModeEnabled(context))
+    assertTrue(SecretConfig.resolveOutgoingTarget(context) is SecretConfig.OutgoingTarget.OpenNoPin)
+
+    val directExecutor = Executor { it.run() }
+    val detector = SecretClipboardDetector(
+      context = context,
+      workerExecutor = directExecutor,
+      mainExecutor = directExecutor,
+    )
+
+    // Any EMO Keys user can decode an Open No-PIN cipher even with 0 saved contacts
+    val openGlyph = GlyphAlphabet.encode(
+      SecretCipher.encryptOpen("পিন ছাড়াই ডিকোড হবে!"),
+      GlyphStyle.RUNIC
+    )
+    val results = ArrayList<SecretClipboardDetector.DetectionResult>()
+    detector.inspect(openGlyph) { results.add(it) }
+    assertEquals(1, results.size)
+    val decoded = results.first() as SecretClipboardDetector.DetectionResult.Decoded
+    assertTrue(decoded.isOpenMode)
+    assertEquals(SecretCipher.OPEN_SENDER_LABEL, decoded.senderName)
+    assertEquals("পিন ছাড়াই ডিকোড হবে!", decoded.plainText)
+
+    // Banner shows Open No-PIN badge and replies using OPEN_SENDER_LABEL
+    val banner = SecretDecodeBannerView(context)
+    var repliedTo: String? = null
+    banner.listener = object : SecretDecodeBannerView.Listener {
+      override fun onReplyClicked(senderName: String) { repliedTo = senderName }
+      override fun onCopyPlainClicked(plainText: String) {}
+      override fun onOpenVaultClicked() {}
+    }
+    banner.showDecoded(
+      senderName = decoded.senderName,
+      plainText = decoded.plainText,
+      cipherText = decoded.cipherText,
+      isOpenMode = true,
+    )
+    banner.findViewWithTag<View>("secret_banner_reply_btn").performClick()
+    assertEquals(SecretCipher.OPEN_SENDER_LABEL, repliedTo)
+
+    // Adding an optional PIN contact allows cycling OpenNoPin -> PinContact -> OpenNoPin
+    SecretConfig.setContact(context, "PIN 1", "1234")
+    val firstCycle = SecretConfig.cycleOutgoingTarget(context)
+    assertTrue(firstCycle is SecretConfig.OutgoingTarget.PinContact)
+    assertEquals("PIN 1", (firstCycle as SecretConfig.OutgoingTarget.PinContact).name)
+    assertTrue(SecretConfig.isPinModeEnabled(context))
+
+    val secondCycle = SecretConfig.cycleOutgoingTarget(context)
+    assertTrue(secondCycle is SecretConfig.OutgoingTarget.OpenNoPin)
+    assertFalse(SecretConfig.isPinModeEnabled(context))
+  }
 }

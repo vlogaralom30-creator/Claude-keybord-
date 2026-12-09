@@ -225,7 +225,6 @@ class AssistantAccessibilityService : AccessibilityService() {
     private fun scanForSecretText() {
         if (!SecretConfig.autoDetectEnabled(this)) return
         val contacts = SecretConfig.getContacts(this)
-        if (contacts.isEmpty()) return
 
         val root = activeAppRootNode() ?: return
         val candidates = ArrayList<Pair<String, Rect>>()
@@ -258,14 +257,14 @@ class AssistantAccessibilityService : AccessibilityService() {
         decoding = true
         Thread {
             val bytes = GlyphAlphabet.decodeAny(glyphText)
-            val matched = bytes?.let { SecretCipher.decryptWithMatchingContact(it, contacts) }
+            val matched = bytes?.let { SecretCipher.decryptSmart(it, contacts) }
             if (matched != null) {
                 val cleanGlyph = GlyphAlphabet.extractGlyphRun(glyphText) ?: glyphText
                 val style = GlyphAlphabet.detectStyle(cleanGlyph) ?: GlyphStyle.RUNIC
                 SecretConfig.saveSecretCacheEntry(
                     ctx = this,
-                    contactName = matched.first,
-                    plainText = matched.second,
+                    contactName = matched.senderName,
+                    plainText = matched.plainText,
                     glyphText = cleanGlyph,
                     style = style,
                     isOutgoing = false
@@ -275,7 +274,8 @@ class AssistantAccessibilityService : AccessibilityService() {
                 decoding = false
                 if (matched != null) {
                     lastShownGlyph = glyphText
-                    showSecretBubble("${matched.first}: ${matched.second}", anchorRect)
+                    val prefix = if (matched.isOpenMode) "🔓 " else "${matched.senderName}: "
+                    showSecretBubble("$prefix${matched.plainText}", anchorRect)
                 }
             }
         }.start()

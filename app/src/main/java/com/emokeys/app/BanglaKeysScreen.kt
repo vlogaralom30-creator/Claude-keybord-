@@ -78,6 +78,7 @@ fun BanglaKeysScreen(
   modifier: Modifier = Modifier,
   initialTab: MainAppTab = MainAppTab.HOME,
   openUpdates: Boolean = false,
+  openAiThemeStudio: Boolean = false,
 ) {
   val context = LocalContext.current
   val snackbarHostState = remember { SnackbarHostState() }
@@ -86,6 +87,7 @@ fun BanglaKeysScreen(
 
   var activeTab by rememberSaveable { mutableStateOf(initialTab) }
   var showTour by rememberSaveable { mutableStateOf(!AppAppearancePrefs.isTourCompleted(context)) }
+  var triggerAiThemeStudio by rememberSaveable { mutableStateOf(openAiThemeStudio) }
 
   var imeStatus by remember { mutableStateOf(checkImeStatus(context)) }
   var assistantReady by remember { mutableStateOf(AssistantSetup.isReady(context)) }
@@ -199,6 +201,10 @@ fun BanglaKeysScreen(
                 onMicPermissionResult = { micGranted = it },
                 onThemeVersionBump = { themeVersion++ },
                 onNavigateToThemes = { activeTab = MainAppTab.THEMES },
+                onOpenAiThemeStudio = {
+                  activeTab = MainAppTab.THEMES
+                  triggerAiThemeStudio = true
+                },
                 onShowSnackbar = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
               )
               MainAppTab.THEMES -> ThemesTabContent(
@@ -207,6 +213,8 @@ fun BanglaKeysScreen(
                 refreshKey = themeVersion + appLanguage.ordinal * 1000,
                 onChanged = { themeVersion++ },
                 onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+                openAiThemeStudio = triggerAiThemeStudio,
+                onAiThemeStudioConsumed = { triggerAiThemeStudio = false },
               )
               MainAppTab.SIZE -> SizeTabContent(
                 isBn = isBn,

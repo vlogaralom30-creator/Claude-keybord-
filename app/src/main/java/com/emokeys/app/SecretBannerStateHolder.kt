@@ -26,6 +26,7 @@ object SecretBannerStateHolder {
             val cipherText: String,
             val style: GlyphStyle,
             val expiresAtMs: Long,
+            val isOpenMode: Boolean = false,
         ) : BannerEvent()
 
         data class Unrecognized(
@@ -63,6 +64,7 @@ object SecretBannerStateHolder {
                 cipherText = result.cipherText,
                 style = result.style,
                 expiresAtMs = nowMs + SecretDecodeBannerView.DEFAULT_AUTO_HIDE_MS,
+                isOpenMode = result.isOpenMode,
             )
             is SecretClipboardDetector.DetectionResult.Unrecognized -> BannerEvent.Unrecognized(
                 id = nextId,

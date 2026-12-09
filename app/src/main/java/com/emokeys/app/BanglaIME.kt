@@ -160,8 +160,14 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
             override fun onReplyClicked(senderName: String) {
                 renderedBannerSignature = ""
                 SecretBannerStateHolder.dismiss()
-                SecretConfig.setActiveContact(this@BanglaIME, senderName)
-                enterSecretModeFor(senderName)
+                if (senderName == SecretCipher.OPEN_SENDER_LABEL) {
+                    SecretConfig.setPinModeEnabled(this@BanglaIME, false)
+                    enterSecretModeFor(SecretCipher.OPEN_SENDER_LABEL)
+                } else {
+                    SecretConfig.setActiveContact(this@BanglaIME, senderName)
+                    SecretConfig.setPinModeEnabled(this@BanglaIME, true)
+                    enterSecretModeFor(senderName)
+                }
                 host?.setMode(KeyboardHostLayout.HostMode.KEYBOARD)
             }
 
@@ -1456,6 +1462,7 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
                         plainText = event.plainText,
                         cipherText = event.cipherText,
                         durationMs = remaining,
+                        isOpenMode = event.isOpenMode,
                     )
                 }
                 return
@@ -1521,22 +1528,26 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
 
     override fun onSecretToggle() {
         commitComposing()
-        val contacts = SecretConfig.getContacts(this)
 
         if (!secretMode) {
-            val guide = SetupGuidance.secretGuide(this)
-            if (guide != null) {
-                secretMode = false
-                kv?.setSecretMode(false)
-                kv?.setComposing("")
-                if (AssistantPrefs.emoKeyboardCoachEnabled(this)) {
-                    EmoKeyboardCoachHub.reportMissingSetting(EmoKeyboardCoachHub.MissingSettingKind.SECRET_SETUP)
+            if (SecretConfig.isPinModeEnabled(this) && SecretConfig.getContacts(this).isEmpty()) {
+                val guide = SetupGuidance.secretGuide(this)
+                if (guide != null) {
+                    secretMode = false
+                    kv?.setSecretMode(false)
+                    kv?.setComposing("")
+                    if (AssistantPrefs.emoKeyboardCoachEnabled(this)) {
+                        EmoKeyboardCoachHub.reportMissingSetting(EmoKeyboardCoachHub.MissingSettingKind.SECRET_SETUP)
+                    }
+                    showGuideBanner(guide)
+                    return
                 }
-                showGuideBanner(guide)
-                return
             }
-            val targetName = secretTarget()?.first ?: contacts.keys.first()
-            enterSecretModeFor(targetName)
+            val label = when (val target = SecretConfig.resolveOutgoingTarget(this)) {
+                is SecretConfig.OutgoingTarget.OpenNoPin -> SecretCipher.OPEN_SENDER_LABEL
+                is SecretConfig.OutgoingTarget.PinContact -> target.name
+            }
+            enterSecretModeFor(label)
             checkClipboardForSecretAndMedia(force = false)
         } else {
             onSecretCancel()
@@ -1546,24 +1557,36 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
     override fun onSecretContactCycle() {
         if (!secretMode) return
         val contacts = SecretConfig.getContacts(this)
-        if (contacts.size <= 1) {
+        if (contacts.isEmpty()) {
             Toast.makeText(
                 this,
-                AppLocale.pick(this, "Only one contact is saved", "একটি মাত্র contact সেভ আছে"),
+                AppLocale.pick(
+                    this,
+                    "🔓 Open mode active (no PIN). Add optional PINs in Secret Vault.",
+                    "🔓 পিন ছাড়া মোড চালু আছে — চাইলে Secret Vault-এ PIN যোগ করতে পারেন"
+                ),
                 Toast.LENGTH_SHORT
             ).show()
             return
         }
-        val names = contacts.keys.toList()
-        val cur = secretTarget()?.first
-        val next = names[(names.indexOf(cur) + 1).mod(names.size)]
-        SecretConfig.setActiveContact(this, next)
-        kv?.setSecretMode(true, next)
-        Toast.makeText(
-            this,
-            AppLocale.pick(this, "🔐 Active contact: $next", "🔐 এখন: $next-এর জন্য"),
-            Toast.LENGTH_SHORT
-        ).show()
+        when (val nextTarget = SecretConfig.cycleOutgoingTarget(this)) {
+            is SecretConfig.OutgoingTarget.OpenNoPin -> {
+                kv?.setSecretMode(true, SecretCipher.OPEN_SENDER_LABEL)
+                Toast.makeText(
+                    this,
+                    AppLocale.pick(this, "🔓 Open Mode (no PIN)", "🔓 পিন ছাড়া (সব EMO Keys-এ খুলবে)"),
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            is SecretConfig.OutgoingTarget.PinContact -> {
+                kv?.setSecretMode(true, nextTarget.name)
+                Toast.makeText(
+                    this,
+                    AppLocale.pick(this, "🔐 PIN Contact: ${nextTarget.name}", "🔐 এখন PIN: ${nextTarget.name}"),
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
     }
 
     override fun onSecretCancel() {
@@ -1586,20 +1609,12 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
         refreshStrip()
         if (text.isBlank()) return
 
-        val target = secretTarget()
-        if (target == null) {
-            Toast.makeText(
-                this,
-                AppLocale.pick(
-                    this,
-                    "Save a contact and passphrase in Secret Message first",
-                    "আগে Secret Message screen-এ contact/passphrase সেভ করুন"
-                ),
-                Toast.LENGTH_LONG
-            ).show()
-            return
+        val (name, passphrase, isOpenMode) = when (val target = SecretConfig.resolveOutgoingTarget(this)) {
+            is SecretConfig.OutgoingTarget.OpenNoPin ->
+                Triple(SecretCipher.OPEN_SENDER_LABEL, SecretCipher.OPEN_MODE_PASSPHRASE, true)
+            is SecretConfig.OutgoingTarget.PinContact ->
+                Triple(target.name, target.passphrase, false)
         }
-        val (name, passphrase) = target
         val style = SecretConfig.getStyle(this)
         val glyph = try {
             GlyphAlphabet.encode(SecretCipher.encrypt(text, passphrase), style)
@@ -1637,7 +1652,15 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
         } else {
             Toast.makeText(
                 this,
-                AppLocale.pick(this, "🔒 Encrypted for $name", "🔒 $name-এর জন্য encrypt হয়ে বসেছে"),
+                if (isOpenMode) {
+                    AppLocale.pick(
+                        this,
+                        "🔓 Secret sent (Open EMO — no PIN)",
+                        "🔓 পিন ছাড়া secret লেখা হয়েছে (যেকোনো EMO Keys-এ ডিকোড হবে)"
+                    )
+                } else {
+                    AppLocale.pick(this, "🔒 Encrypted for $name", "🔒 $name-এর জন্য encrypt হয়ে বসেছে")
+                },
                 Toast.LENGTH_SHORT
             ).show()
         }
@@ -2013,6 +2036,16 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
             "✨ ${style.label(AppLocale.isBangla(this))}",
             Toast.LENGTH_SHORT,
         ).show()
+    }
+
+    override fun onAiThemeStudio() {
+        kv?.setToolDrawerExpanded(false, animate = false)
+        val intent = Intent(this, com.example.MainActivity::class.java).apply {
+            putExtra(com.example.MainActivity.EXTRA_OPEN_TAB, com.example.MainActivity.TAB_THEMES)
+            putExtra(com.example.MainActivity.EXTRA_OPEN_AI_THEME_STUDIO, true)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        }
+        startActivity(intent)
     }
 
     override fun onVoice() {

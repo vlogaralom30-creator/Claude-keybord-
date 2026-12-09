@@ -25,8 +25,14 @@ object SecretConfig {
 
     private const val KEY_STYLE = "style"
     private const val KEY_AUTODETECT = "autodetect"
+    private const val KEY_USE_PIN_MODE = "use_pin_mode"
     private const val DEFAULT_CONTACT = "Default"
     private const val MAX_CACHE_ITEMS = 25
+
+    sealed class OutgoingTarget {
+        object OpenNoPin : OutgoingTarget()
+        data class PinContact(val name: String, val passphrase: String) : OutgoingTarget()
+    }
 
     data class SecretCacheEntry(
         val id: String,
@@ -138,6 +144,65 @@ object SecretConfig {
     fun allPassphrases(ctx: Context): List<String> = getContacts(ctx).values.toList()
 
     fun hasAnyPassphrase(ctx: Context): Boolean = getContacts(ctx).isNotEmpty()
+
+    /**
+     * ডিফল্ট false = Open (পিন/কন্ট্যাক্ট ছাড়া) মোড; যেকোনো EMO Keys ইউজার ডিকোড করতে পারবে।
+     * true হলে সেভ করা PIN / Contact দিয়ে প্রাইভেট এনক্রিপ্ট হয়।
+     */
+    fun isPinModeEnabled(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_USE_PIN_MODE, false)
+
+    fun setPinModeEnabled(ctx: Context, enabled: Boolean) {
+        prefs(ctx).edit().putBoolean(KEY_USE_PIN_MODE, enabled).apply()
+    }
+
+    /**
+     * বর্তমানে পাঠানোর জন্য কোন মোড ব্যবহৃত হবে (ডিফল্ট: OpenNoPin)।
+     * PIN মোড চালু থাকলে ও contact থাকলে PinContact; নইলে OpenNoPin।
+     */
+    fun resolveOutgoingTarget(ctx: Context): OutgoingTarget {
+        if (!isPinModeEnabled(ctx)) return OutgoingTarget.OpenNoPin
+        val contacts = getContacts(ctx)
+        if (contacts.isEmpty()) return OutgoingTarget.OpenNoPin
+        val active = getActiveContact(ctx)
+        val pass = active?.let { contacts[it] }
+        return if (active != null && pass != null) {
+            OutgoingTarget.PinContact(active, pass)
+        } else {
+            contacts.entries.first().let { OutgoingTarget.PinContact(it.key, it.value) }
+        }
+    }
+
+    /**
+     * কিবোর্ড স্ট্রিপে ট্যাপ করলে Open (No PIN) ↔ সেভ করা PIN/Contact-এর মধ্যে সাইকেল করে।
+     */
+    fun cycleOutgoingTarget(ctx: Context): OutgoingTarget {
+        val contacts = getContacts(ctx)
+        if (contacts.isEmpty()) {
+            setPinModeEnabled(ctx, false)
+            return OutgoingTarget.OpenNoPin
+        }
+        val names = contacts.keys.toList()
+        return when (val current = resolveOutgoingTarget(ctx)) {
+            is OutgoingTarget.OpenNoPin -> {
+                val first = names.first()
+                setActiveContact(ctx, first)
+                setPinModeEnabled(ctx, true)
+                OutgoingTarget.PinContact(first, contacts.getValue(first))
+            }
+            is OutgoingTarget.PinContact -> {
+                val idx = names.indexOf(current.name)
+                if (idx < 0 || idx + 1 >= names.size) {
+                    setPinModeEnabled(ctx, false)
+                    OutgoingTarget.OpenNoPin
+                } else {
+                    val next = names[idx + 1]
+                    setActiveContact(ctx, next)
+                    setPinModeEnabled(ctx, true)
+                    OutgoingTarget.PinContact(next, contacts.getValue(next))
+                }
+            }
+        }
+    }
 
     // ---------------------------------------------------------- encrypted message cache & draft
 

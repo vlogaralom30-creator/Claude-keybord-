@@ -6,7 +6,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,13 +15,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.HorizontalDivider
@@ -33,9 +32,13 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,17 +60,109 @@ fun ThemesTabContent(
   refreshKey: Int,
   onChanged: () -> Unit,
   onShowMessage: (String) -> Unit,
+  openAiThemeStudio: Boolean = false,
+  onAiThemeStudioConsumed: () -> Unit = {},
 ) {
   val ctx = LocalContext.current
-  val resolvedTheme = remember(refreshKey, appearance.activeThemeId) { ThemeStore.resolve(ctx) }
+  var localRefresh by remember { mutableIntStateOf(0) }
+  val effectiveRefreshKey = refreshKey + localRefresh
+  val resolvedTheme = remember(effectiveRefreshKey, appearance.activeThemeId) { ThemeStore.resolve(ctx) }
+  val savedAiCount = remember(effectiveRefreshKey) { AiThemeStore.listThemes(ctx).size }
   val activeIconVariant = remember(appearance) { LauncherIconController.resolveDesiredVariant(appearance) }
   val pendingIconKey by LauncherIconController.pendingVariantKey.collectAsState()
   val hasPendingExitUpdate = pendingIconKey != null || LauncherIconController.hasPendingUpdate(ctx, activeIconVariant)
+
+  var showAiStudio by remember { mutableStateOf(false) }
+  var editingAiTheme by remember { mutableStateOf<AiGeneratedTheme?>(null) }
+
+  LaunchedEffect(openAiThemeStudio) {
+    if (openAiThemeStudio) {
+      editingAiTheme = null
+      showAiStudio = true
+      onAiThemeStudioConsumed()
+    }
+  }
 
   Column(
     verticalArrangement = Arrangement.spacedBy(14.dp),
     modifier = Modifier.fillMaxWidth().testTag("themes_tab_content"),
   ) {
+    ElevatedCard(
+      modifier = Modifier.fillMaxWidth().testTag("ai_theme_generator_card"),
+      colors = CardDefaults.elevatedCardColors(
+        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+      ),
+      shape = RoundedCornerShape(22.dp),
+    ) {
+      Column(
+        modifier = Modifier.padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          SectionTitle(
+            icon = Icons.Filled.AutoAwesome,
+            title = if (isBn) "✨ AI থিম জেনারেটর" else "✨ AI Theme Generator",
+          )
+          Surface(
+            color = MaterialTheme.colorScheme.primary,
+            shape = RoundedCornerShape(99.dp),
+          ) {
+            Text(
+              text = if (isBn) "$savedAiCount টি সেভড" else "$savedAiCount saved",
+              style = MaterialTheme.typography.labelSmall,
+              fontWeight = FontWeight.SemiBold,
+              color = MaterialTheme.colorScheme.onPrimary,
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+          }
+        }
+        Text(
+          text = if (isBn) {
+            "পছন্দের রঙ, স্টাইল, অ্যানিমেটেড ওয়ালপেপার, ট্যাপ ইফেক্ট ও লেআউট লিখে AI দিয়ে একদম নতুন কিবোর্ড থিম বানান ও এডিট করুন।"
+          } else {
+            "Describe any mood, colors, key style, animated canvas wallpaper, or layout — Gemini designs and lets you fine-tune it live."
+          },
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Button(
+          onClick = {
+            editingAiTheme = null
+            showAiStudio = true
+          },
+          shape = RoundedCornerShape(14.dp),
+          modifier = Modifier
+            .fillMaxWidth()
+            .minimumInteractiveComponentSize()
+            .testTag("ai_theme_generator_open_btn"),
+        ) {
+          Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+          Spacer(modifier = Modifier.size(8.dp))
+          Text(if (isBn) "নতুন AI থিম তৈরি করুন" else "Create Custom AI Theme")
+        }
+      }
+    }
+
+    ThemePickerCard(
+      refreshKey = effectiveRefreshKey,
+      onChanged = onChanged,
+      onOpenAiStudio = { existing ->
+        editingAiTheme = existing
+        showAiStudio = true
+      },
+    )
+
+    LiveWallpaperStudioCard(
+      isBn = isBn,
+      refreshKey = effectiveRefreshKey,
+      onChanged = onChanged,
+      onShowMessage = onShowMessage,
+    )
+
     ElevatedCard(
       modifier = Modifier.fillMaxWidth().testTag("app_theme_icon_sync_card"),
       colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -202,64 +297,85 @@ fun ThemesTabContent(
           )
         }
 
-        Row(
-          modifier = Modifier.horizontalScroll(rememberScrollState()),
-          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        Column(
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+          modifier = Modifier.fillMaxWidth().testTag("launcher_icon_grid_2col"),
         ) {
-          LauncherIconController.IconVariant.entries.forEach { variant ->
-            val selected = activeIconVariant == variant
-            Surface(
-              color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
-              shape = RoundedCornerShape(16.dp),
-              border = BorderStroke(
-                width = if (selected) 2.dp else 1.dp,
-                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-              ),
-              modifier = Modifier
-                .width(86.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .clickable {
-                  AppAppearancePrefs.setSyncAppIconWithEmo(ctx, false, applyIconNow = false)
-                  AppAppearancePrefs.setManualIconKey(ctx, variant.key, applyIconNow = true)
-                  if (AssistantPrefs.emoVoiceSfxEnabled(ctx)) {
-                    EmoSoundSynth.play(EmoTone.HAPPY_CHIRP)
-                  }
-                  EmoBrainHub.triggerTapHop()
-                  Toast.makeText(
-                    ctx,
-                    if (isBn) "আইকন সেভ হয়েছে: ${variant.label(true)} — বের হলেই আপডেট হবে"
-                    else "Saved ${variant.label(false)} — home icon will update when you exit",
-                    Toast.LENGTH_SHORT
-                  ).show()
-                  onChanged()
-                }
-                .testTag("launcher_icon_variant_${variant.key.lowercase()}"),
+          LauncherIconController.IconVariant.entries.toList().chunked(2).forEach { pair ->
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-              Column(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-              ) {
-                Box(
+              pair.forEach { variant ->
+                val selected = activeIconVariant == variant
+                Surface(
+                  color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                  shape = RoundedCornerShape(14.dp),
+                  border = BorderStroke(
+                    width = if (selected) 2.dp else 1.dp,
+                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                  ),
                   modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(Color(variant.previewBgHex)),
-                  contentAlignment = Alignment.Center,
+                    .weight(1f)
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable {
+                      AppAppearancePrefs.setSyncAppIconWithEmo(ctx, false, applyIconNow = false)
+                      AppAppearancePrefs.setManualIconKey(ctx, variant.key, applyIconNow = true)
+                      if (AssistantPrefs.emoVoiceSfxEnabled(ctx)) {
+                        EmoSoundSynth.play(EmoTone.HAPPY_CHIRP)
+                      }
+                      EmoBrainHub.triggerTapHop()
+                      Toast.makeText(
+                        ctx,
+                        if (isBn) "আইকন সেভ হয়েছে: ${variant.label(true)} — বের হলেই আপডেট হবে"
+                        else "Saved ${variant.label(false)} — home icon will update when you exit",
+                        Toast.LENGTH_SHORT
+                      ).show()
+                      onChanged()
+                    }
+                    .testTag("launcher_icon_variant_${variant.key.lowercase()}"),
                 ) {
-                  Image(
-                    painter = painterResource(id = variant.previewForegroundRes),
-                    contentDescription = variant.label(isBn),
-                    modifier = Modifier.size(36.dp),
-                  )
+                  Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                  ) {
+                    Box(
+                      modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(Color(variant.previewBgHex)),
+                      contentAlignment = Alignment.Center,
+                    ) {
+                      Image(
+                        painter = painterResource(id = variant.previewForegroundRes),
+                        contentDescription = variant.label(isBn),
+                        modifier = Modifier.size(30.dp),
+                      )
+                    }
+                    Text(
+                      text = variant.label(isBn),
+                      style = MaterialTheme.typography.labelMedium,
+                      fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                      color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                      modifier = Modifier.weight(1f),
+                    )
+                    if (selected) {
+                      Icon(
+                        imageVector = Icons.Filled.CheckCircle,
+                        contentDescription = if (isBn) "সক্রিয় আইকন" else "Active icon",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp),
+                      )
+                    }
+                  }
                 }
-                Text(
-                  text = variant.label(isBn),
-                  style = MaterialTheme.typography.labelSmall,
-                  fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                )
+              }
+              if (pair.size == 1) {
+                Spacer(modifier = Modifier.weight(1f))
               }
             }
           }
@@ -270,19 +386,28 @@ fun ThemesTabContent(
     EmoSmartScreenCoachCard(
       activeEmoForm = appearance.activeEmoForm,
       isBn = isBn,
-      refreshKey = refreshKey,
+      refreshKey = effectiveRefreshKey,
       onShowMessage = onShowMessage,
     )
-
-    LiveWallpaperStudioCard(
-      isBn = isBn,
-      refreshKey = refreshKey,
-      onChanged = onChanged,
-      onShowMessage = onShowMessage,
-    )
-
-    ThemePickerCard(refreshKey = refreshKey, onChanged = onChanged)
 
     Spacer(modifier = Modifier.height(4.dp))
+  }
+
+  if (showAiStudio) {
+    AiThemeStudioDialog(
+      initialTheme = editingAiTheme,
+      isBn = isBn,
+      sizing = appearance.sizing,
+      onDismiss = { showAiStudio = false },
+      onSavedAndApplied = { saved ->
+        showAiStudio = false
+        localRefresh++
+        onChanged()
+        onShowMessage(
+          if (isBn) "✨ AI থিম সক্রিয় হয়েছে: ${saved.emoji} ${saved.name}"
+          else "✨ AI Theme active: ${saved.emoji} ${saved.name}",
+        )
+      },
+    )
   }
 }

@@ -92,6 +92,7 @@ fun HomeTabContent(
   onMicPermissionResult: (Boolean) -> Unit,
   onThemeVersionBump: () -> Unit,
   onNavigateToThemes: () -> Unit,
+  onOpenAiThemeStudio: () -> Unit = onNavigateToThemes,
   onShowSnackbar: (String) -> Unit,
 ) {
   val context = LocalContext.current
@@ -525,6 +526,7 @@ fun HomeTabContent(
                   ).show()
                 }
               },
+              onAiThemeStudio = onOpenAiThemeStudio,
             )
           }
         }

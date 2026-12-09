@@ -264,6 +264,35 @@ object SecretCipher {
     fun decryptWithMatchingContact(data: ByteArray, contacts: Map<String, String>): Pair<String, String>? =
         matchAll(data, contacts).firstOrNull()
 
+    data class DecryptMatch(
+        val senderName: String,
+        val plainText: String,
+        val isOpenMode: Boolean,
+    )
+
+    const val OPEN_MODE_PASSPHRASE = "EmoKeys-Open-NoPin-Shared-V1"
+    const val OPEN_SENDER_LABEL = "EMO Open"
+
+    fun encryptOpen(plaintext: String): ByteArray = encrypt(plaintext, OPEN_MODE_PASSPHRASE)
+
+    fun decryptOpen(data: ByteArray): String? = decrypt(data, OPEN_MODE_PASSPHRASE)
+
+    /**
+     * প্রথমে সেভ করা contact/PIN দিয়ে ডিক্রিপ্ট চেষ্টা করে; না মিললে
+     * default Open (No-PIN) EMO Keys মোডে ডিক্রিপ্ট চেষ্টা করে।
+     */
+    fun decryptSmart(data: ByteArray, contacts: Map<String, String>): DecryptMatch? {
+        if (contacts.isNotEmpty()) {
+            decryptWithMatchingContact(data, contacts)?.let { (name, plain) ->
+                return DecryptMatch(senderName = name, plainText = plain, isOpenMode = false)
+            }
+        }
+        decryptOpen(data)?.let { plain ->
+            return DecryptMatch(senderName = OPEN_SENDER_LABEL, plainText = plain, isOpenMode = true)
+        }
+        return null
+    }
+
     private fun matchAll(data: ByteArray, contacts: Map<String, String>): Sequence<Pair<String, String>> = sequence {
         var keyIdHit = false
         for ((name, pass) in contacts) {

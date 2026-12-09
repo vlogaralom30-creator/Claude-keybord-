@@ -8,11 +8,14 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -24,9 +27,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Insights
@@ -96,11 +103,16 @@ import kotlin.math.roundToInt
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
+fun ThemePickerCard(
+    refreshKey: Int = 0,
+    onChanged: () -> Unit,
+    onOpenAiStudio: (AiGeneratedTheme?) -> Unit = {},
+) {
     val ctx = LocalContext.current
     val appLanguage by AppLocale.state.collectAsState()
     val isBn = appLanguage == AppLanguage.BN
     var selected by remember { mutableStateOf(ThemeStore.selectedId(ctx)) }
+    var savedAiThemes by remember { mutableStateOf(AiThemeStore.listThemes(ctx)) }
     var hasImage by remember { mutableStateOf(ThemeStore.hasCustomImage(ctx)) }
     var keyAlpha by remember { mutableIntStateOf(ThemeStore.imageAlpha(ctx)) }
     var dim by remember { mutableIntStateOf(ThemeStore.imageDim(ctx)) }
@@ -123,6 +135,7 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
     LaunchedEffect(refreshKey) {
         EmoRoamingOverlayController.init(ctx)
         selected = ThemeStore.selectedId(ctx)
+        savedAiThemes = AiThemeStore.listThemes(ctx)
         hasImage = ThemeStore.hasCustomImage(ctx)
         emoAlpha = ThemeStore.emoKeyAlpha(ctx)
         emoForm = ThemeStore.resolveActiveEmoForm(ctx)
@@ -202,100 +215,169 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = if (isBn) "🎨 কিবোর্ড থিম" else "🎨 Keyboard Theme",
+                    text = if (isBn) "🎨 কিবোর্ড থিম" else "🎨 Keyboard Themes",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
                 )
-                if (autoMode != ThemeAutoSwitcher.Mode.OFF) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.testTag("auto_theme_active_badge"),
-                    ) {
-                        Text(
-                            text = "${resolvedNow.emoji} ${resolvedNow.name}",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        )
-                    }
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    shape = RoundedCornerShape(99.dp),
+                    modifier = Modifier.testTag(
+                        if (autoMode != ThemeAutoSwitcher.Mode.OFF) "auto_theme_active_badge"
+                        else "active_theme_badge"
+                    ),
+                ) {
+                    Text(
+                        text = "${resolvedNow.emoji} ${resolvedNow.name}",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
                 }
             }
             Text(
-                text = if (isBn) "একটি থিম বেছে নিন — নিচের কিবোর্ড প্রিভিউতে সাথে সাথে দেখা যাবে।"
-                else "Choose a theme — updates immediately in the live keyboard preview.",
+                text = if (isBn) "উপর-নিচে স্ক্রল করে ২-কলাম গ্রিড থেকে পছন্দের থিম বেছে নিন।"
+                else "Scroll up & down to browse all themes in a 2-column grid.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            var themeFilter by remember { mutableIntStateOf(0) } // 0 = All, 1 = EMO, 2 = Classic
-            val visibleThemes = remember(themeFilter) {
+            var themeFilter by remember { mutableIntStateOf(0) } // 0 = All, 1 = EMO, 2 = Classic, 3 = AI
+            val aiThemeCards = remember(savedAiThemes) { savedAiThemes.map { it.toKeyboardTheme() } }
+            val aiById = remember(savedAiThemes) { savedAiThemes.associateBy { it.id } }
+            val visibleThemes = remember(themeFilter, aiThemeCards) {
                 when (themeFilter) {
                     1 -> Themes.all.filter { Themes.isEmoThemeId(it.id) }
                     2 -> Themes.all.filter { !Themes.isEmoThemeId(it.id) }
-                    else -> Themes.all
+                    3 -> aiThemeCards
+                    else -> Themes.all + aiThemeCards
                 }
             }
 
-            Row(
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                val labels = if (isBn) listOf("সবগুলো (${Themes.all.size})", "🤖 ইমো (৯)", "🎨 ক্লাসিক")
-                else listOf("All (${Themes.all.size})", "🤖 EMO (9)", "🎨 Classic")
+                val totalCount = Themes.all.size + aiThemeCards.size
+                val labels = if (isBn) {
+                    listOf("সবগুলো ($totalCount)", "🤖 ইমো (৯)", "🎨 ক্লাসিক", "✨ AI (${aiThemeCards.size})")
+                } else {
+                    listOf("All ($totalCount)", "🤖 EMO (9)", "🎨 Classic", "✨ AI (${aiThemeCards.size})")
+                }
                 labels.forEachIndexed { idx, label ->
+                    val tag = if (idx == 3) "theme_filter_ai" else "theme_filter_$idx"
                     FilterChip(
                         selected = themeFilter == idx,
                         onClick = { themeFilter = idx },
                         label = { Text(label, maxLines = 1) },
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
-                            .testTag("theme_filter_$idx"),
+                            .testTag(tag),
                     )
                 }
             }
 
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                visibleThemes.forEach { t ->
-                    val isSelected = if (autoMode != ThemeAutoSwitcher.Mode.OFF) {
-                        resolvedNow.id == t.id
-                    } else {
-                        selected == t.id
+            if (themeFilter == 3 && visibleThemes.isEmpty()) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("theme_ai_empty_card"),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = if (isBn) "এখনো কোনো AI থিম সেভ করা নেই।" else "No AI themes saved yet.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        FilledTonalButton(
+                            onClick = { onOpenAiStudio(null) },
+                            modifier = Modifier.minimumInteractiveComponentSize(),
+                        ) {
+                            Text(if (isBn) "✨ AI থিম তৈরি করুন" else "✨ Create AI Theme")
+                        }
                     }
-                    ThemeChip(
-                        theme = t,
-                        selected = isSelected,
-                        onClick = {
-                            if (t.usesImage && !hasImage) {
-                                launchPhotoPicker()
-                            } else if (t.usesLiveVideo && !LiveWallpaperRepository.hasActiveDownloadedVideo(ctx)) {
-                                Toast.makeText(
-                                    ctx,
-                                    if (isBn) "উপরের গ্যালারি থেকে আগে একটি লাইভ ভিডিও ডাউনলোড করুন"
-                                    else "Download a Live Video wallpaper from the gallery above first",
-                                    Toast.LENGTH_SHORT
-                                ).show()
+                }
+            }
+
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth().testTag("theme_grid_2col"),
+            ) {
+                visibleThemes.chunked(2).forEach { rowItems ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        rowItems.forEach { t ->
+                            val isSelected = if (autoMode != ThemeAutoSwitcher.Mode.OFF) {
+                                resolvedNow.id == t.id
                             } else {
-                                if (autoMode != ThemeAutoSwitcher.Mode.OFF) {
-                                    ThemeAutoSwitcher.setMode(ctx, ThemeAutoSwitcher.Mode.OFF)
-                                    Toast.makeText(
-                                        ctx,
-                                        if (isBn) "অটো থিম পরিবর্তন বন্ধ — ম্যানুয়াল থিম চালু"
-                                        else "Auto theme paused — manual theme active",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                }
-                                ThemeStore.setSelectedId(ctx, t.id)
-                                selected = t.id
-                                emoForm = ThemeStore.resolveActiveEmoForm(ctx)
-                                refreshAutoStatus()
-                                onChanged()
+                                selected == t.id
                             }
-                        },
-                    )
+                            val aiSpec = aiById[t.id]
+                            Box(modifier = Modifier.weight(1f)) {
+                                ThemeGridCard(
+                                    theme = t,
+                                    aiSpec = aiSpec,
+                                    selected = isSelected,
+                                    isBn = isBn,
+                                    onEditAi = if (aiSpec != null) {
+                                        { onOpenAiStudio(aiSpec) }
+                                    } else null,
+                                    onDeleteAi = if (aiSpec != null) {
+                                        {
+                                            AiThemeStore.deleteTheme(ctx, aiSpec.id)
+                                            savedAiThemes = AiThemeStore.listThemes(ctx)
+                                            selected = ThemeStore.selectedId(ctx)
+                                            refreshAutoStatus()
+                                            onChanged()
+                                        }
+                                    } else null,
+                                    onClick = {
+                                        if (t.usesImage && !hasImage) {
+                                            launchPhotoPicker()
+                                        } else if (t.usesLiveVideo && !LiveWallpaperRepository.hasActiveDownloadedVideo(ctx)) {
+                                            Toast.makeText(
+                                                ctx,
+                                                if (isBn) "নিচের লাইভ গ্যালারি থেকে আগে একটি ভিডিও ডাউনলোড করুন"
+                                                else "Download a Live Video wallpaper from the gallery below first",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        } else {
+                                            if (autoMode != ThemeAutoSwitcher.Mode.OFF) {
+                                                ThemeAutoSwitcher.setMode(ctx, ThemeAutoSwitcher.Mode.OFF)
+                                                Toast.makeText(
+                                                    ctx,
+                                                    if (isBn) "অটো থিম পরিবর্তন বন্ধ — ম্যানুয়াল থিম চালু"
+                                                    else "Auto theme paused — manual theme active",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                            if (aiSpec != null) {
+                                                ThemeStore.applyAiTheme(ctx, aiSpec)
+                                            } else {
+                                                ThemeStore.setSelectedId(ctx, t.id)
+                                            }
+                                            selected = t.id
+                                            emoForm = ThemeStore.resolveActiveEmoForm(ctx)
+                                            refreshAutoStatus()
+                                            onChanged()
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                        if (rowItems.size == 1) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
                 }
             }
 
@@ -588,9 +670,9 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
                                 )
                             }
                         }
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             EmoProp.entries.forEach { prop ->
                                 FilterChip(
@@ -1095,46 +1177,227 @@ fun ThemePickerCard(refreshKey: Int = 0, onChanged: () -> Unit) {
 }
 
 @Composable
-private fun ThemeChip(theme: KeyboardTheme, selected: Boolean, onClick: () -> Unit) {
+private fun ThemeGridCard(
+    theme: KeyboardTheme,
+    aiSpec: AiGeneratedTheme? = null,
+    selected: Boolean,
+    isBn: Boolean,
+    onEditAi: (() -> Unit)? = null,
+    onDeleteAi: (() -> Unit)? = null,
+    onClick: () -> Unit,
+) {
     val borderColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-    Column(
-        modifier = Modifier
-            .width(112.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .border(if (selected) 2.5.dp else 1.dp, borderColor, RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .padding(6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        ThemePreview(theme)
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = "${theme.emoji} ${theme.name}",
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+    val containerColor = if (selected) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.50f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainer
     }
+    val styleBadge = remember(theme.id, isBn) { themeStyleLabel(theme, isBn) }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = containerColor,
+        border = BorderStroke(if (selected) 2.2.dp else 1.dp, borderColor),
+        modifier = Modifier
+            .fillMaxWidth()
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .testTag("theme_card_${theme.id}"),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 7.dp, top = 7.dp, end = 7.dp),
+            ) {
+                ThemePreview(
+                    t = theme,
+                    aiSpec = aiSpec,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(88.dp)
+                        .clip(RoundedCornerShape(11.dp)),
+                )
+                if (Themes.isAiThemeId(theme.id)) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primary,
+                        shape = RoundedCornerShape(99.dp),
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(6.dp),
+                    ) {
+                        Text(
+                            text = "✨ AI",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+                if (selected) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primary,
+                        shape = CircleShape,
+                        shadowElevation = 2.dp,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp)
+                            .size(22.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Filled.CheckCircle,
+                                contentDescription = if (isBn) "সক্রিয় থিম" else "Active theme",
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                } else {
+                    Surface(
+                        color = Color.Black.copy(alpha = 0.56f),
+                        shape = RoundedCornerShape(99.dp),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp),
+                    ) {
+                        Text(
+                            text = styleBadge,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
+                    Text(
+                        text = "${theme.emoji} ${theme.name}",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = styleBadge,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(Color(if (theme.bgTop != 0) theme.bgTop else theme.bg))
+                            .border(0.8.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(Color(theme.accent))
+                            .border(0.8.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                    )
+                }
+            }
+
+            if (onEditAi != null || onDeleteAi != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 8.dp, end = 8.dp, bottom = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (onEditAi != null) {
+                        OutlinedButton(
+                            onClick = onEditAi,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("theme_ai_edit_${theme.id}"),
+                        ) {
+                            Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(if (isBn) "এডিট" else "Edit", maxLines = 1)
+                        }
+                    }
+                    if (onDeleteAi != null) {
+                        OutlinedButton(
+                            onClick = onDeleteAi,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("theme_ai_delete_${theme.id}"),
+                        ) {
+                            Icon(
+                                Icons.Filled.DeleteOutline,
+                                contentDescription = if (isBn) "মুছুন" else "Delete",
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun themeStyleLabel(theme: KeyboardTheme, isBn: Boolean): String = when {
+    theme.id == Themes.AUTO_ID -> if (isBn) "সিস্টেম অটো" else "System Auto"
+    Themes.isEmoThemeId(theme.id) -> if (isBn) "ইমো রোবট" else "EMO Pet"
+    theme.usesLiveVideo -> if (isBn) "লাইভ ভিডিও" else "Live Video"
+    theme.usesImage -> if (isBn) "নিজের ছবি" else "Custom Photo"
+    theme.style == KeyStyle.NEON -> if (isBn) "নিওন গ্লো" else "Neon Glow"
+    theme.style == KeyStyle.PIXEL -> if (isBn) "পিক্সেল" else "Pixel"
+    theme.style == KeyStyle.BLOCK -> if (isBn) "ব্লক" else "Block"
+    theme.style == KeyStyle.TILE -> if (isBn) "আর্ট" else "Art Tile"
+    theme.style == KeyStyle.THREED -> if (isBn) "৩ডি" else "3D Caps"
+    theme.style == KeyStyle.TRANSPARENT -> if (isBn) "স্বচ্ছ" else "Clear"
+    theme.style == KeyStyle.GLASS -> if (isBn) "গ্লাস" else "Glass"
+    theme.style == KeyStyle.GRADIENT -> if (isBn) "গ্রেডিয়েন্ট" else "Gradient"
+    theme.dark -> if (isBn) "ডার্ক" else "Dark"
+    else -> if (isBn) "লাইট" else "Light"
 }
 
 /** Theme-এর ছোট mini keyboard — ৩ সারি key, শেষ key-টা accent */
 @Composable
-private fun ThemePreview(t: KeyboardTheme) {
+private fun ThemePreview(
+    t: KeyboardTheme,
+    aiSpec: AiGeneratedTheme? = null,
+    modifier: Modifier = Modifier
+        .fillMaxWidth()
+        .height(88.dp)
+        .clip(RoundedCornerShape(11.dp)),
+) {
     val ctx = LocalContext.current
     val bgImg = remember(t.id) { t.bgAsset?.let { ThemeStore.assetBitmap(it)?.asImageBitmap() } }
     val livePoster = remember(t.id) {
         if (t.usesLiveVideo) LiveWallpaperRepository.activePosterBitmap(ctx, 220)?.asImageBitmap() else null
     }
     val tileImgs = remember(t.id) { t.keyTiles.mapNotNull { ThemeStore.assetBitmap(it)?.asImageBitmap() } }
-    val previewEmoForm = Themes.emoFormForTheme(t.id)
+    val previewEmoForm = Themes.emoFormForTheme(t.id) ?: aiSpec?.pairedEmoForm
     val emoSkin = (previewEmoForm ?: EmoForm.BLUE_BODY).bodySkin
-    Canvas(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(70.dp)
-            .clip(RoundedCornerShape(10.dp)),
-    ) {
+    Canvas(modifier = modifier) {
         // background
         if (bgImg != null) {
             drawImage(bgImg, dstSize = IntSize(size.width.toInt(), size.height.toInt()))
@@ -1152,6 +1415,10 @@ private fun ThemePreview(t: KeyboardTheme) {
             drawRect(Brush.verticalGradient(listOf(Color(t.bgTop), Color(t.bgBottom))))
         } else {
             drawRect(Color(t.bg))
+        }
+
+        if (aiSpec != null) {
+            AiWallpaperRenderer.drawMiniPattern(this, aiSpec.wallpaper)
         }
 
         if (previewEmoForm != null) {

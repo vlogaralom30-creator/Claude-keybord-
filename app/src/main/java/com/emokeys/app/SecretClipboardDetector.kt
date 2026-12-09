@@ -33,6 +33,7 @@ class SecretClipboardDetector(
             val plainText: String,
             val cipherText: String,
             val style: GlyphStyle,
+            val isOpenMode: Boolean = false,
         ) : DetectionResult()
 
         data class Unrecognized(
@@ -88,17 +89,13 @@ class SecretClipboardDetector(
             // Keystore decrypt main thread-এ নয়, worker-এ
             val contacts = SecretConfig.getContacts(context)
             val bytes = GlyphAlphabet.decodeAny(candidate)
-            val match = if (bytes != null && contacts.isNotEmpty()) {
-                SecretCipher.decryptWithMatchingContact(bytes, contacts)
-            } else {
-                null
-            }
+            val match = bytes?.let { SecretCipher.decryptSmart(it, contacts) }
 
             if (match != null) {
                 SecretConfig.saveSecretCacheEntry(
                     ctx = context,
-                    contactName = match.first,
-                    plainText = match.second,
+                    contactName = match.senderName,
+                    plainText = match.plainText,
                     glyphText = candidate,
                     style = style,
                     isOutgoing = false,
@@ -107,10 +104,11 @@ class SecretClipboardDetector(
 
             val result = if (match != null) {
                 DetectionResult.Decoded(
-                    senderName = match.first,
-                    plainText = match.second,
+                    senderName = match.senderName,
+                    plainText = match.plainText,
                     cipherText = candidate,
                     style = style,
+                    isOpenMode = match.isOpenMode,
                 )
             } else {
                 DetectionResult.Unrecognized(cipherText = candidate)

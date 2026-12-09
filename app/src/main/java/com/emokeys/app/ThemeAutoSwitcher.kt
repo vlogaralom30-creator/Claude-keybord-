@@ -116,15 +116,17 @@ object ThemeAutoSwitcher {
             .apply()
     }
 
-    /** Rotation-এ অংশ নিতে পারে এমন সব যোগ করা থিম। */
+    /** Rotation-এ অংশ নিতে পারে এমন সব যোগ করা থিম (saved AI থিমসহ)। */
     fun eligibleThemes(ctx: Context): List<KeyboardTheme> {
         val hasCustom = ThemeStore.hasCustomImage(ctx)
         val hasLiveVideo = LiveWallpaperRepository.hasActiveDownloadedVideo(ctx)
-        return Themes.all.filter { t ->
+        val builtIn = Themes.all.filter { t ->
             t.id != Themes.AUTO_ID &&
                 (!t.usesImage || hasCustom) &&
                 (!t.usesLiveVideo || hasLiveVideo)
         }
+        val aiThemes = AiThemeStore.listThemes(ctx).map { it.toKeyboardTheme() }
+        return aiThemes + builtIn
     }
 
     /** ব্যবহারকারীর বাছা থিম পুল; খালি হলে সব যোগ করা থিম ফেরে। */

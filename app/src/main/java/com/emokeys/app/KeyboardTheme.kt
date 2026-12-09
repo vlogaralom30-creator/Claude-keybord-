@@ -158,6 +158,7 @@ object Themes {
     const val EMO_ID = EMO_BLUE_ID
     const val CUSTOM_ID = "custom_image"
     const val LIVE_VIDEO_ID = "live_video"
+    const val AI_ID_PREFIX = "ai_"
 
     val EMO_IDS: Set<String> = setOf(
         EMO_PURPLE_ID,
@@ -173,6 +174,8 @@ object Themes {
     )
 
     fun isEmoThemeId(id: String?): Boolean = id in EMO_IDS
+
+    fun isAiThemeId(id: String?): Boolean = id?.startsWith(AI_ID_PREFIX) == true
 
     fun emoFormForTheme(id: String?): com.emokeys.app.robot.EmoForm? = when (id) {
         EMO_PURPLE_ID -> com.emokeys.app.robot.EmoForm.PURPLE_BODY
@@ -531,9 +534,14 @@ object Themes {
         ),
     )
 
-    fun byId(id: String?): KeyboardTheme? {
+    fun byId(id: String?, ctx: Context? = null): KeyboardTheme? {
         if (id == LEGACY_EMO_ID) return all.firstOrNull { it.id == EMO_BLUE_ID }
-        return all.firstOrNull { it.id == id }
+        val builtIn = all.firstOrNull { it.id == id }
+        if (builtIn != null) return builtIn
+        if (ctx != null && isAiThemeId(id)) {
+            return AiThemeStore.byId(ctx, id)?.toKeyboardTheme()
+        }
+        return null
     }
 }
 
@@ -585,10 +593,36 @@ object ThemeStore {
             id
         }
         prefs(ctx).edit().putString(KEY_THEME, normalized).apply()
-        Themes.emoFormForTheme(normalized)?.let { form ->
+        val emoForm = Themes.emoFormForTheme(normalized)
+            ?: if (Themes.isAiThemeId(normalized)) AiThemeStore.byId(ctx, normalized)?.pairedEmoForm else null
+        emoForm?.let { form ->
             AssistantPrefs.syncEmoFormFromTheme(ctx, form)
         }
         AppAppearancePrefs.onThemeOrEmoChanged(ctx)
+    }
+
+    fun applyAiTheme(
+        ctx: Context,
+        aiTheme: AiGeneratedTheme,
+        applyLayoutIfEnabled: Boolean = true,
+    ): AiGeneratedTheme {
+        val saved = AiThemeStore.saveTheme(ctx, aiTheme)
+        if (ThemeAutoSwitcher.getMode(ctx) != ThemeAutoSwitcher.Mode.OFF) {
+            ThemeAutoSwitcher.setMode(ctx, ThemeAutoSwitcher.Mode.OFF)
+        }
+        if (applyLayoutIfEnabled && saved.layout.applyLayout) {
+            val currentSizing = AppAppearancePrefs.sizing(ctx)
+            AppAppearancePrefs.applySizePreset(
+                ctx = ctx,
+                height = saved.layout.heightPct,
+                iconScale = saved.layout.keyIconScalePct,
+                labelScale = saved.layout.keyLabelScalePct,
+                emoScale = currentSizing.emoScalePct,
+                spacing = saved.layout.spacingMode,
+            )
+        }
+        setSelectedId(ctx, saved.id)
+        return saved
     }
 
     /** Key-র opacity (%) — শুধু My Photo theme-এ কাজ করে */
@@ -763,7 +797,7 @@ object ThemeStore {
     fun resolve(ctx: Context): KeyboardTheme {
         val autoId = ThemeAutoSwitcher.resolveThemeId(ctx)
         if (autoId != null) {
-            Themes.byId(autoId)?.let { t ->
+            Themes.byId(autoId, ctx)?.let { t ->
                 if (t.usesLiveVideo) {
                     if (LiveWallpaperRepository.hasActiveDownloadedVideo(ctx)) return buildLiveVideoTheme(ctx)
                 } else if (!t.usesImage || hasCustomImage(ctx)) {
@@ -777,7 +811,7 @@ object ThemeStore {
                 Configuration.UI_MODE_NIGHT_YES
             return if (night) Themes.darkDefault else Themes.lightDefault
         }
-        val t = Themes.byId(id) ?: return Themes.lightDefault
+        val t = Themes.byId(id, ctx) ?: return Themes.lightDefault
         // ছবি না থাকলে My Photo theme-এর বদলে default
         if (t.usesImage && !hasCustomImage(ctx)) return Themes.darkDefault
         if (t.usesLiveVideo) {
@@ -790,10 +824,19 @@ object ThemeStore {
         return t
     }
 
-    /** Active theme EMO হলে তার চরিত্র, নইলে সর্বশেষ সংরক্ষিত EMO চরিত্র। */
+    /** বর্তমানে সক্রিয় AI থিমের পুরো কনফিগ (ওয়ালপেপার, লেআউট, প্রম্পট), যদি কোনো AI থিম সক্রিয় থাকে। */
+    fun resolveAiSpec(ctx: Context): AiGeneratedTheme? {
+        val autoId = ThemeAutoSwitcher.resolveThemeId(ctx)
+        val activeId = autoId ?: selectedId(ctx)
+        return if (Themes.isAiThemeId(activeId)) AiThemeStore.byId(ctx, activeId) else null
+    }
+
+    /** Active theme EMO হলে তার চরিত্র, নইলে AI থিমের paired EMO বা সর্বশেষ সংরক্ষিত EMO চরিত্র। */
     fun resolveActiveEmoForm(ctx: Context): com.emokeys.app.robot.EmoForm {
         val t = resolve(ctx)
-        return Themes.emoFormForTheme(t.id) ?: AssistantPrefs.emoForm(ctx)
+        return Themes.emoFormForTheme(t.id)
+            ?: resolveAiSpec(ctx)?.pairedEmoForm
+            ?: AssistantPrefs.emoForm(ctx)
     }
 
     private val assetCache = HashMap<String, Bitmap>()

@@ -287,9 +287,9 @@ fun LiveWallpaperStudioCard(
             }
 
             if (catalog.categories.isNotEmpty()) {
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     FilterChip(
                         selected = selectedCategory == "all",
@@ -348,69 +348,82 @@ fun LiveWallpaperStudioCard(
                     }
                 }
             } else {
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("live_wallpaper_grid_2col"),
                 ) {
-                    visibleWallpapers.forEach { item ->
-                        val safeId = LiveWallpaperRepository.sanitizeId(item.id)
-                        val isSaved = safeId in downloadedIds
-                        val isActive = isLiveThemeSelected && styleConfig.activeWallpaperId == safeId
-                        val dlState = downloadStates[safeId] ?: LiveWallpaperDownloadState.Idle
+                    visibleWallpapers.chunked(2).forEach { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            pair.forEach { item ->
+                                val safeId = LiveWallpaperRepository.sanitizeId(item.id)
+                                val isSaved = safeId in downloadedIds
+                                val isActive = isLiveThemeSelected && styleConfig.activeWallpaperId == safeId
+                                val dlState = downloadStates[safeId] ?: LiveWallpaperDownloadState.Idle
 
-                        LiveWallpaperGalleryCard(
-                            item = item,
-                            isBn = isBn,
-                            isDownloaded = isSaved,
-                            isActive = isActive,
-                            downloadState = dlState,
-                            onSelectOrDownload = {
-                                scope.launch {
-                                    if (isSaved) {
-                                        LiveWallpaperRepository.applyWallpaper(ctx, item)
-                                        selectedThemeId = Themes.LIVE_VIDEO_ID
-                                        styleConfig = ThemeStore.liveKeyStyleConfig(ctx)
-                                        localPreviewTick++
-                                        onChanged()
-                                        onShowMessage(
-                                            if (isBn) "🎬 চালু হয়েছে: ${item.localizedTitle(true)}"
-                                            else "🎬 Applied: ${item.localizedTitle(false)}"
-                                        )
-                                    } else {
-                                        val res = LiveWallpaperRepository.downloadWallpaper(ctx, item)
-                                        res.onSuccess {
-                                            LiveWallpaperRepository.applyWallpaper(ctx, item)
-                                            selectedThemeId = Themes.LIVE_VIDEO_ID
+                                Box(modifier = Modifier.weight(1f)) {
+                                    LiveWallpaperGalleryCard(
+                                        item = item,
+                                        isBn = isBn,
+                                        isDownloaded = isSaved,
+                                        isActive = isActive,
+                                        downloadState = dlState,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        onSelectOrDownload = {
+                                            scope.launch {
+                                                if (isSaved) {
+                                                    LiveWallpaperRepository.applyWallpaper(ctx, item)
+                                                    selectedThemeId = Themes.LIVE_VIDEO_ID
+                                                    styleConfig = ThemeStore.liveKeyStyleConfig(ctx)
+                                                    localPreviewTick++
+                                                    onChanged()
+                                                    onShowMessage(
+                                                        if (isBn) "🎬 চালু হয়েছে: ${item.localizedTitle(true)}"
+                                                        else "🎬 Applied: ${item.localizedTitle(false)}"
+                                                    )
+                                                } else {
+                                                    val res = LiveWallpaperRepository.downloadWallpaper(ctx, item)
+                                                    res.onSuccess {
+                                                        LiveWallpaperRepository.applyWallpaper(ctx, item)
+                                                        selectedThemeId = Themes.LIVE_VIDEO_ID
+                                                        styleConfig = ThemeStore.liveKeyStyleConfig(ctx)
+                                                        localPreviewTick++
+                                                        onChanged()
+                                                        Toast.makeText(
+                                                            ctx,
+                                                            if (isBn) "✓ ডাউনলোড ও সেট সম্পন্ন (অফলাইনেও চলবে)"
+                                                            else "✓ Saved offline & applied to keyboard",
+                                                            Toast.LENGTH_SHORT
+                                                        ).show()
+                                                    }.onFailure { err ->
+                                                        onShowMessage(
+                                                            if (isBn) "ডাউনলোড ব্যর্থ: ${err.message ?: "Error"}"
+                                                            else "Download failed: ${err.message ?: "Network error"}"
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        onDeleteOffline = {
+                                            LiveWallpaperRepository.deleteDownloadedWallpaper(ctx, item.id)
+                                            selectedThemeId = ThemeStore.selectedId(ctx)
                                             styleConfig = ThemeStore.liveKeyStyleConfig(ctx)
                                             localPreviewTick++
                                             onChanged()
-                                            Toast.makeText(
-                                                ctx,
-                                                if (isBn) "✓ ডাউনলোড ও সেট সম্পন্ন (অফলাইনেও চলবে)"
-                                                else "✓ Saved offline & applied to keyboard",
-                                                Toast.LENGTH_SHORT
-                                            ).show()
-                                        }.onFailure { err ->
                                             onShowMessage(
-                                                if (isBn) "ডাউনলোড ব্যর্থ: ${err.message ?: "Error"}"
-                                                else "Download failed: ${err.message ?: "Network error"}"
+                                                if (isBn) "অফলাইন ভিডিও মুছে ফেলা হয়েছে"
+                                                else "Removed offline video"
                                             )
-                                        }
-                                    }
+                                        },
+                                    )
                                 }
-                            },
-                            onDeleteOffline = {
-                                LiveWallpaperRepository.deleteDownloadedWallpaper(ctx, item.id)
-                                selectedThemeId = ThemeStore.selectedId(ctx)
-                                styleConfig = ThemeStore.liveKeyStyleConfig(ctx)
-                                localPreviewTick++
-                                onChanged()
-                                onShowMessage(
-                                    if (isBn) "অফলাইন ভিডিও মুছে ফেলা হয়েছে"
-                                    else "Removed offline video"
-                                )
-                            },
-                        )
+                            }
+                            if (pair.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
                     }
                 }
             }
@@ -690,6 +703,7 @@ private fun LiveWallpaperGalleryCard(
     isDownloaded: Boolean,
     isActive: Boolean,
     downloadState: LiveWallpaperDownloadState,
+    modifier: Modifier = Modifier,
     onSelectOrDownload: () -> Unit,
     onDeleteOffline: () -> Unit,
 ) {
@@ -709,8 +723,8 @@ private fun LiveWallpaperGalleryCard(
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
         border = borderStroke,
-        modifier = Modifier
-            .width(176.dp)
+        modifier = modifier
+            .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
             .clickable(enabled = downloadState !is LiveWallpaperDownloadState.Downloading, onClick = onSelectOrDownload)
             .testTag("live_wallpaper_card_${item.id}"),

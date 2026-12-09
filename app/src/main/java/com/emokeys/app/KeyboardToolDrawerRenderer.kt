@@ -29,6 +29,7 @@ internal class KeyboardToolDrawerRenderer(
         TRANSLATE,
         ASSISTANT,
         SECRET,
+        AI_THEME,
         STYLE_SWITCH,
     }
 
@@ -198,7 +199,7 @@ internal class KeyboardToolDrawerRenderer(
         val padY = 5f * d
         val gapX = 5f * d
         val gapY = 5f * d
-        val cols = 4
+        val cols = 5
         val rows = 2
         val innerW = (containerRect.width() - padX * 2f).coerceAtLeast(40f * d)
         val innerH = (fullH - 5f * d - padY * 2f).coerceAtLeast(40f * d)
@@ -253,7 +254,7 @@ internal class KeyboardToolDrawerRenderer(
         scrimRect.set(0f, bodyTop, totalW, totalH)
 
         val targetW = (totalW * 0.90f).coerceIn(220f * d, max(220f * d, totalW - 14f * d))
-        val targetH = (availH * 0.88f).coerceIn(min(availH - 6f * d, 146f * d), min(availH - 6f * d, 198f * d))
+        val targetH = (availH * 0.92f).coerceIn(min(availH - 6f * d, 162f * d), min(availH - 6f * d, 218f * d))
         val scale = 0.88f + 0.12f * progress
         val curW = targetW * scale
         val curH = targetH * scale
@@ -297,10 +298,10 @@ internal class KeyboardToolDrawerRenderer(
 
         val gridTop = headerBottom + 7f * d
         val gridBottom = (rect.bottom - 8f * d).coerceAtLeast(gridTop + 40f * d)
-        val cols = 4
-        val rows = 2
+        val cols = 3
+        val rows = 3
         val gapX = 6f * d
-        val gapY = 6f * d
+        val gapY = 5f * d
         val availW = (rect.width() - padX * 2f).coerceAtLeast(60f * d)
         val availH = (gridBottom - gridTop).coerceAtLeast(40f * d)
         val cellW = (availW - gapX * (cols - 1)) / cols
@@ -586,7 +587,7 @@ internal class KeyboardToolDrawerRenderer(
         c.drawRoundRect(rect, tileRadius, tileRadius, strokePaint)
 
         val fg = when {
-            isStyleSwitch || isActive || item == ToolItemId.ASSISTANT -> palette.accent
+            isStyleSwitch || isActive || item == ToolItemId.ASSISTANT || item == ToolItemId.AI_THEME -> palette.accent
             else -> palette.text
         }
         val label = tileLabel(item, flags.isBanglaUi)
@@ -660,6 +661,7 @@ internal class KeyboardToolDrawerRenderer(
         ToolItemId.TRANSLATE -> if (isBanglaUi) "অনুবাদ" else "Translate"
         ToolItemId.ASSISTANT -> if (isBanglaUi) "ইমো AI" else "EMO AI"
         ToolItemId.SECRET -> if (isBanglaUi) "গোপন" else "Secret"
+        ToolItemId.AI_THEME -> if (isBanglaUi) "AI থিম" else "AI Theme"
         ToolItemId.STYLE_SWITCH -> style.shortTag(isBanglaUi)
     }
 

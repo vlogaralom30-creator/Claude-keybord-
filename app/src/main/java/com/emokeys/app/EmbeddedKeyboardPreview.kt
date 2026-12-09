@@ -269,6 +269,8 @@ fun EmbeddedKeyboardPreview(
   onVoice: () -> Unit,
   onAssistant: () -> Unit,
   onToolDrawerStyleChanged: (ToolDrawerStyle) -> Unit = {},
+  onAiThemeStudio: () -> Unit = {},
+  draftAiThemeOverride: AiGeneratedTheme? = null,
 ) {
   val context = LocalContext.current
   val rows =
@@ -326,8 +328,14 @@ fun EmbeddedKeyboardPreview(
           override fun onReplyClicked(senderName: String) {
             banner.tag = -1L
             SecretBannerStateHolder.dismiss()
-            SecretConfig.setActiveContact(context, senderName)
-            kv.setSecretMode(true, senderName)
+            if (senderName == SecretCipher.OPEN_SENDER_LABEL) {
+              SecretConfig.setPinModeEnabled(context, false)
+              kv.setSecretMode(true, SecretCipher.OPEN_SENDER_LABEL)
+            } else {
+              SecretConfig.setActiveContact(context, senderName)
+              SecretConfig.setPinModeEnabled(context, true)
+              kv.setSecretMode(true, senderName)
+            }
             onHostModeChange(KeyboardHostLayout.HostMode.KEYBOARD)
           }
           override fun onCopyPlainClicked(plainText: String) {
@@ -425,17 +433,21 @@ fun EmbeddedKeyboardPreview(
             val contacts = SecretConfig.getContacts(context)
             val next = !kv.isSecretMode()
             if (next) {
-              val guide = SetupGuidance.secretGuide(context)
-              if (guide != null) {
-                onShowGuide(guide)
-                return
+              if (SecretConfig.isPinModeEnabled(context) && contacts.isEmpty()) {
+                val guide = SetupGuidance.secretGuide(context)
+                if (guide != null) {
+                  onShowGuide(guide)
+                  return
+                }
               }
-              val active = SecretConfig.getActiveContact(context)?.takeIf { contacts.containsKey(it) }
-                ?: contacts.keys.first()
-              kv.setSecretMode(true, active)
+              val label = when (val target = SecretConfig.resolveOutgoingTarget(context)) {
+                is SecretConfig.OutgoingTarget.OpenNoPin -> SecretCipher.OPEN_SENDER_LABEL
+                is SecretConfig.OutgoingTarget.PinContact -> target.name
+              }
+              kv.setSecretMode(true, label)
               Toast.makeText(
                 context,
-                if (AppLocale.isBangla(context)) "🔐 গোপন মোড প্রিভিউ: $active" else "🔐 Secret mode preview: $active",
+                if (AppLocale.isBangla(context)) "🔐 গোপন মোড প্রিভিউ: $label" else "🔐 Secret mode preview: $label",
                 Toast.LENGTH_SHORT
               ).show()
             } else {
@@ -448,13 +460,13 @@ fun EmbeddedKeyboardPreview(
             }
           }
           override fun onSecretContactCycle() {
-            val names = SecretConfig.getContacts(context).keys.toList()
-            if (names.size > 1) {
-              val cur = SecretConfig.getActiveContact(context)
-              val next = names[(names.indexOf(cur) + 1).mod(names.size)]
-              SecretConfig.setActiveContact(context, next)
-              kv.setSecretMode(true, next)
+            val contacts = SecretConfig.getContacts(context)
+            if (contacts.isEmpty()) return
+            val label = when (val nextTarget = SecretConfig.cycleOutgoingTarget(context)) {
+              is SecretConfig.OutgoingTarget.OpenNoPin -> SecretCipher.OPEN_SENDER_LABEL
+              is SecretConfig.OutgoingTarget.PinContact -> nextTarget.name
             }
+            kv.setSecretMode(true, label)
           }
           override fun onSecretCancel() {
             kv.setSecretMode(false)
@@ -467,6 +479,7 @@ fun EmbeddedKeyboardPreview(
               Toast.LENGTH_SHORT
             ).show()
           }
+          override fun onAiThemeStudio() = onAiThemeStudio()
         }
 
       pv.listener =
@@ -552,12 +565,19 @@ fun EmbeddedKeyboardPreview(
           override fun onBackspace() = onDelete()
         }
 
-      val layoutState = listOf(rows, spaceLabel, sizing, themeVersion)
+      kv.setPreviewAiTheme(draftAiThemeOverride)
+      val effectiveHeightPct = if (draftAiThemeOverride?.layout?.applyLayout == true) {
+        draftAiThemeOverride.layout.heightPct
+      } else {
+        sizing.heightPct
+      }
+      val layoutState = listOf(rows, spaceLabel, sizing, themeVersion, draftAiThemeOverride)
       if (host.tag != layoutState) {
         host.tag = layoutState
         banner.reloadTheme()
         host.reloadTheme()
-        kv.setLayout(rows, spaceLabel, sizing.heightPct / 100f)
+        kv.setPreviewAiTheme(draftAiThemeOverride)
+        kv.setLayout(rows, spaceLabel, effectiveHeightPct / 100f)
       }
       if (host.mode != hostMode) {
         when (hostMode) {
@@ -619,7 +639,7 @@ fun EmbeddedKeyboardPreview(
             banner.hide()
           } else if (currentRenderedSig != decSig || banner.visibility != android.view.View.VISIBLE) {
             banner.tag = decSig
-            banner.showDecoded(evState.senderName, evState.plainText, evState.cipherText, rem)
+            banner.showDecoded(evState.senderName, evState.plainText, evState.cipherText, rem, isOpenMode = evState.isOpenMode)
           }
         }
         is SecretBannerStateHolder.BannerEvent.Unrecognized -> {

@@ -51,6 +51,7 @@ class KeyboardView(context: Context) : View(context) {
         VOICE,
         ASSISTANT,
         SECRET,
+        AI_THEME,
     }
 
     enum class PanelMode {
@@ -104,6 +105,7 @@ class KeyboardView(context: Context) : View(context) {
         fun onCoachFixAction(action: EmoKeyboardCoachHub.FixAction) {}
         fun onCoachDismiss() {}
         fun onToolDrawerStyleChanged(style: ToolDrawerStyle) {}
+        fun onAiThemeStudio() {}
     }
 
     var listener: Listener? = null
@@ -291,12 +293,34 @@ class KeyboardView(context: Context) : View(context) {
         invalidate()
     }
 
+    private var activeAiSpec: AiGeneratedTheme? = null
+    private var previewAiOverride: AiGeneratedTheme? = null
+    private val aiWallpaperRenderer = AiWallpaperRenderer(d)
+
+    fun setPreviewAiTheme(aiTheme: AiGeneratedTheme?) {
+        val next = aiTheme?.normalized()
+        if (previewAiOverride == next) return
+        previewAiOverride = next
+        applyTheme()
+        requestLayout()
+        layoutKeys()
+        invalidate()
+    }
+
     private fun refreshSizingPrefs() {
         val sizing = AppAppearancePrefs.sizing(context)
-        keyIconScale = sizing.keyIconScalePct / 100f
-        keyLabelScale = sizing.keyLabelScalePct / 100f
-        emoBackdropScale = sizing.emoScalePct / 100f
-        gapScale = sizing.spacingMode.gapScale
+        val layoutSpec = previewAiOverride?.layout
+        if (layoutSpec != null && layoutSpec.applyLayout) {
+            keyIconScale = layoutSpec.keyIconScalePct / 100f
+            keyLabelScale = layoutSpec.keyLabelScalePct / 100f
+            emoBackdropScale = sizing.emoScalePct / 100f
+            gapScale = layoutSpec.spacingMode.gapScale
+        } else {
+            keyIconScale = sizing.keyIconScalePct / 100f
+            keyLabelScale = sizing.keyLabelScalePct / 100f
+            emoBackdropScale = sizing.emoScalePct / 100f
+            gapScale = sizing.spacingMode.gapScale
+        }
     }
 
     fun setComposing(text: String) {
@@ -544,7 +568,9 @@ class KeyboardView(context: Context) : View(context) {
     private fun applyTheme() {
         refreshSizingPrefs()
         toolDrawer.style = AssistantPrefs.toolDrawerStyle(context)
-        val t = ThemeStore.resolve(context)
+        val draftSpec = previewAiOverride
+        val t = draftSpec?.toKeyboardTheme() ?: ThemeStore.resolve(context)
+        activeAiSpec = draftSpec ?: if (Themes.isAiThemeId(t.id)) ThemeStore.resolveAiSpec(context) else null
         theme = t
         fx.kind = KeyEffects.kindFor(t)
         fx.level = EffectsConfig.level(context)
@@ -574,6 +600,7 @@ class KeyboardView(context: Context) : View(context) {
         bgShaderH = 0
         emoBgForm = null
 
+        val pairedEmo = activeAiSpec?.pairedEmoForm
         if (Themes.isEmoThemeId(t.id)) {
             emoForm = Themes.emoFormForTheme(t.id) ?: AssistantPrefs.emoForm(context)
             emoSkin = emoForm.bodySkin
@@ -616,6 +643,17 @@ class KeyboardView(context: Context) : View(context) {
             bgBitmap = null
             bgBitmapStamp = -1L
             dimPct = 0
+        } else if (activeAiSpec != null) {
+            if (pairedEmo != null) {
+                emoForm = pairedEmo
+                emoSkin = pairedEmo.bodySkin
+                emoVisualMode = AssistantPrefs.emoVisualMode(context)
+                com.emokeys.app.robot.EmoBrainHub.syncPersonality(pairedEmo)
+                emoAnimator.brain.personality = pairedEmo.personality
+            }
+            bgBitmap = null
+            bgBitmapStamp = -1L
+            dimPct = t.bgDimPct
         } else if (t.usesImage) {
             // key-র opacity user slider থেকে
             val a = (ThemeStore.imageAlpha(context) / 100f * 255f).toInt().coerceIn(30, 240)
@@ -1091,7 +1129,7 @@ class KeyboardView(context: Context) : View(context) {
                 flags = KeyboardToolDrawerRenderer.ActiveFlags(
                     panelMode = panelMode,
                     secretMode = secretMode,
-                    secretReady = SecretConfig.getContacts(context).isNotEmpty(),
+                    secretReady = true,
                     emoActive = Themes.isEmoThemeId(theme.id) || AssistantListenerService.running,
                     hasClipboardOrNotes = false,
                     isBanglaUi = AppLocale.isBangla(context),
@@ -1105,8 +1143,14 @@ class KeyboardView(context: Context) : View(context) {
         val fxRunning = fx.draw(canvas, now, accentC, radius)
         drawPopups(canvas, now)
         if (fxRunning || fx.popupAnimating(now)) fx.scheduleNext(this)
+        val aiWallpaperAnimating = activeAiSpec?.let {
+            it.wallpaper.pattern != AiWallpaperPattern.NONE && it.wallpaper.animSpeed > 0.01f
+        } == true
+        val emoRenderActive = (Themes.isEmoThemeId(theme.id) || activeAiSpec?.pairedEmoForm != null) &&
+            !EmoBrainHub.isRoamingOutside
         if ((drawerAnimating ||
-                Themes.isEmoThemeId(theme.id) && !EmoBrainHub.isRoamingOutside ||
+                emoRenderActive ||
+                aiWallpaperAnimating ||
                 activeCoachMessageForStrip() != null) &&
             isAttachedToWindow &&
             windowVisibility == VISIBLE
@@ -1134,6 +1178,46 @@ class KeyboardView(context: Context) : View(context) {
                 paint.color = withAlpha(0x000000, (dimPct / 100f * 255f).toInt())
                 c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
                 paint.alpha = 255
+            }
+            return
+        }
+        val aiSpec = activeAiSpec
+        if (aiSpec != null && w > 0 && h > 0) {
+            aiWallpaperRenderer.draw(
+                c = c,
+                spec = aiSpec.wallpaper,
+                bgColor = theme.bg,
+                bgTop = theme.bgTop,
+                bgBottom = theme.bgBottom,
+                bgDimPct = theme.bgDimPct,
+                w = w,
+                h = h,
+                nowMs = System.currentTimeMillis(),
+            )
+            val keyTopY = stripTopY + stripH
+            val sideInset = toolDrawer.sideRailInsetPx(w.toFloat())
+            if (aiSpec.pairedEmoForm != null && h > keyTopY && !EmoBrainHub.isRoamingOutside) {
+                val padAreaH = h - keyTopY
+                val nowMs = System.currentTimeMillis()
+                emoAnimator.drawBackdrop(
+                    canvas = c,
+                    cx = sideInset + (w - sideInset) / 2f,
+                    cy = keyTopY + padAreaH / 2f,
+                    areaW = (w - sideInset).coerceAtLeast(40f * d),
+                    areaH = padAreaH,
+                    accentColor = accentC,
+                    skin = emoSkin,
+                    visualMode = emoVisualMode,
+                    bodyState = EmoBrainHub.bodyState,
+                    isVoiceListening = EmoBrainHub.isVoiceListening,
+                    forcedMove = EmoBrainHub.activeForcedMove(nowMs),
+                    forcedHdEye = EmoBrainHub.activeForcedHdEye(nowMs),
+                    externalTapHopAtMs = EmoBrainHub.lastKeyboardHopAtMs,
+                    externalPetWiggleAtMs = EmoBrainHub.lastKeyboardPetAtMs,
+                    emoForm = emoForm,
+                    forcedProp = EmoBrainHub.activeForcedProp(nowMs),
+                    backdropScale = emoBackdropScale,
+                )
             }
             return
         }
@@ -1344,14 +1428,17 @@ class KeyboardView(context: Context) : View(context) {
                 c.drawRoundRect(secretContactRect, pillRadius, pillRadius, strokePaint)
 
                 val targetLabel = secretContact?.takeIf { it.isNotBlank() }
-                    ?: if (isBn) "যোগাযোগ" else "Contact"
+                val isOpen = targetLabel == null || targetLabel == SecretCipher.OPEN_SENDER_LABEL
+                val pillText = if (isOpen) {
+                    if (isBn) "🔓 Open (পিন ছাড়া) ▾ (লিখে Enter চাপুন)"
+                    else "🔓 Open (No PIN) ▾ (Type & press Enter)"
+                } else {
+                    if (isBn) "🔐 প্রাপক: $targetLabel ▾ (লিখে Enter চাপুন)"
+                    else "🔐 To: $targetLabel ▾ (Type & press Enter)"
+                }
                 drawFittedPillText(
                     c = c,
-                    text = if (isBn) {
-                        "🔐 প্রাপক: $targetLabel ▾ (লিখে Enter চাপুন)"
-                    } else {
-                        "🔐 To: $targetLabel ▾ (Type & press Enter)"
-                    },
+                    text = pillText,
                     rect = secretContactRect,
                     color = if (pressed) textC else badgeTextC,
                     bold = true,
@@ -1480,6 +1567,7 @@ class KeyboardView(context: Context) : View(context) {
                 QuickAction.VOICE -> drawMicIcon(c, cx, cy, fg, stripScale)
                 QuickAction.ASSISTANT -> drawAssistantIcon(c, cx, cy, fg, stripScale)
                 QuickAction.SECRET -> drawLockIcon(c, cx, cy, fg, stripScale)
+                QuickAction.AI_THEME -> drawAiThemeIcon(c, cx, cy, fg, stripScale)
             }
         }
 
@@ -2308,6 +2396,27 @@ class KeyboardView(context: Context) : View(context) {
         c.drawLine(cx - s * 0.32f, cy + s * 0.38f, cx + s * 0.32f, cy + s * 0.38f, iconPaint)
     }
 
+    private fun drawAiThemeIcon(c: Canvas, cx: Float, cy: Float, color: Int, scale: Float = 1f) {
+        val s = 8.4f * d * scale
+        iconPaint.color = color
+        iconPaint.strokeWidth = 1.6f * d
+        iconPaint.style = Paint.Style.STROKE
+        // 4-point sparkle star in palette halo
+        c.drawCircle(cx, cy, s * 0.92f, iconPaint)
+        path.reset()
+        path.moveTo(cx, cy - s * 0.62f)
+        path.lineTo(cx + s * 0.18f, cy - s * 0.18f)
+        path.lineTo(cx + s * 0.62f, cy)
+        path.lineTo(cx + s * 0.18f, cy + s * 0.18f)
+        path.lineTo(cx, cy + s * 0.62f)
+        path.lineTo(cx - s * 0.18f, cy + s * 0.18f)
+        path.lineTo(cx - s * 0.62f, cy)
+        path.lineTo(cx - s * 0.18f, cy - s * 0.18f)
+        path.close()
+        iconPaint.style = Paint.Style.FILL
+        c.drawPath(path, iconPaint)
+    }
+
     /** স্ট্রিপের ডানে থাকা ছোট EMO Return আইকন: মিনি রোবট মাথা + ভেতরে ডাকের তীর। */
     private fun drawEmoRecallIcon(c: Canvas, cx: Float, cy: Float, color: Int) {
         val s = 7.8f * d
@@ -2890,6 +2999,10 @@ class KeyboardView(context: Context) : View(context) {
                             QuickAction.VOICE -> listener?.onVoice()
                             QuickAction.ASSISTANT -> listener?.onAssistant()
                             QuickAction.SECRET -> listener?.onSecretToggle()
+                            QuickAction.AI_THEME -> {
+                                setToolDrawerExpanded(false, animate = false)
+                                listener?.onAiThemeStudio()
+                            }
                         }
                     }
                 }
@@ -3129,6 +3242,7 @@ class KeyboardView(context: Context) : View(context) {
             KeyboardToolDrawerRenderer.ToolItemId.TRANSLATE -> drawTranslateIcon(c, cx, cy, color, s)
             KeyboardToolDrawerRenderer.ToolItemId.ASSISTANT -> drawAssistantIcon(c, cx, cy, color, s)
             KeyboardToolDrawerRenderer.ToolItemId.SECRET -> drawLockIcon(c, cx, cy, color, s)
+            KeyboardToolDrawerRenderer.ToolItemId.AI_THEME -> drawAiThemeIcon(c, cx, cy, color, s)
             KeyboardToolDrawerRenderer.ToolItemId.STYLE_SWITCH -> toolDrawer.drawStyleSwitchGlyph(c, cx, cy, color, s)
         }
     }
@@ -3170,6 +3284,10 @@ class KeyboardView(context: Context) : View(context) {
                         if (closeOverlay) setToolDrawerExpanded(false)
                         listener?.onSecretToggle()
                     }
+                    KeyboardToolDrawerRenderer.ToolItemId.AI_THEME -> {
+                        setToolDrawerExpanded(false, animate = false)
+                        listener?.onAiThemeStudio()
+                    }
                     KeyboardToolDrawerRenderer.ToolItemId.STYLE_SWITCH -> cycleToolDrawerStyle()
                 }
             }
@@ -3184,6 +3302,7 @@ class KeyboardView(context: Context) : View(context) {
         KeyboardToolDrawerRenderer.ToolItemId.TRANSLATE -> QuickAction.TRANSLATE
         KeyboardToolDrawerRenderer.ToolItemId.ASSISTANT -> QuickAction.ASSISTANT
         KeyboardToolDrawerRenderer.ToolItemId.SECRET -> QuickAction.SECRET
+        KeyboardToolDrawerRenderer.ToolItemId.AI_THEME -> QuickAction.AI_THEME
         KeyboardToolDrawerRenderer.ToolItemId.STYLE_SWITCH -> null
     }
 

@@ -32,6 +32,7 @@ class SecretDecodeBannerView(context: Context) : FrameLayout(context) {
             val plainText: String,
             val cipherText: String,
             val durationMs: Long = DEFAULT_AUTO_HIDE_MS,
+            val isOpenMode: Boolean = false,
         ) : BannerState()
 
         data class Unrecognized(
@@ -167,7 +168,7 @@ class SecretDecodeBannerView(context: Context) : FrameLayout(context) {
             ).apply { marginEnd = dp(4f) }
             setOnClickListener {
                 val st = currentState as? BannerState.Decoded ?: return@setOnClickListener
-                val sender = st.senderName
+                val sender = if (st.isOpenMode) SecretCipher.OPEN_SENDER_LABEL else st.senderName
                 hide()
                 listener?.onReplyClicked(sender)
             }
@@ -327,13 +328,18 @@ class SecretDecodeBannerView(context: Context) : FrameLayout(context) {
         plainText: String,
         cipherText: String,
         durationMs: Long = DEFAULT_AUTO_HIDE_MS,
+        isOpenMode: Boolean = false,
     ) {
-        val state = BannerState.Decoded(senderName, plainText, cipherText, durationMs)
+        val state = BannerState.Decoded(senderName, plainText, cipherText, durationMs, isOpenMode)
         currentState = state
         expanded = false
 
         val isBn = AppLocale.isBangla(context)
-        senderBadge.text = if (isBn) "🔓 $senderName · গোপন বার্তা" else "🔓 $senderName · Secret Message"
+        senderBadge.text = if (isOpenMode) {
+            if (isBn) "🔓 পিন ছাড়া · গোপন বার্তা" else "🔓 EMO Open · No-PIN Secret"
+        } else {
+            if (isBn) "🔓 $senderName · গোপন বার্তা" else "🔓 $senderName · Secret Message"
+        }
         messageText.maxLines = 2
         messageText.text = plainText
 
