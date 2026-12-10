@@ -747,12 +747,14 @@ class KeyboardView(context: Context) : View(context) {
             bgBitmapStamp = -1L
             dimPct = t.bgDimPct
         } else if (t.usesImage) {
-            // key-র opacity user slider থেকে
-            val a = (ThemeStore.imageAlpha(context) / 100f * 255f).toInt().coerceIn(30, 240)
-            keyC = withAlpha(0x101018, a)
-            fnC = withAlpha(0x000000, (a + 35).coerceAtMost(250))
-            pillC = keyC
-            actionBgC = fnC
+            if (!ThemeStore.hasStyledPhotoTheme(context)) {
+                // key-র opacity user slider থেকে
+                val a = (ThemeStore.imageAlpha(context) / 100f * 255f).toInt().coerceIn(30, 240)
+                keyC = withAlpha(0x101018, a)
+                fnC = withAlpha(0x000000, (a + 35).coerceAtMost(250))
+                pillC = keyC
+                actionBgC = fnC
+            }
             dimPct = ThemeStore.imageDim(context)
 
             val stamp = ThemeStore.customImageStamp(context)

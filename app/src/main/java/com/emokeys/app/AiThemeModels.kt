@@ -132,7 +132,11 @@ enum class ProceduralLayerKind(
     HEX_MESH("hex_mesh", "Cyber Hex Mesh", "হেক্স জাল"),
     ORBIT_HALO("orbit_halo", "Orbital Halo", "হ্যালো রিং"),
     PETAL_DRIFT("petal_drift", "Floating Petals", "পাপড়ি ভাসা"),
-    CUSTOM_SPLINE("custom_spline", "Bezier Path", "কাস্টম বেজিয়ার");
+    CUSTOM_SPLINE("custom_spline", "Bezier Path", "কাস্টম বেজিয়ার"),
+    PRISM_SHARDS("prism_shards", "3D Prism Shards", "৩ডি প্রিজম ক্রিস্টাল"),
+    RIPPLE_RINGS("ripple_rings", "Sonar Shockwaves", "সোনার শকওয়েভ"),
+    SNOW_DRIFT("snow_drift", "Frost & Snow", "তুষার কণা"),
+    LASER_BEAMS("laser_beams", "Cyber Laser Beams", "সাইবার লেজার");
 
     fun label(isBn: Boolean): String = if (isBn) labelBn else labelEn
 
@@ -142,6 +146,10 @@ enum class ProceduralLayerKind(
             return entries.firstOrNull {
                 it.id == clean || it.name.lowercase() == clean
             } ?: when {
+                clean.contains("prism") || clean.contains("crystal") || clean.contains("shard") || clean.contains("diamond") -> PRISM_SHARDS
+                clean.contains("ripple") || clean.contains("sonar") || clean.contains("shockwave") -> RIPPLE_RINGS
+                clean.contains("snow") || clean.contains("frost") || clean.contains("ice") || clean.contains("winter") -> SNOW_DRIFT
+                clean.contains("laser") || clean.contains("beam") || clean.contains("spotlight") -> LASER_BEAMS
                 clean.contains("hex") || clean.contains("honeycomb") -> HEX_MESH
                 clean.contains("ember") || clean.contains("fire") || clean.contains("spark") -> SPARK_EMBERS
                 clean.contains("spline") || clean.contains("bezier") || clean.contains("curve") || clean.contains("ribbon_path") -> CUSTOM_SPLINE

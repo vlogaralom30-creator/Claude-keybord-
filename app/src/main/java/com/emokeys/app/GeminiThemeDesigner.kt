@@ -49,6 +49,9 @@ object GeminiThemeDesigner {
         val quickSuggestions: List<String> = emptyList(),
         val newMemoryNote: String? = null,
         val designCodeSnippet: String? = null,
+        val selectedPhotoWallpaperId: String? = null,
+        val selectedPhotoWallpaperTitle: String? = null,
+        val selectedPhotoWallpaperPosterPath: String? = null,
         val errorMessage: String? = null,
         val modelUsed: String? = null,
         val keyLabelUsed: String? = null,
@@ -199,6 +202,165 @@ object GeminiThemeDesigner {
                             alpha = 0.45f,
                             speed = 0.9f,
                             density = 0.55f,
+                            touchReactive = true,
+                        ),
+                    ),
+                ),
+            ).normalized(),
+        ),
+        StarterMood(
+            id = "crystal_frost_3d",
+            titleEn = "Crystal Frost 3D",
+            titleBn = "৩ডি ক্রিস্টাল তুষার",
+            prompt = "3D extruded frosted ice & sapphire crystal keyboard with translucent keycaps, refractive 3D prism shards, gentle drifting snow crystals, and cloud pop press FX",
+            preview = AiGeneratedTheme(
+                id = "${Themes.AI_ID_PREFIX}starter_crystal_frost",
+                name = "Crystal Frost 3D",
+                emoji = "💎",
+                promptSummary = "3D extruded frost glass + prism shards & snow",
+                dark = true,
+                style = KeyStyle.THREED,
+                effect = KeyEffects.Kind.CLOUD_POP,
+                bg = 0xFF071324.toInt(),
+                bgTop = 0xFF0D2744.toInt(),
+                bgBottom = 0xFF040B16.toInt(),
+                key = 0xFF133352.toInt(),
+                keyAlphaPct = 78,
+                fn = 0xFF0B223B.toInt(),
+                shadow = 0xCC020710.toInt(),
+                text = 0xFFF0FAFF.toInt(),
+                hint = 0xFF9AE0FF.toInt(),
+                press = 0xFF5CE1FF.toInt(),
+                accent = 0xFF38E8FF.toInt(),
+                onAccent = 0xFF031B26.toInt(),
+                border = 0xFFA6F0FF.toInt(),
+                borderDp = 1.2f,
+                radiusDp = 11f,
+                shadowDp = 3.6f,
+                bgDimPct = 6,
+                wallpaper = AiWallpaperSpec(
+                    pattern = AiWallpaperPattern.STARFIELD,
+                    primaryHex = 0xFF7CE8FF.toInt(),
+                    secondaryHex = 0xFFFFFFFF.toInt(),
+                    animSpeed = 0.85f,
+                    density = 0.60f,
+                    glowIntensity = 0.82f,
+                ),
+                procedural = ProceduralDesignSpec(
+                    dimensionMode = ThemeDimensionMode.DIM_3D,
+                    keyGlowSpread = 0.70f,
+                    keyShimmerSpeed = 0.95f,
+                    reactiveShockwaveStrength = 0.55f,
+                    codeSummary = "3D sapphire frost: off-center ice glow + refractive prism shards + snow drift",
+                    layers = listOf(
+                        ProceduralLayerSpec(
+                            kind = ProceduralLayerKind.RADIAL_ORB,
+                            primaryHex = 0xFF38E8FF.toInt(),
+                            secondaryHex = 0xFF536DFE.toInt(),
+                            x = 0.72f,
+                            y = 0.28f,
+                            scale = 1.3f,
+                            alpha = 0.44f,
+                            speed = 0.7f,
+                            touchReactive = false,
+                        ),
+                        ProceduralLayerSpec(
+                            kind = ProceduralLayerKind.PRISM_SHARDS,
+                            primaryHex = 0xFFB8F5FF.toInt(),
+                            secondaryHex = 0xFF38E8FF.toInt(),
+                            alpha = 0.76f,
+                            speed = 0.9f,
+                            density = 0.75f,
+                            strokeDp = 1.6f,
+                            touchReactive = true,
+                        ),
+                        ProceduralLayerSpec(
+                            kind = ProceduralLayerKind.SNOW_DRIFT,
+                            primaryHex = 0xFFFFFFFF.toInt(),
+                            secondaryHex = 0xFF9AE0FF.toInt(),
+                            alpha = 0.72f,
+                            speed = 0.85f,
+                            density = 0.70f,
+                            touchReactive = false,
+                        ),
+                    ),
+                ),
+            ).normalized(),
+        ),
+        StarterMood(
+            id = "laser_arena_4d",
+            titleEn = "Laser Arena 4D",
+            titleBn = "লেজার অ্যারেনা ৪ডি",
+            prompt = "4D kinetic cyber stage keyboard with glowing neon glass keys, sweeping laser spotlight beams, touch-reactive sonar shockwaves, and rising sparks",
+            preview = AiGeneratedTheme(
+                id = "${Themes.AI_ID_PREFIX}starter_laser_arena",
+                name = "Laser Arena 4D",
+                emoji = "🔦",
+                promptSummary = "4D sonar shockwaves + sweeping cyber lasers",
+                dark = true,
+                style = KeyStyle.NEON,
+                effect = KeyEffects.Kind.NEON_PULSE,
+                bg = 0xFF080412.toInt(),
+                bgTop = 0xFF1A0826.toInt(),
+                bgBottom = 0xFF04020A.toInt(),
+                key = 0xFF160B24.toInt(),
+                keyAlphaPct = 72,
+                fn = 0xFF0E0618.toInt(),
+                shadow = 0xCC000000.toInt(),
+                text = 0xFFF9F2FF.toInt(),
+                hint = 0xFF93F0FF.toInt(),
+                press = 0xFF00F0FF.toInt(),
+                accent = 0xFFFF3366.toInt(),
+                onAccent = 0xFFFFFFFF.toInt(),
+                border = 0xFF00F0FF.toInt(),
+                borderDp = 1.5f,
+                radiusDp = 9f,
+                shadowDp = 2.4f,
+                bgDimPct = 8,
+                wallpaper = AiWallpaperSpec(
+                    pattern = AiWallpaperPattern.NONE,
+                    primaryHex = 0xFFFF3366.toInt(),
+                    secondaryHex = 0xFF00F0FF.toInt(),
+                    animSpeed = 1.25f,
+                    density = 0.75f,
+                    glowIntensity = 0.92f,
+                ),
+                procedural = ProceduralDesignSpec(
+                    dimensionMode = ThemeDimensionMode.DIM_4D,
+                    keyGlowSpread = 0.90f,
+                    keyShimmerSpeed = 1.35f,
+                    reactiveShockwaveStrength = 0.95f,
+                    codeSummary = "4D concert stage: sweeping crimson/cyan laser beams + tap-reactive sonar rings",
+                    layers = listOf(
+                        ProceduralLayerSpec(
+                            kind = ProceduralLayerKind.LASER_BEAMS,
+                            primaryHex = 0xFFFF3366.toInt(),
+                            secondaryHex = 0xFF00F0FF.toInt(),
+                            alpha = 0.78f,
+                            speed = 1.25f,
+                            density = 0.80f,
+                            strokeDp = 1.8f,
+                            touchReactive = true,
+                        ),
+                        ProceduralLayerSpec(
+                            kind = ProceduralLayerKind.RIPPLE_RINGS,
+                            primaryHex = 0xFF00F0FF.toInt(),
+                            secondaryHex = 0xFFFF3366.toInt(),
+                            x = 0.30f,
+                            y = 0.65f,
+                            alpha = 0.74f,
+                            speed = 1.15f,
+                            density = 0.70f,
+                            strokeDp = 1.7f,
+                            touchReactive = true,
+                        ),
+                        ProceduralLayerSpec(
+                            kind = ProceduralLayerKind.SPARK_EMBERS,
+                            primaryHex = 0xFFFF6E91.toInt(),
+                            secondaryHex = 0xFF66F7FF.toInt(),
+                            alpha = 0.68f,
+                            speed = 1.1f,
+                            density = 0.58f,
                             touchReactive = true,
                         ),
                     ),
@@ -450,6 +612,9 @@ object GeminiThemeDesigner {
         }
 
         onStage?.invoke(AiBuildStage.READING_MEMORY)
+        val photoCatalogItems = runCatching {
+            PhotoWallpaperRepository.getCatalogBestEffortSync(ctx).items
+        }.getOrElse { emptyList() }
         val primaryJson = buildChatRequestBody(
             userMessage = cleanMsg,
             history = history,
@@ -458,6 +623,7 @@ object GeminiThemeDesigner {
             includeLayout = includeLayout,
             pairedEmoForm = pairedEmoForm,
             attachedMedia = attachedMedia,
+            photoCatalogItems = photoCatalogItems,
             useSchema = true,
             disableThinking = true,
         )
@@ -469,6 +635,7 @@ object GeminiThemeDesigner {
             includeLayout = includeLayout,
             pairedEmoForm = pairedEmoForm,
             attachedMedia = attachedMedia,
+            photoCatalogItems = photoCatalogItems,
             useSchema = false,
             disableThinking = false,
         )
@@ -483,6 +650,7 @@ object GeminiThemeDesigner {
         )
         onStage?.invoke(AiBuildStage.CODING_LAYERS)
         val parsed = parseChatOutcome(
+            ctx = ctx,
             isBn = isBn,
             res = res,
             currentDraft = currentDraft,
@@ -619,6 +787,7 @@ object GeminiThemeDesigner {
     // ---------------- Parsing & JSON Recovery ----------------
 
     private fun parseChatOutcome(
+        ctx: Context,
         isBn: Boolean,
         res: GeminiCommandInterpreter.ExecutionOutcome,
         currentDraft: AiGeneratedTheme,
@@ -703,6 +872,13 @@ object GeminiThemeDesigner {
             attachedMedia.applyAsBackdrop
         }
         val clearWallpaperMedia = obj.optBoolean("clearWallpaperMedia", false)
+        val rawSelectedPhotoId = obj.optString("selectedPhotoWallpaperId").trim().takeIf {
+            it.isNotEmpty() && !it.equals("null", ignoreCase = true)
+        }
+
+        var resolvedPhotoId: String? = null
+        var resolvedPhotoTitle: String? = null
+        var resolvedPhotoPoster: String? = null
 
         val parsedTheme = if (allowApply && themeNode != null) {
             runCatching {
@@ -734,6 +910,35 @@ object GeminiThemeDesigner {
                             mediaOpacity = merged.wallpaper.mediaOpacity.coerceIn(0.45f, 1.0f),
                         ),
                     )
+                } else if (!clearWallpaperMedia && attachedMedia == null && rawSelectedPhotoId != null) {
+                    val photoItem = PhotoWallpaperRepository.findById(ctx, rawSelectedPhotoId)
+                    if (photoItem != null) {
+                        val mounted = AiWallpaperMediaManager.buildAttachedFromPhotoWallpaperSync(
+                            ctx = ctx,
+                            item = photoItem,
+                            applyAsBackdrop = true,
+                        )
+                        if (mounted != null) {
+                            resolvedPhotoId = PhotoWallpaperRepository.sanitizeId(photoItem.id)
+                            resolvedPhotoTitle = photoItem.localizedTitle(isBn)
+                            resolvedPhotoPoster = mounted.posterPath
+                            val translucentAlpha = if (merged.style == KeyStyle.GLASS || merged.style == KeyStyle.TRANSPARENT) {
+                                merged.keyAlphaPct.coerceIn(24, 60)
+                            } else {
+                                merged.keyAlphaPct.coerceIn(28, 68)
+                            }
+                            merged = merged.copy(
+                                keyAlphaPct = translucentAlpha,
+                                bgDimPct = merged.bgDimPct.coerceAtLeast(12).coerceIn(10, 48),
+                                wallpaper = merged.wallpaper.copy(
+                                    mediaKind = AiWallpaperMediaKind.IMAGE,
+                                    mediaPath = mounted.filePath,
+                                    mediaPosterPath = mounted.posterPath,
+                                    mediaOpacity = merged.wallpaper.mediaOpacity.coerceIn(0.65f, 1.0f),
+                                ),
+                            )
+                        }
+                    }
                 } else if (!clearWallpaperMedia && attachedMedia == null && currentDraft.wallpaper.hasCustomMedia()) {
                     // Preserve user's existing custom photo/video wallpaper across follow-up style edits
                     merged = merged.copy(
@@ -767,6 +972,9 @@ object GeminiThemeDesigner {
             quickSuggestions = suggestions,
             newMemoryNote = memoryNote,
             designCodeSnippet = codeSnippet,
+            selectedPhotoWallpaperId = resolvedPhotoId,
+            selectedPhotoWallpaperTitle = resolvedPhotoTitle,
+            selectedPhotoWallpaperPosterPath = resolvedPhotoPoster,
             modelUsed = res.modelUsed,
             keyLabelUsed = res.keyLabelUsed,
             rotatedFromLabel = res.rotatedFromLabel,
@@ -955,6 +1163,7 @@ object GeminiThemeDesigner {
         useSchema: Boolean,
         disableThinking: Boolean,
         attachedMedia: AttachedAiMedia? = null,
+        photoCatalogItems: List<PhotoWallpaperItem> = emptyList(),
     ): String {
         val systemText = buildChatSystemSpecification()
         val contents = JSONArray()
@@ -987,7 +1196,19 @@ object GeminiThemeDesigner {
             }
             appendLine("[CURRENT_LIVE_THEME_JSON]:")
             appendLine(currentDraft.toJson().toString())
-            appendLine("[FULL_MODIFY_ACCESS]: You have full control over all colors, key shapes, glass/3D/neon transparency, typography (boldLabels, monoFont), press FX, 2D/3D/4D/Classic/Glowing physics, procedural shader layers, EMO pets, wallpaper media blending, and layout sizing (includeLayout=$includeLayout, pairedEmoForm=${pairedEmoForm?.name ?: ""}).")
+            appendLine("[FULL_MODIFY_ACCESS]: You have full control over all colors, key shapes, glass/3D/neon transparency, typography (boldLabels, monoFont), press FX, 2D/3D/4D/Classic/Glowing physics, procedural shader layers, EMO pets, wallpaper media blending, naxxivo.online Photo Wallpapers, and layout sizing (includeLayout=$includeLayout, pairedEmoForm=${pairedEmoForm?.name ?: ""}).")
+            if (photoCatalogItems.isNotEmpty()) {
+                appendLine("[AVAILABLE_NAXXIVO_PHOTO_WALLPAPERS]: Static HD still-photo wallpapers fetched from https://www.naxxivo.online/photo-wallpapers.json (strictly static photos — NOT live videos):")
+                photoCatalogItems.take(18).forEach { item ->
+                    val accentHex = AiThemeColorUtils.toHexString(item.accentColor, includeAlpha = false)
+                    val secHex = AiThemeColorUtils.toHexString(item.secondaryColor, includeAlpha = false)
+                    val hintPart = if (item.styleHint.isNotBlank()) " | mood=${item.styleHint}" else ""
+                    appendLine("- id=\"${item.id}\" | title=\"${item.title}\" (${item.titleBn}) | cat=${item.category} | preset=${item.recommendedPreset.id} | accent=$accentHex | sec=$secHex$hintPart")
+                }
+                appendLine("- If the user asks to apply/browse a Photo Wallpaper from naxxivo.online or asks you to pick a photo background (e.g. 'set a mountain photo', 'cyber city picture wallpaper', 'naxxivo photo theme dao'), pick the matching \"id\" and set \"selectedPhotoWallpaperId\" to that exact id.")
+                appendLine("- Pair any selectedPhotoWallpaperId with GLASS or TRANSPARENT keys (keyAlphaPct 26..56), bgDimPct 12..34, high-contrast crisp text, and 1-2 delicate translucent procedural overlay layers (e.g. prism_shards, star_particles, ripple_rings, bokeh_drift) so the still photo feels alive without obscuring the artwork.")
+                appendLine("- IMPORTANT: Photo Wallpapers are static still photos (never describe them as live videos). Leave \"selectedPhotoWallpaperId\": \"\" if user only wants pure gradient/shaders or attached their own photo/video.")
+            }
             if (attachedMedia != null) {
                 val modeStr = if (attachedMedia.applyAsBackdrop) {
                     "APPLY_AS_CUSTOM_WALLPAPER_AND_STYLE"
@@ -1195,8 +1416,17 @@ object GeminiThemeDesigner {
              * "hex_mesh": glowing geometric honeycomb lattice
              * "orbit_halo": rotating orbital concentric rings
              * "petal_drift": spinning drifting petals
+             * "prism_shards": 3D faceted crystal/diamond glass shards catching refracted highlights
+             * "ripple_rings": 4D sonar shockwave concentric rings radiating dynamically from tapped keys when touchReactive=true
+             * "snow_drift": drifting winter snow & frost crystal flakes
+             * "laser_beams": sweeping cyber stage spotlight & laser beams
              * "custom_spline": bespoke quadratic Bezier energy curve using normalized control points "points": [{"x":0..1,"y":0..1}, ...]
            - Per-layer properties: kind, primaryHex, secondaryHex, x (0..1), y (0..1), scale (0.25..2.5), alpha (0.08..1.0), speed (0..2.8), density (0.2..1.0), strokeDp (0.6..6.0), touchReactive (boolean — brightens & pulses dynamically when typing!), optional points[].
+        9. MASTER DESIGN CRAFT & COMPOSITION SKILLS:
+           - **3-Tier Depth Choreography**: Layer 1 = subtle atmosphere (gradient_field or radial_orb at alpha 0.28..0.55); Layer 2 = signature focal geometry (prism_shards, laser_beams, wave_ribbon, lightning_filament, neon_lattice at alpha 0.55..0.82); Layer 3 = 4D touch-reactive micro-detail (ripple_rings, spark_embers, star_particles, snow_drift with touchReactive=true).
+           - **Golden-Ratio Composition**: Place focal radial_orb, orbit_halo, or ripple_rings off-center (e.g. x=0.72, y=0.28 or x=0.28, y=0.66) rather than dead-center (0.5, 0.5) for studio-grade depth.
+           - **Photo-First Glass Ergonomics**: When mounting any static photo from [AVAILABLE_NAXXIVO_PHOTO_WALLPAPERS] via "selectedPhotoWallpaperId" (or attached user photo), keep keyAlphaPct translucent (26..54), bgDimPct balanced (12..34), crisp rim (borderDp 0.8..1.6), and subtle additive layers (alpha 0.25..0.52) so the artwork shines while key letters stay effortless to read (>= 4.5:1 contrast).
+           - **Tactile Materiality**: Pair key style + dimensionMode + radiusDp + typography purposefully (e.g. Crystal Frost = GLASS/THREED + 3d + prism_shards + snow_drift; Laser Stage = NEON + 4d + laser_beams + ripple_rings; Clean Studio = FLAT + 2d + gentle gradient_field).
     """.trimIndent()
 
     private fun buildChatResponseSchema(): JSONObject = JSONObject().apply {
@@ -1208,6 +1438,7 @@ object GeminiThemeDesigner {
                 put("shouldUpdateTheme", JSONObject().put("type", "BOOLEAN"))
                 put("useAttachedMediaAsWallpaper", JSONObject().put("type", "BOOLEAN"))
                 put("clearWallpaperMedia", JSONObject().put("type", "BOOLEAN"))
+                put("selectedPhotoWallpaperId", strProp())
                 put("memoryNote", strProp())
                 put(
                     "suggestions",

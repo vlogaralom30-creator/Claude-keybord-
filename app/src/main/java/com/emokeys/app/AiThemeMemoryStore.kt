@@ -255,7 +255,7 @@ object AiThemeMemoryStore {
         val welcomeText = if (isBn) {
             buildString {
                 append("হাই! আমি আপনার **AI Theme Designer**। আমরা কথা বলে লাইভ প্রিভিউ দেখে আপনার কিবোর্ড থিম বানাবো।\n")
-                append("আমাকে বলুন কেমন রঙ, বজ্রপাত/অরোরা/সাকুরা অ্যানিমেশন বা কী-স্টাইল চান — ভালো লাগলে বলবেন \"রেডি করো\", কিছু বদলাতে চাইলে সাথে সাথে বলুন!")
+                append("এখন আমি **naxxivo.online ফটো গ্যালারি** থেকে স্ট্যাটিক ফটো থিম সেট করতে পারি, ৩ডি প্রিজম/লেজার/সোনার ৪ডি শেডার লিখতে পারি, আর ছবি/ভিডিও দেখে হুবহু ম্যাচিং থিম বানাতে পারি!")
                 if (memoryCount > 0) {
                     append("\n(আপনার ${memoryCount}টি পছন্দের ডিজাইন মেমোরি লোড করা আছে)")
                 }
@@ -263,7 +263,7 @@ object AiThemeMemoryStore {
         } else {
             buildString {
                 append("Hey! I'm your **AI Theme Designer**. Let's chat and design your live keyboard theme together — just like building an app!\n")
-                append("Tell me your colors, style, or animations (e.g. \"pink & lightning\") or discuss ideas first, then tell me what to adjust.")
+                append("I can now browse & apply static **Photo Wallpapers**, write **3D Prism / Cyber Laser / Sonar 4D** procedural layers, and match any photo or video you share.")
                 if (memoryCount > 0) {
                     append("\n($memoryCount saved style preferences loaded from Memory)")
                 }
@@ -271,15 +271,15 @@ object AiThemeMemoryStore {
         }
         val starterChips = if (isBn) {
             listOf(
-                "⚡ পিংক আর বজ্রপাত নিওন থিম বানাও",
-                "🌸 সাকুরা পাপড়ি গ্লাস থিম কেমন হবে?",
-                "🌌 গাঢ় ৩ডি অরোরা আর তারা দাও",
+                "⚡ পিংক আর বজ্রপাত ৪ডি থিম বানাও",
+                "🖼️ ফটো ওয়ালপেপার দিয়ে গ্লাস থিম দাও",
+                "💎 ৩ডি প্রিজম আর তুষার ক্রিস্টাল দাও",
             )
         } else {
             listOf(
-                "⚡ Pink & lightning dark neon theme",
-                "🌸 Discuss ideas for a soft sakura theme",
-                "🌌 3D aurora with glowing star sparks",
+                "⚡ Pink & lightning 4D neon theme",
+                "🖼️ Apply a Photo Wallpaper + glass keys",
+                "💎 3D crystal prism & frost snow theme",
             )
         }
         val seed = AiThemeChatTurn(

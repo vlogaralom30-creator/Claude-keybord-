@@ -55,6 +55,7 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
@@ -178,6 +179,8 @@ fun AiThemeStudioDialog(
     var isGenerating by remember { mutableStateOf(false) }
     var activeBuildStage by remember { mutableStateOf(GeminiThemeDesigner.AiBuildStage.READING_MEMORY) }
     var showMemoryDialog by remember { mutableStateOf(false) }
+    var showPhotoLibraryPicker by remember { mutableStateOf(false) }
+    var photoPickerForManual by remember { mutableStateOf(false) }
 
     // Interactive preview keyboard state
     var previewBangla by remember { mutableStateOf(false) }
@@ -402,6 +405,9 @@ fun AiThemeStudioDialog(
                     buildStages = if (appliedJson != null) {
                         GeminiThemeDesigner.AiBuildStage.entries.map { it.label(isBn) }
                     } else emptyList(),
+                    attachedMediaName = outcome.selectedPhotoWallpaperTitle,
+                    attachedMediaIsVideo = false,
+                    attachedMediaPosterPath = outcome.selectedPhotoWallpaperPosterPath,
                 )
                 chatHistory = AiThemeMemoryStore.appendChatTurn(ctx, sessionKey, aiTurn)
             } else {
@@ -551,6 +557,10 @@ fun AiThemeStudioDialog(
                                     chatMediaPicker.launch(
                                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
                                     )
+                                },
+                                onOpenPhotoLibrary = {
+                                    photoPickerForManual = false
+                                    showPhotoLibraryPicker = true
                                 },
                                 onToggleMediaBackdrop = {
                                     pendingMedia = pendingMedia?.let { it.copy(applyAsBackdrop = !it.applyAsBackdrop) }
@@ -924,6 +934,10 @@ fun AiThemeStudioDialog(
                                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
                                     )
                                 },
+                                onOpenPhotoLibrary = {
+                                    photoPickerForManual = true
+                                    showPhotoLibraryPicker = true
+                                },
                                 onClearMediaBackdrop = {
                                     draft = draft.copy(
                                         wallpaper = draft.wallpaper.copy(
@@ -1000,6 +1014,40 @@ fun AiThemeStudioDialog(
                 memoryNotes = emptyList()
             },
             onDismiss = { showMemoryDialog = false },
+        )
+    }
+
+    if (showPhotoLibraryPicker) {
+        NaxxivoPhotoLibraryPickerDialog(
+            isBn = isBn,
+            onPhotoReady = { item, mounted ->
+                showPhotoLibraryPicker = false
+                if (photoPickerForManual) {
+                    draft = draft.copy(
+                        key = item.keyTintColor,
+                        text = item.keyTextColor,
+                        accent = item.accentColor,
+                        press = item.accentColor,
+                        border = item.borderColor,
+                        style = item.recommendedPreset.keyStyle,
+                        keyAlphaPct = item.recommendedKeyOpacity,
+                        bgDimPct = item.recommendedDimOpacity,
+                        wallpaper = draft.wallpaper.copy(
+                            mediaKind = AiWallpaperMediaKind.IMAGE,
+                            mediaPath = mounted.filePath,
+                            mediaPosterPath = mounted.posterPath,
+                            primaryHex = item.accentColor,
+                            secondaryHex = item.secondaryColor,
+                        ),
+                    ).normalized()
+                    hexInput = AiThemeColorUtils.toHexString(readTargetColor(draft, activeColorTarget))
+                    previewRevision++
+                } else {
+                    pendingMedia = mounted
+                    studioTab = 0
+                }
+            },
+            onDismiss = { showPhotoLibraryPicker = false },
         )
     }
 }
@@ -1363,6 +1411,7 @@ private fun ManualThemeStudioSection(
     onSelectColorTarget: (ColorTarget) -> Unit,
     onHexInputChange: (String) -> Unit,
     onPickMediaBackdrop: () -> Unit,
+    onOpenPhotoLibrary: () -> Unit = {},
     onClearMediaBackdrop: () -> Unit,
     onUpdateDraft: (AiGeneratedTheme) -> Unit,
 ) {
@@ -1645,9 +1694,9 @@ private fun ManualThemeStudioSection(
                                 modifier = Modifier.weight(1f),
                             )
                         }
-                        Row(
+                        FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             FilledTonalButton(
                                 onClick = onPickMediaBackdrop,
@@ -1660,6 +1709,20 @@ private fun ManualThemeStudioSection(
                                 Spacer(Modifier.width(5.dp))
                                 Text(
                                     text = if (isBn) "ছবি / ভিডিও দিন" else "Pick Photo / Video",
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                            }
+                            FilledTonalButton(
+                                onClick = onOpenPhotoLibrary,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("ai_studio_manual_photo_library_btn"),
+                            ) {
+                                Icon(Icons.Filled.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    text = if (isBn) "ফটো গ্যালারি" else "Photo Library",
                                     style = MaterialTheme.typography.labelSmall,
                                 )
                             }

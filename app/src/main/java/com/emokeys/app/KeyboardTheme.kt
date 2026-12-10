@@ -566,6 +566,14 @@ object ThemeStore {
     private const val KEY_LIVE_BORDER_COLOR = "live_border_color"
     private const val KEY_LIVE_TEXT_COLOR = "live_text_color"
     private const val KEY_LIVE_AUTO_MATCH = "live_auto_match"
+    private const val KEY_PHOTO_WP_ID = "photo_wp_id"
+    private const val KEY_PHOTO_WP_TITLE = "photo_wp_title"
+    private const val KEY_PHOTO_STYLED = "photo_wp_styled"
+    private const val KEY_PHOTO_PRESET = "photo_key_preset"
+    private const val KEY_PHOTO_KEY_COLOR = "photo_key_tint"
+    private const val KEY_PHOTO_ACCENT_COLOR = "photo_accent_color"
+    private const val KEY_PHOTO_BORDER_COLOR = "photo_border_color"
+    private const val KEY_PHOTO_TEXT_COLOR = "photo_text_color"
     private const val CUSTOM_FILE = "kb_theme_bg.jpg"
 
     const val MIN_ALPHA = 15
@@ -794,6 +802,129 @@ object ThemeStore {
         )
     }
 
+    fun activePhotoWallpaperId(ctx: Context): String? =
+        prefs(ctx).getString(KEY_PHOTO_WP_ID, null)?.takeIf { it.isNotBlank() }
+
+    fun activePhotoWallpaperTitle(ctx: Context): String =
+        prefs(ctx).getString(KEY_PHOTO_WP_TITLE, "") ?: ""
+
+    fun hasStyledPhotoTheme(ctx: Context): Boolean =
+        prefs(ctx).getBoolean(KEY_PHOTO_STYLED, false)
+
+    fun clearPhotoWallpaperMeta(ctx: Context) {
+        prefs(ctx).edit()
+            .remove(KEY_PHOTO_WP_ID)
+            .remove(KEY_PHOTO_WP_TITLE)
+            .putBoolean(KEY_PHOTO_STYLED, false)
+            .apply()
+    }
+
+    fun photoKeyStyleConfig(ctx: Context): LiveKeyStyleConfig {
+        val p = prefs(ctx)
+        val preset = LiveKeyPreset.fromId(p.getString(KEY_PHOTO_PRESET, LiveKeyPreset.GLASS.id))
+        return LiveKeyStyleConfig(
+            activeWallpaperId = p.getString(KEY_PHOTO_WP_ID, "") ?: "",
+            activeWallpaperTitle = p.getString(KEY_PHOTO_WP_TITLE, "") ?: "",
+            preset = preset,
+            keyAlphaPct = imageAlpha(ctx),
+            bgDimPct = imageDim(ctx),
+            borderDp = preset.defaultBorderDp,
+            shadowDp = preset.defaultShadowDp,
+            radiusDp = preset.defaultRadiusDp,
+            keyTintColor = p.getInt(KEY_PHOTO_KEY_COLOR, 0xFF141724.toInt()),
+            accentColor = p.getInt(KEY_PHOTO_ACCENT_COLOR, 0xFF26A69A.toInt()),
+            borderColor = p.getInt(KEY_PHOTO_BORDER_COLOR, 0xFFFFFFFF.toInt()),
+            textColor = p.getInt(KEY_PHOTO_TEXT_COLOR, 0xFFFFFFFF.toInt()),
+            autoMatched = true,
+        )
+    }
+
+    fun applyPhotoWallpaperPreset(ctx: Context, preset: LiveKeyPreset) {
+        prefs(ctx).edit()
+            .putBoolean(KEY_PHOTO_STYLED, true)
+            .putString(KEY_PHOTO_PRESET, preset.id)
+            .apply()
+        setImageAlpha(ctx, preset.defaultAlpha.coerceIn(MIN_ALPHA, MAX_ALPHA))
+        setImageDim(ctx, preset.defaultDim.coerceIn(0, 70))
+        AppAppearancePrefs.onThemeOrEmoChanged(ctx)
+    }
+
+    fun applyPhotoWallpaperSuggestion(ctx: Context, item: PhotoWallpaperItem) {
+        val preset = item.recommendedPreset
+        prefs(ctx).edit()
+            .putString(KEY_PHOTO_WP_ID, item.id)
+            .putString(KEY_PHOTO_WP_TITLE, item.title)
+            .putBoolean(KEY_PHOTO_STYLED, true)
+            .putString(KEY_PHOTO_PRESET, preset.id)
+            .putInt(KEY_PHOTO_KEY_COLOR, item.keyTintColor)
+            .putInt(KEY_PHOTO_ACCENT_COLOR, item.accentColor)
+            .putInt(KEY_PHOTO_BORDER_COLOR, item.borderColor)
+            .putInt(KEY_PHOTO_TEXT_COLOR, item.keyTextColor)
+            .apply()
+        setImageAlpha(ctx, item.recommendedKeyOpacity.coerceIn(MIN_ALPHA, MAX_ALPHA))
+        setImageDim(ctx, item.recommendedDimOpacity.coerceIn(0, 70))
+        AppAppearancePrefs.onThemeOrEmoChanged(ctx)
+    }
+
+    fun buildCustomPhotoTheme(ctx: Context): KeyboardTheme {
+        val cfg = photoKeyStyleConfig(ctx)
+        val baseTitle = cfg.activeWallpaperTitle.ifBlank { "My Photo" }
+        val keyAlpha = (imageAlpha(ctx) / 100f * 255f).toInt().coerceIn(28, 240)
+        val fnAlpha = (keyAlpha + 28).coerceAtMost(248)
+        val keyFill = withAlpha(cfg.keyTintColor, keyAlpha)
+        val fnTint = mixColor(cfg.keyTintColor, 0xFF000000.toInt(), 0.25f)
+        val fnFill = withAlpha(fnTint, fnAlpha)
+        val borderAlpha = when (cfg.preset) {
+            LiveKeyPreset.NEON -> 235
+            LiveKeyPreset.TRANSPARENT -> 195
+            LiveKeyPreset.GLASS -> 150
+            LiveKeyPreset.THREED -> 130
+        }
+        val borderCol = if (cfg.borderDp <= 0.05f) 0 else withAlpha(cfg.borderColor, borderAlpha)
+        val shadowCol = withAlpha(mixColor(cfg.keyTintColor, 0xFF000000.toInt(), 0.7f), 205)
+        val pressCol = withAlpha(cfg.accentColor, 165)
+        val popupCol = withAlpha(mixColor(cfg.keyTintColor, 0xFF141620.toInt(), 0.35f), 245)
+        val isLightText = (((cfg.textColor shr 16) and 0xFF) + ((cfg.textColor shr 8) and 0xFF) + (cfg.textColor and 0xFF)) > 360
+        val hintCol = withAlpha(cfg.textColor, if (isLightText) 190 else 165)
+        val effectKind = when (cfg.preset) {
+            LiveKeyPreset.NEON -> KeyEffects.Kind.NEON_PULSE
+            LiveKeyPreset.GLASS, LiveKeyPreset.TRANSPARENT -> KeyEffects.Kind.RIPPLE
+            LiveKeyPreset.THREED -> KeyEffects.Kind.STAR_SPARK
+        }
+
+        return KeyboardTheme(
+            id = Themes.CUSTOM_ID,
+            name = baseTitle.take(18),
+            emoji = "🖼️",
+            style = cfg.preset.keyStyle,
+            dark = true,
+            bg = c(0xFF141620),
+            key = keyFill,
+            fn = fnFill,
+            shadow = shadowCol,
+            text = cfg.textColor,
+            hint = hintCol,
+            press = pressCol,
+            accent = cfg.accentColor,
+            popup = popupCol,
+            onAccent = c(0xFFFFFFFF),
+            border = borderCol,
+            borderDp = cfg.borderDp,
+            radiusDp = cfg.radiusDp,
+            shadowDp = cfg.shadowDp,
+            usesImage = true,
+            usesLiveVideo = false,
+            bgDimPct = imageDim(ctx),
+            pill = keyFill,
+            pillStroke = borderCol,
+            badgeBg = withAlpha(mixColor(0xFF0B0E18.toInt(), cfg.accentColor, 0.25f), 200),
+            badgeStroke = cfg.accentColor,
+            badgeText = mixColor(cfg.accentColor, 0xFFFFFFFF.toInt(), 0.55f),
+            actionBg = fnFill,
+            effect = effectKind,
+        )
+    }
+
     /** বর্তমান theme। অটো-সুইচার চালু থাকলে সেটার থিম, নইলে ম্যানুয়াল/System। */
     fun resolve(ctx: Context): KeyboardTheme {
         val autoId = ThemeAutoSwitcher.resolveThemeId(ctx)
@@ -801,7 +932,11 @@ object ThemeStore {
             Themes.byId(autoId, ctx)?.let { t ->
                 if (t.usesLiveVideo) {
                     if (LiveWallpaperRepository.hasActiveDownloadedVideo(ctx)) return buildLiveVideoTheme(ctx)
-                } else if (!t.usesImage || hasCustomImage(ctx)) {
+                } else if (t.usesImage) {
+                    if (hasCustomImage(ctx)) {
+                        return if (hasStyledPhotoTheme(ctx)) buildCustomPhotoTheme(ctx) else t
+                    }
+                } else {
                     return t
                 }
             }
@@ -814,7 +949,10 @@ object ThemeStore {
         }
         val t = Themes.byId(id, ctx) ?: return Themes.lightDefault
         // ছবি না থাকলে My Photo theme-এর বদলে default
-        if (t.usesImage && !hasCustomImage(ctx)) return Themes.darkDefault
+        if (t.usesImage) {
+            if (!hasCustomImage(ctx)) return Themes.darkDefault
+            return if (hasStyledPhotoTheme(ctx)) buildCustomPhotoTheme(ctx) else t
+        }
         if (t.usesLiveVideo) {
             return if (LiveWallpaperRepository.hasActiveDownloadedVideo(ctx)) {
                 buildLiveVideoTheme(ctx)
@@ -882,8 +1020,39 @@ object ThemeStore {
 
             customFile(ctx).outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 88, it) }
             bmp.recycle()
+            clearPhotoWallpaperMeta(ctx)
             true
         } catch (e: Exception) {
+            false
+        }
+    }
+
+    fun saveCustomImageFile(ctx: Context, srcFile: File): Boolean {
+        return try {
+            if (!srcFile.exists() || srcFile.length() < 32L) return false
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(srcFile.absolutePath, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                srcFile.copyTo(customFile(ctx), overwrite = true)
+                customFile(ctx).setLastModified(System.currentTimeMillis())
+                return true
+            }
+            var sample = 1
+            while (max(bounds.outWidth, bounds.outHeight) / sample > 2000) sample *= 2
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            val raw = BitmapFactory.decodeFile(srcFile.absolutePath, opts) ?: return false
+            val longest = max(raw.width, raw.height)
+            val bmp = if (longest > 1280) {
+                val s = 1280f / longest
+                Bitmap.createScaledBitmap(raw, (raw.width * s).toInt().coerceAtLeast(1), (raw.height * s).toInt().coerceAtLeast(1), true)
+                    .also { if (it !== raw) raw.recycle() }
+            } else raw
+
+            customFile(ctx).outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+            bmp.recycle()
+            customFile(ctx).setLastModified(System.currentTimeMillis())
+            true
+        } catch (_: Exception) {
             false
         }
     }

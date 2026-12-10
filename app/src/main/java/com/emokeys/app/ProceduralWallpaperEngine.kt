@@ -64,6 +64,10 @@ class ProceduralWallpaperEngine(private val d: Float) {
                 ProceduralLayerKind.ORBIT_HALO -> drawOrbitHalo(c, wf, hf, layer, phase, alpha, boost)
                 ProceduralLayerKind.PETAL_DRIFT -> drawPetalDrift(c, wf, hf, layer, layerIdx, phase, alpha)
                 ProceduralLayerKind.CUSTOM_SPLINE -> drawCustomSpline(c, wf, hf, layer, phase, alpha, boost)
+                ProceduralLayerKind.PRISM_SHARDS -> drawPrismShards(c, wf, hf, layer, layerIdx, phase, alpha, boost)
+                ProceduralLayerKind.RIPPLE_RINGS -> drawRippleRings(c, wf, hf, layer, phase, alpha, boost)
+                ProceduralLayerKind.SNOW_DRIFT -> drawSnowDrift(c, wf, hf, layer, layerIdx, phase, alpha)
+                ProceduralLayerKind.LASER_BEAMS -> drawLaserBeams(c, wf, hf, layer, layerIdx, phase, alpha, boost)
             }
         }
     }
@@ -462,6 +466,119 @@ class ProceduralWallpaperEngine(private val d: Float) {
         c.drawPath(path, strokePaint)
     }
 
+    private fun drawPrismShards(
+        c: Canvas,
+        wf: Float,
+        hf: Float,
+        layer: ProceduralLayerSpec,
+        layerIdx: Int,
+        phase: Float,
+        alpha: Float,
+        boost: Float,
+    ) {
+        val count = (6 + (layer.density * 10).toInt()).coerceIn(5, 16)
+        strokePaint.strokeWidth = max(0.8f, layer.strokeDp * 0.65f) * d
+        for (i in 0 until count) {
+            val s = i + layerIdx * 43
+            val cx = (pseudoRand(s * 17 + 3) * wf + sin(phase * 0.6f + i) * 10f * d).coerceIn(0f, wf)
+            val cyNorm = (pseudoRand(s * 31 + 7) + phase * (0.04f + (i % 3) * 0.02f)) % 1.15f - 0.07f
+            val cy = cyNorm * hf
+            val r = (10f + (i % 4) * 5.5f) * layer.scale * (1f + boost * 0.22f) * d
+            val rot = phase * (0.5f + (i % 3) * 0.22f) * (if (i % 2 == 0) 1f else -1f) + i * 0.9f
+            path.rewind()
+            for (v in 0 until 3) {
+                val ang = rot + v * (2f * PI.toFloat() / 3f)
+                val px = cx + cos(ang) * r
+                val py = cy + sin(ang) * r * 0.78f
+                if (v == 0) path.moveTo(px, py) else path.lineTo(px, py)
+            }
+            path.close()
+            val col = if (i % 2 == 0) layer.primaryHex else layer.secondaryHex
+            fillPaint.color = withAlpha(col, ((alpha * 0.42f + boost * 0.2f) * 165f).toInt().coerceIn(14, 150))
+            c.drawPath(path, fillPaint)
+            strokePaint.color = withAlpha(0xFFFFFF, ((alpha * 0.75f + boost * 0.3f) * 195f).toInt().coerceIn(24, 220))
+            c.drawPath(path, strokePaint)
+        }
+    }
+
+    private fun drawRippleRings(
+        c: Canvas,
+        wf: Float,
+        hf: Float,
+        layer: ProceduralLayerSpec,
+        phase: Float,
+        alpha: Float,
+        boost: Float,
+    ) {
+        val cx = wf * layer.x
+        val cy = hf * layer.y
+        val maxR = max(wf, hf) * 0.62f * layer.scale.coerceIn(0.4f, 1.8f)
+        val ringCount = (3 + (layer.density * 4).toInt()).coerceIn(3, 7)
+        strokePaint.strokeWidth = max(1.0f, layer.strokeDp * (0.95f + boost * 0.45f)) * d
+        for (i in 0 until ringCount) {
+            val t = (phase * 0.35f + i.toFloat() / ringCount) % 1f
+            val r = max(4f * d, t * maxR)
+            val fade = (1f - t).coerceIn(0f, 1f)
+            val col = if (i % 2 == 0) layer.primaryHex else layer.secondaryHex
+            val aByte = (fade * (alpha + boost * 0.32f) * 215f).toInt().coerceIn(0, 240)
+            if (aByte >= 8) {
+                strokePaint.color = withAlpha(col, aByte)
+                c.drawCircle(cx, cy, r, strokePaint)
+            }
+        }
+    }
+
+    private fun drawSnowDrift(
+        c: Canvas,
+        wf: Float,
+        hf: Float,
+        layer: ProceduralLayerSpec,
+        layerIdx: Int,
+        phase: Float,
+        alpha: Float,
+    ) {
+        val count = (16 + (layer.density * 26).toInt()).coerceIn(14, 42)
+        for (i in 0 until count) {
+            val s = i + layerIdx * 53
+            val speed = 0.09f + pseudoRand(s * 19 + 3) * 0.14f
+            val yNorm = (pseudoRand(s * 23 + 11) + phase * speed) % 1.08f - 0.04f
+            val sway = sin(phase * 1.1f + i * 0.7f) * 0.03f
+            val xNorm = (pseudoRand(s * 41 + 5) + phase * 0.025f + sway) % 1f
+            val cx = (if (xNorm < 0f) xNorm + 1f else xNorm) * wf
+            val cy = yNorm * hf
+            val r = (1.3f + (i % 4) * 0.65f) * layer.scale * d
+            val col = if (i % 4 == 0) layer.secondaryHex else layer.primaryHex
+            fillPaint.color = withAlpha(col, (alpha * (145f + (i % 3) * 30f)).toInt().coerceIn(28, 240))
+            c.drawCircle(cx, cy, r, fillPaint)
+        }
+    }
+
+    private fun drawLaserBeams(
+        c: Canvas,
+        wf: Float,
+        hf: Float,
+        layer: ProceduralLayerSpec,
+        layerIdx: Int,
+        phase: Float,
+        alpha: Float,
+        boost: Float,
+    ) {
+        val count = (3 + (layer.density * 4).toInt()).coerceIn(3, 7)
+        for (i in 0 until count) {
+            val originX = wf * ((i + 0.5f) / count)
+            val sweep = sin(phase * (0.75f + (i % 3) * 0.22f) + layerIdx + i * 1.1f) * wf * 0.38f
+            val targetX = (wf * layer.x + sweep).coerceIn(0f, wf)
+            val col = if (i % 2 == 0) layer.primaryHex else layer.secondaryHex
+            strokePaint.color = withAlpha(col, ((alpha * 0.55f + boost * 0.28f) * 165f).toInt().coerceIn(18, 195))
+            strokePaint.strokeWidth = (layer.strokeDp * 3.0f) * d
+            c.drawLine(originX, 0f, targetX, hf, strokePaint)
+
+            strokePaint.color = withAlpha(0xFFFFFF, ((alpha * 0.7f + boost * 0.35f) * 210f).toInt().coerceIn(26, 240))
+            strokePaint.strokeWidth = max(0.9f, layer.strokeDp * 0.75f) * d
+            c.drawLine(originX, 0f, targetX, hf, strokePaint)
+        }
+    }
+
     private fun pseudoRand(seed: Int): Float {
         val s = sin(seed * 12.9898f) * 43758.547f
         return s - floor(s)
@@ -529,13 +646,31 @@ class ProceduralWallpaperEngine(private val d: Float) {
                             scope.drawLine(c1.copy(alpha = alpha * 0.75f), Offset(0f, h * 0.65f), Offset(w, h * 0.35f), strokeWidth = 2.4f)
                         }
                     }
-                    ProceduralLayerKind.ORBIT_HALO -> {
+                    ProceduralLayerKind.ORBIT_HALO, ProceduralLayerKind.RIPPLE_RINGS -> {
                         scope.drawCircle(
                             color = c1.copy(alpha = alpha * 0.52f),
                             radius = min(w, h) * 0.32f,
                             center = Offset(w * layer.x, h * layer.y),
                             style = Stroke(width = 2.0f),
                         )
+                    }
+                    ProceduralLayerKind.PRISM_SHARDS -> {
+                        scope.drawCircle(
+                            color = c1.copy(alpha = alpha * 0.45f),
+                            radius = min(w, h) * 0.14f,
+                            center = Offset(w * 0.32f, h * 0.44f),
+                            style = Stroke(width = 1.6f),
+                        )
+                        scope.drawCircle(
+                            color = c2.copy(alpha = alpha * 0.45f),
+                            radius = min(w, h) * 0.16f,
+                            center = Offset(w * 0.68f, h * 0.56f),
+                            style = Stroke(width = 1.6f),
+                        )
+                    }
+                    ProceduralLayerKind.LASER_BEAMS -> {
+                        scope.drawLine(c1.copy(alpha = alpha * 0.65f), Offset(w * 0.2f, 0f), Offset(w * 0.6f, h), strokeWidth = 2.2f)
+                        scope.drawLine(c2.copy(alpha = alpha * 0.65f), Offset(w * 0.8f, 0f), Offset(w * 0.4f, h), strokeWidth = 2.2f)
                     }
                     else -> {
                         for (i in 0 until 6) {

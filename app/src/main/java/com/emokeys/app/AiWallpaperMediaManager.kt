@@ -162,6 +162,35 @@ object AiWallpaperMediaManager {
         )
     }
 
+    fun buildAttachedFromPhotoWallpaperSync(
+        ctx: Context,
+        item: PhotoWallpaperItem,
+        applyAsBackdrop: Boolean = true,
+    ): AttachedAiMedia? {
+        val safeId = PhotoWallpaperRepository.sanitizeId(item.id)
+        val localFile = PhotoWallpaperRepository.downloadPhotoSync(ctx, item).getOrNull() ?: return null
+        val destImage = File(mediaDir(ctx), "img_pw_$safeId.jpg")
+        val bmp = loadBitmapScaled(localFile.absolutePath, maxEdgePx = 1280) ?: return null
+        val savedOk = runCatching {
+            FileOutputStream(destImage).use { out ->
+                bmp.compress(Bitmap.CompressFormat.JPEG, 90, out)
+            }
+            true
+        }.getOrDefault(false)
+        val b64 = bitmapToJpegBase64(bmp, maxEdgePx = 480, quality = 78)
+        bmp.recycle()
+        if (!savedOk || !destImage.exists()) return null
+        return AttachedAiMedia(
+            id = "pw_$safeId",
+            displayName = item.title,
+            isVideo = false,
+            filePath = destImage.absolutePath,
+            posterPath = destImage.absolutePath,
+            inlineBase64Frames = listOf(b64),
+            applyAsBackdrop = applyAsBackdrop,
+        )
+    }
+
     fun loadBitmapScaled(filePath: String?, maxEdgePx: Int = 960): Bitmap? {
         if (filePath.isNullOrBlank()) return null
         val file = File(filePath)
@@ -377,9 +406,8 @@ object ImageWallpaperRepository {
     fun apply(ctx: Context, item: SavedImageWallpaper): Boolean {
         val src = File(item.filePath)
         if (!src.exists()) return false
-        val customTarget = File(ctx.filesDir, "custom_bg.jpg")
-        runCatching { src.copyTo(customTarget, overwrite = true) }.getOrElse { return false }
-        customTarget.setLastModified(System.currentTimeMillis())
+        if (!ThemeStore.saveCustomImageFile(ctx, src)) return false
+        ThemeStore.clearPhotoWallpaperMeta(ctx)
         prefs(ctx).edit().putString(KEY_ACTIVE_ID, item.id).apply()
         if (ThemeAutoSwitcher.getMode(ctx) != ThemeAutoSwitcher.Mode.OFF) {
             ThemeAutoSwitcher.setMode(ctx, ThemeAutoSwitcher.Mode.OFF)

@@ -536,6 +536,9 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
             serviceScope.launch {
                 LiveWallpaperRepository.syncIfDue(this@BanglaIME, force = false)
             }
+            serviceScope.launch {
+                PhotoWallpaperRepository.syncIfDue(this@BanglaIME, force = false)
+            }
         }
 
         bangla = userBangla && !codeLike

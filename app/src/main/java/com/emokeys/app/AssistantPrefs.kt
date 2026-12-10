@@ -80,10 +80,14 @@ object AssistantPrefs {
     private const val KEY_WALLPAPERS_JSON = "live_wallpapers_cache_json"
     private const val KEY_WALLPAPERS_ETAG = "live_wallpapers_etag"
     private const val KEY_WALLPAPERS_LAST_CHECK_MS = "live_wallpapers_last_check_ms"
+    private const val KEY_PHOTO_WALLPAPERS_JSON = "photo_wallpapers_cache_json"
+    private const val KEY_PHOTO_WALLPAPERS_ETAG = "photo_wallpapers_etag"
+    private const val KEY_PHOTO_WALLPAPERS_LAST_CHECK_MS = "photo_wallpapers_last_check_ms"
 
     const val DEFAULT_FEED_BASE_URL = "https://www.naxxivo.online"
     const val OFFICIAL_STICKERS_URL = "$DEFAULT_FEED_BASE_URL/stickers.json"
     const val OFFICIAL_WALLPAPERS_URL = "$DEFAULT_FEED_BASE_URL/wallpapers.json"
+    const val OFFICIAL_PHOTO_WALLPAPERS_URL = "$DEFAULT_FEED_BASE_URL/photo-wallpapers.json"
 
     const val MIN_FLOW_TIMEOUT_SEC = 2
     const val MAX_FLOW_TIMEOUT_SEC = 15
@@ -537,5 +541,29 @@ object AssistantPrefs {
 
     fun setWallpapersLastCheckMs(ctx: Context, timeMs: Long) {
         prefs(ctx).edit().putLong(KEY_WALLPAPERS_LAST_CHECK_MS, timeMs).apply()
+    }
+
+    fun photoWallpapersCacheJson(ctx: Context): String? =
+        prefs(ctx).getString(KEY_PHOTO_WALLPAPERS_JSON, null)?.takeIf { it.isNotBlank() }
+
+    fun setPhotoWallpapersCacheJson(ctx: Context, raw: String?) {
+        prefs(ctx).edit().apply {
+            if (raw.isNullOrBlank()) remove(KEY_PHOTO_WALLPAPERS_JSON)
+            else putString(KEY_PHOTO_WALLPAPERS_JSON, raw)
+        }.apply()
+    }
+
+    fun photoWallpapersEtag(ctx: Context): String =
+        prefs(ctx).getString(KEY_PHOTO_WALLPAPERS_ETAG, "") ?: ""
+
+    fun setPhotoWallpapersEtag(ctx: Context, etag: String) {
+        prefs(ctx).edit().putString(KEY_PHOTO_WALLPAPERS_ETAG, etag).apply()
+    }
+
+    fun photoWallpapersLastCheckMs(ctx: Context): Long =
+        prefs(ctx).getLong(KEY_PHOTO_WALLPAPERS_LAST_CHECK_MS, 0L)
+
+    fun setPhotoWallpapersLastCheckMs(ctx: Context, timeMs: Long) {
+        prefs(ctx).edit().putLong(KEY_PHOTO_WALLPAPERS_LAST_CHECK_MS, timeMs).apply()
     }
 }
