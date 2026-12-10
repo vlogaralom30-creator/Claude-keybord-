@@ -141,6 +141,7 @@ class KeyboardTheme(
     val actionBg: Int = fn,
     // optional: key press effect (null হলে style দেখে auto — KeyEffects.kindFor)
     val effect: KeyEffects.Kind? = null,
+    val boldLabels: Boolean = false,
 )
 
 object Themes {

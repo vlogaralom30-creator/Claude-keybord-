@@ -29,8 +29,10 @@ import com.emokeys.app.robot.OverlayEnvironmentMonitor
 import com.emokeys.app.robot.RobotBodyMove
 import com.emokeys.app.robot.RobotBodySkin
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 
 /**
  * Canvas-এ সরাসরি আঁকা keyboard: কোনো child view নেই, তাই দ্রুত ও smooth।
@@ -257,6 +259,9 @@ class KeyboardView(context: Context) : View(context) {
     }
     private var bgBitmap: Bitmap? = null
     private var bgBitmapStamp = -1L
+    private var aiMediaBitmap: Bitmap? = null
+    private var aiMediaPathCached = ""
+    private var aiMediaStampCached = -1L
     private var bgShader: LinearGradient? = null
     private var bgShaderH = 0
     private var dimPct = 0
@@ -296,6 +301,69 @@ class KeyboardView(context: Context) : View(context) {
     private var activeAiSpec: AiGeneratedTheme? = null
     private var previewAiOverride: AiGeneratedTheme? = null
     private val aiWallpaperRenderer = AiWallpaperRenderer(d)
+
+    // Zero-allocation 4D typing-reactive shockwave ring buffer
+    private val waveX = FloatArray(MAX_WAVES)
+    private val waveY = FloatArray(MAX_WAVES)
+    private val waveStartMs = LongArray(MAX_WAVES)
+    private var waveSlot = 0
+    private var frameAnimMs = 0L
+    private var frameTouchEnergy = 0f
+
+    private fun recordTouchWave(x: Float, y: Float, nowMs: Long) {
+        val ai = activeAiSpec ?: return
+        val proc = ai.procedural
+        if (proc.dimensionMode != ThemeDimensionMode.DIM_4D &&
+            proc.dimensionMode != ThemeDimensionMode.GLOWING &&
+            proc.reactiveShockwaveStrength <= 0.05f &&
+            proc.layers.none { it.touchReactive }
+        ) {
+            return
+        }
+        waveX[waveSlot] = x
+        waveY[waveSlot] = y
+        waveStartMs[waveSlot] = nowMs
+        waveSlot = (waveSlot + 1) % MAX_WAVES
+    }
+
+    private fun computeFrameTouchEnergy(nowMs: Long): Float {
+        var maxEnergy = 0f
+        for (i in 0 until MAX_WAVES) {
+            val s = waveStartMs[i]
+            if (s <= 0L) continue
+            val age = nowMs - s
+            if (age >= WAVE_DUR_MS || age < 0L) {
+                waveStartMs[i] = 0L
+                continue
+            }
+            val energy = 1f - (age.toFloat() / WAVE_DUR_MS)
+            if (energy > maxEnergy) maxEnergy = energy
+        }
+        return maxEnergy
+    }
+
+    private fun shockwaveGlowAt(cx: Float, cy: Float, nowMs: Long, strength: Float): Float {
+        if (strength <= 0.01f) return 0f
+        var best = 0f
+        val maxRadius = 215f * d
+        val bandWidth = 58f * d
+        for (i in 0 until MAX_WAVES) {
+            val s = waveStartMs[i]
+            if (s <= 0L) continue
+            val p = ((nowMs - s).toFloat() / WAVE_DUR_MS).coerceIn(0f, 1f)
+            if (p >= 1f) continue
+            val ringRadius = maxRadius * p
+            val dist = hypot(cx - waveX[i], cy - waveY[i])
+            val delta = abs(dist - ringRadius)
+            if (delta < bandWidth) {
+                val band = 1f - delta / bandWidth
+                val fade = (1f - p)
+                val contrib = band * fade * strength
+                if (contrib > best) best = contrib
+            }
+        }
+        return best.coerceIn(0f, 1f)
+    }
 
     fun setPreviewAiTheme(aiTheme: AiGeneratedTheme?) {
         val next = aiTheme?.normalized()
@@ -593,8 +661,11 @@ class KeyboardView(context: Context) : View(context) {
         badgeTextC = t.badgeText
         actionBgC = t.actionBg
 
-        textPaint.typeface =
-            if (t.monoFont) Typeface.create(Typeface.MONOSPACE, Typeface.BOLD) else Typeface.DEFAULT
+        textPaint.typeface = when {
+            t.monoFont -> Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            t.boldLabels -> Typeface.DEFAULT_BOLD
+            else -> Typeface.DEFAULT
+        }
 
         bgShader = null
         bgShaderH = 0
@@ -650,6 +721,27 @@ class KeyboardView(context: Context) : View(context) {
                 emoVisualMode = AssistantPrefs.emoVisualMode(context)
                 com.emokeys.app.robot.EmoBrainHub.syncPersonality(pairedEmo)
                 emoAnimator.brain.personality = pairedEmo.personality
+            }
+            val aiMediaTarget = when (activeAiSpec!!.wallpaper.mediaKind) {
+                AiWallpaperMediaKind.IMAGE -> activeAiSpec!!.wallpaper.mediaPath
+                AiWallpaperMediaKind.VIDEO -> activeAiSpec!!.wallpaper.mediaPosterPath
+                AiWallpaperMediaKind.NONE -> ""
+            }
+            if (aiMediaTarget.isNotBlank()) {
+                val f = java.io.File(aiMediaTarget)
+                val stamp = if (f.exists()) f.lastModified() else -1L
+                if (aiMediaTarget != aiMediaPathCached || stamp != aiMediaStampCached || aiMediaBitmap == null) {
+                    aiMediaBitmap = AiWallpaperMediaManager.loadBitmapScaled(aiMediaTarget, 1080)
+                    aiMediaPathCached = aiMediaTarget
+                    aiMediaStampCached = stamp
+                }
+            } else {
+                aiMediaBitmap = null
+                aiMediaPathCached = ""
+                aiMediaStampCached = -1L
+            }
+            if (activeAiSpec!!.wallpaper.mediaKind == AiWallpaperMediaKind.VIDEO && activeAiSpec!!.wallpaper.mediaPath.isNotBlank()) {
+                bgC = 0x00000000
             }
             bgBitmap = null
             bgBitmapStamp = -1L
@@ -1109,6 +1201,8 @@ class KeyboardView(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         val t0 = System.nanoTime()
         val animNow = System.currentTimeMillis()
+        frameAnimMs = animNow
+        frameTouchEnergy = computeFrameTouchEnergy(animNow)
         val drawerAnimating = toolDrawer.stepAnimation(animNow)
         if (drawerAnimating) {
             if (toolDrawer.style == ToolDrawerStyle.TOP_BAR) {
@@ -1143,8 +1237,10 @@ class KeyboardView(context: Context) : View(context) {
         val fxRunning = fx.draw(canvas, now, accentC, radius)
         drawPopups(canvas, now)
         if (fxRunning || fx.popupAnimating(now)) fx.scheduleNext(this)
-        val aiWallpaperAnimating = activeAiSpec?.let {
-            it.wallpaper.pattern != AiWallpaperPattern.NONE && it.wallpaper.animSpeed > 0.01f
+        val aiWallpaperAnimating = activeAiSpec?.let { ai ->
+            (ai.wallpaper.pattern != AiWallpaperPattern.NONE && ai.wallpaper.animSpeed > 0.01f) ||
+                ai.procedural.hasAnimatedContent() ||
+                frameTouchEnergy > 0.001f
         } == true
         val emoRenderActive = (Themes.isEmoThemeId(theme.id) || activeAiSpec?.pairedEmoForm != null) &&
             !EmoBrainHub.isRoamingOutside
@@ -1183,6 +1279,10 @@ class KeyboardView(context: Context) : View(context) {
         }
         val aiSpec = activeAiSpec
         if (aiSpec != null && w > 0 && h > 0) {
+            val hasAiVideoFile = aiSpec.wallpaper.mediaKind == AiWallpaperMediaKind.VIDEO &&
+                aiSpec.wallpaper.mediaPath.isNotBlank() &&
+                java.io.File(aiSpec.wallpaper.mediaPath).let { it.exists() && it.length() > 0L }
+            val transparentVideoBackdrop = hasAiVideoFile && isAttachedToWindow
             aiWallpaperRenderer.draw(
                 c = c,
                 spec = aiSpec.wallpaper,
@@ -1192,7 +1292,12 @@ class KeyboardView(context: Context) : View(context) {
                 bgDimPct = theme.bgDimPct,
                 w = w,
                 h = h,
-                nowMs = System.currentTimeMillis(),
+                nowMs = frameAnimMs,
+                procedural = aiSpec.procedural,
+                touchEnergy = frameTouchEnergy,
+                backdropBitmap = if (transparentVideoBackdrop) null else aiMediaBitmap,
+                mediaOpacity = aiSpec.wallpaper.mediaOpacity,
+                transparentBase = transparentVideoBackdrop,
             )
             val keyTopY = stripTopY + stripH
             val sideInset = toolDrawer.sideRailInsetPx(w.toFloat())
@@ -2046,6 +2151,93 @@ class KeyboardView(context: Context) : View(context) {
                 }
             }
         }
+        activeAiSpec?.let { aiSpec ->
+            drawAiDimensionOverlay(c, rect, fill, pressed, onAccent, aiSpec)
+        }
+    }
+
+    private fun drawAiDimensionOverlay(
+        c: Canvas,
+        rect: RectF,
+        fill: Int,
+        pressed: Boolean,
+        onAccent: Boolean,
+        aiSpec: AiGeneratedTheme,
+    ) {
+        paint.style = Paint.Style.FILL
+        strokePaint.style = Paint.Style.STROKE
+        val proc = aiSpec.procedural
+        val mode = proc.dimensionMode
+        val r = radius
+        val secCol = aiSpec.wallpaper.secondaryHex
+        val cx = rect.centerX()
+        val cy = rect.centerY()
+        val phase = (frameAnimMs / 1000.0 * proc.keyShimmerSpeed.coerceIn(0f, 2.5f)).toFloat()
+        val waveGlow = shockwaveGlowAt(cx, cy, frameAnimMs, proc.reactiveShockwaveStrength)
+
+        when (mode) {
+            ThemeDimensionMode.DIM_2D -> {
+                if (waveGlow > 0.04f) {
+                    strokePaint.color = withAlpha(accentC, (waveGlow * 170f).toInt().coerceIn(0, 210))
+                    strokePaint.strokeWidth = (1.3f + waveGlow * 1.4f) * d
+                    c.drawRoundRect(rect, r, r, strokePaint)
+                }
+            }
+            ThemeDimensionMode.DIM_3D -> {
+                if (theme.style != KeyStyle.THREED) {
+                    val depth = (if (pressed) 1.0f else 2.6f) * d
+                    val skirt = mixColor(fill, 0xFF000000.toInt(), 0.50f)
+                    paint.color = withAlpha(skirt, 155)
+                    c.drawRoundRect(rect.left + 0.5f * d, rect.bottom - 1.2f * d, rect.right - 0.5f * d, rect.bottom + depth, r, r, paint)
+                    paint.color = withAlpha(0xFFFFFF, if (onAccent) 55 else 34)
+                    c.drawRoundRect(rect.left + 2f * d, rect.top + 0.8f * d, rect.right - 2f * d, rect.top + 2.6f * d, r * 0.5f, r * 0.5f, paint)
+                }
+                if (waveGlow > 0.04f) {
+                    strokePaint.color = withAlpha(accentC, (waveGlow * 160f).toInt().coerceIn(0, 200))
+                    strokePaint.strokeWidth = 1.4f * d
+                    c.drawRoundRect(rect, r, r, strokePaint)
+                }
+            }
+            ThemeDimensionMode.DIM_4D -> {
+                // Raised 3D depth lip + continuous spatial wave shimmer + typing shockwave flare
+                if (theme.style != KeyStyle.THREED) {
+                    val depth = (if (pressed) 0.9f else 2.4f) * d
+                    paint.color = withAlpha(mixColor(fill, 0xFF000000.toInt(), 0.45f), 145)
+                    c.drawRoundRect(rect.left + 0.6f * d, rect.bottom - 1f * d, rect.right - 0.6f * d, rect.bottom + depth, r, r, paint)
+                }
+                val shimmerWave = 0.5f + 0.5f * sin(phase * 1.8f - cx * 0.011f - cy * 0.008f)
+                val dynCol = mixColor(accentC, secCol, shimmerWave)
+                val auraAlpha = ((34f + shimmerWave * 52f + waveGlow * 145f) * (0.45f + proc.keyGlowSpread * 0.65f))
+                    .toInt().coerceIn(18, 225)
+                strokePaint.color = withAlpha(dynCol, auraAlpha)
+                strokePaint.strokeWidth = (1.6f + proc.keyGlowSpread * 2.2f + waveGlow * 1.8f) * d
+                c.drawRoundRect(rect, r, r, strokePaint)
+
+                // Inner specular crest + kinetic wave bloom
+                paint.color = withAlpha(dynCol, ((14f + shimmerWave * 22f + waveGlow * 68f)).toInt().coerceIn(8, 120))
+                c.drawRoundRect(rect.left + 1.5f * d, rect.top + 1.0f * d, rect.right - 1.5f * d, rect.top + rect.height() * 0.34f, r * 0.7f, r * 0.7f, paint)
+            }
+            ThemeDimensionMode.CLASSIC -> {
+                // Classic sculpted key bevel chamfer + subtle warm specular crest
+                paint.color = withAlpha(0xFFFFFF, if (pressed) 18 else 38)
+                c.drawRoundRect(rect.left + 2f * d, rect.top + 1.2f * d, rect.right - 2f * d, rect.top + 3.2f * d, r * 0.5f, r * 0.5f, paint)
+                strokePaint.color = withAlpha(mixColor(borderC, accentC, 0.25f), if (pressed) 170 else 95)
+                strokePaint.strokeWidth = 1.0f * d
+                c.drawRoundRect(rect, r, r, strokePaint)
+            }
+            ThemeDimensionMode.GLOWING -> {
+                val breathe = 0.55f + 0.45f * sin(phase * 1.6f)
+                val spread = proc.keyGlowSpread.coerceIn(0.2f, 1f)
+                val glowCol = mixColor(accentC, secCol, if (onAccent) 0.15f else 0.35f)
+                val outerA = ((65f + breathe * 65f + waveGlow * 95f) * spread).toInt().coerceIn(28, 215)
+                strokePaint.color = withAlpha(glowCol, outerA)
+                strokePaint.strokeWidth = (2.6f + spread * 3.0f) * d
+                c.drawRoundRect(rect, r, r, strokePaint)
+                strokePaint.color = withAlpha(0xFFFFFF, ((80f + breathe * 95f + waveGlow * 80f) * spread).toInt().coerceIn(40, 235))
+                strokePaint.strokeWidth = 0.9f * d
+                c.drawRoundRect(rect, r, r, strokePaint)
+            }
+        }
     }
 
     private fun draw3DKey(c: Canvas, rect: RectF, fill: Int, pressed: Boolean, onAccent: Boolean) {
@@ -2817,7 +3009,9 @@ class KeyboardView(context: Context) : View(context) {
                 emoAnimator.onKeyTap(nx, ny, b.key.type == KeyType.DELETE, keyText)
             }
             listener?.onFeedback()
-            fx.onPress(b.rect.left, b.rect.top, b.rect.right, b.rect.bottom, x, y, SystemClock.uptimeMillis())
+            val pressNowUptime = SystemClock.uptimeMillis()
+            fx.onPress(b.rect.left, b.rect.top, b.rect.right, b.rect.bottom, x, y, pressNowUptime)
+            recordTouchWave(b.rect.centerX(), b.rect.centerY(), System.currentTimeMillis())
             when (b.key.type) {
                 KeyType.DELETE -> {
                     p.consumed = true
@@ -3310,5 +3504,7 @@ class KeyboardView(context: Context) : View(context) {
         private const val SHIFT_OFF = 0
         private const val SHIFT_ON = 1
         private const val SHIFT_CAPS = 2
+        private const val MAX_WAVES = 6
+        private const val WAVE_DUR_MS = 420L
     }
 }

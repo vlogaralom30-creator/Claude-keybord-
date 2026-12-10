@@ -1394,6 +1394,18 @@ private fun ThemePreview(
     val livePoster = remember(t.id) {
         if (t.usesLiveVideo) LiveWallpaperRepository.activePosterBitmap(ctx, 220)?.asImageBitmap() else null
     }
+    val aiMediaPosterPath = aiSpec?.wallpaper?.let { wp ->
+        when (wp.mediaKind) {
+            AiWallpaperMediaKind.IMAGE -> wp.mediaPath
+            AiWallpaperMediaKind.VIDEO -> wp.mediaPosterPath
+            AiWallpaperMediaKind.NONE -> ""
+        }
+    }.orEmpty()
+    val aiMediaImg = remember(t.id, aiMediaPosterPath) {
+        if (aiMediaPosterPath.isNotBlank()) {
+            AiWallpaperMediaManager.loadBitmapScaled(aiMediaPosterPath, 260)?.asImageBitmap()
+        } else null
+    }
     val tileImgs = remember(t.id) { t.keyTiles.mapNotNull { ThemeStore.assetBitmap(it)?.asImageBitmap() } }
     val previewEmoForm = Themes.emoFormForTheme(t.id) ?: aiSpec?.pairedEmoForm
     val emoSkin = (previewEmoForm ?: EmoForm.BLUE_BODY).bodySkin
@@ -1401,6 +1413,12 @@ private fun ThemePreview(
         // background
         if (bgImg != null) {
             drawImage(bgImg, dstSize = IntSize(size.width.toInt(), size.height.toInt()))
+        } else if (aiMediaImg != null) {
+            drawImage(
+                aiMediaImg,
+                dstSize = IntSize(size.width.toInt(), size.height.toInt()),
+                alpha = aiSpec?.wallpaper?.mediaOpacity?.coerceIn(0.2f, 1f) ?: 0.9f,
+            )
         } else if (livePoster != null) {
             drawImage(livePoster, dstSize = IntSize(size.width.toInt(), size.height.toInt()))
         } else if (t.usesLiveVideo) {
@@ -1418,7 +1436,7 @@ private fun ThemePreview(
         }
 
         if (aiSpec != null) {
-            AiWallpaperRenderer.drawMiniPattern(this, aiSpec.wallpaper)
+            AiWallpaperRenderer.drawMiniPattern(this, aiSpec)
         }
 
         if (previewEmoForm != null) {

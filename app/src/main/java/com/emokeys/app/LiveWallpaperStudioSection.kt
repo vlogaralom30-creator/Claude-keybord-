@@ -25,10 +25,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.OfflinePin
 import androidx.compose.material.icons.filled.Refresh
@@ -134,6 +140,7 @@ fun LiveWallpaperStudioCard(
     refreshKey: Int,
     onChanged: () -> Unit,
     onShowMessage: (String) -> Unit,
+    onDesignAiWithPhoto: ((AttachedAiMedia) -> Unit)? = null,
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -143,11 +150,41 @@ fun LiveWallpaperStudioCard(
     val downloadStates by LiveWallpaperRepository.downloadStates.collectAsState()
     val downloadedIds by LiveWallpaperRepository.downloadedIds.collectAsState()
 
+    var wallpaperTab by remember { mutableIntStateOf(0) } // 0 = Live Videos, 1 = Image Wallpapers
     var selectedCategory by remember { mutableStateOf("all") }
     var selectedThemeId by remember { mutableStateOf(ThemeStore.selectedId(ctx)) }
     var styleConfig by remember { mutableStateOf(ThemeStore.liveKeyStyleConfig(ctx)) }
     var studioExpanded by remember { mutableStateOf(true) }
     var localPreviewTick by remember { mutableIntStateOf(0) }
+
+    var savedImages by remember { mutableStateOf(ImageWallpaperRepository.list(ctx)) }
+    var activeImageId by remember { mutableStateOf(ImageWallpaperRepository.activeId(ctx)) }
+    var imgAlphaPct by remember { mutableIntStateOf(ThemeStore.imageAlpha(ctx)) }
+    var imgDimPct by remember { mutableIntStateOf(ThemeStore.imageDim(ctx)) }
+
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        LauncherIconController.markExternalPickerFinished()
+        if (uri != null) {
+            scope.launch {
+                val imported = withContext(Dispatchers.IO) {
+                    ImageWallpaperRepository.importFromUri(ctx, uri)
+                }
+                if (imported != null) {
+                    savedImages = ImageWallpaperRepository.list(ctx)
+                    activeImageId = imported.id
+                    selectedThemeId = Themes.CUSTOM_ID
+                    localPreviewTick++
+                    onChanged()
+                    onShowMessage(
+                        if (isBn) "🖼️ ছবির ওয়ালপেপার সেট হয়েছে: ${imported.title}"
+                        else "🖼️ Image wallpaper applied: ${imported.title}",
+                    )
+                } else {
+                    onShowMessage(if (isBn) "ছবি লোড করা যায়নি" else "Could not import selected photo")
+                }
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         LiveWallpaperRepository.loadCached(ctx)
@@ -158,11 +195,17 @@ fun LiveWallpaperStudioCard(
         selectedThemeId = ThemeStore.selectedId(ctx)
         styleConfig = ThemeStore.liveKeyStyleConfig(ctx)
         LiveWallpaperRepository.refreshDownloadedIds(ctx)
+        savedImages = ImageWallpaperRepository.list(ctx)
+        activeImageId = ImageWallpaperRepository.activeId(ctx)
+        imgAlphaPct = ThemeStore.imageAlpha(ctx)
+        imgDimPct = ThemeStore.imageDim(ctx)
         localPreviewTick++
     }
 
     val isLiveThemeSelected = selectedThemeId == Themes.LIVE_VIDEO_ID &&
         LiveWallpaperRepository.hasActiveDownloadedVideo(ctx)
+    val isImageThemeSelected = selectedThemeId == Themes.CUSTOM_ID &&
+        ThemeStore.hasCustomImage(ctx)
     val activeWallpaper = remember(catalog.items, styleConfig.activeWallpaperId) {
         catalog.items.firstOrNull {
             LiveWallpaperRepository.sanitizeId(it.id) == styleConfig.activeWallpaperId
@@ -205,24 +248,24 @@ fun LiveWallpaperStudioCard(
                     modifier = Modifier.weight(1f),
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Movie,
+                        imageVector = if (wallpaperTab == 0) Icons.Filled.Movie else Icons.Filled.Image,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(20.dp),
                     )
                     Column {
                         Text(
-                            text = if (isBn) "🎬 লাইভ ভিডিও ওয়ালপেপার" else "🎬 Live Video Wallpapers",
+                            text = if (isBn) "🎬 লাইভ ও ইমেজ ওয়ালপেপার" else "🎬 Live & Image Wallpapers",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = if (isBn) {
-                                "অফলাইনে লুপ চলে • অ্যাপ সাইজ বাড়ে না"
+                            text = if (wallpaperTab == 0) {
+                                if (isBn) "অফলাইন লুপিং ভিডিও • অ্যাপ সাইজ বাড়ে না" else "Offline muted loop • Zero APK bloat"
                             } else {
-                                "Offline muted loop • Zero APK bloat"
+                                if (isBn) "গ্যালারি ছবি • ট্রান্সপারেন্সি ও AI থিম মেকার" else "Gallery photos • Opacity & AI theme studio"
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -233,7 +276,7 @@ fun LiveWallpaperStudioCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    if (isLiveThemeSelected) {
+                    if ((wallpaperTab == 0 && isLiveThemeSelected) || (wallpaperTab == 1 && isImageThemeSelected)) {
                         Surface(
                             color = MaterialTheme.colorScheme.primaryContainer,
                             shape = RoundedCornerShape(99.dp),
@@ -247,46 +290,187 @@ fun LiveWallpaperStudioCard(
                             )
                         }
                     }
-                    IconButton(
-                        onClick = {
-                            scope.launch {
-                                val res = LiveWallpaperRepository.syncIfDue(ctx, force = true)
-                                if (res.errorMessage != null && res.items.isEmpty()) {
-                                    onShowMessage(
-                                        if (isBn) "ওয়ালপেপার লোড হয়নি: ${res.errorMessage}"
-                                        else "Sync failed: ${res.errorMessage}"
-                                    )
-                                } else {
-                                    onShowMessage(
-                                        if (isBn) "${res.items.size}টি লাইভ ওয়ালপেপার সিঙ্ক হয়েছে"
-                                        else "Synced ${res.items.size} live wallpapers"
-                                    )
+                    if (wallpaperTab == 0) {
+                        IconButton(
+                            onClick = {
+                                scope.launch {
+                                    val res = LiveWallpaperRepository.syncIfDue(ctx, force = true)
+                                    if (res.errorMessage != null && res.items.isEmpty()) {
+                                        onShowMessage(
+                                            if (isBn) "ওয়ালপেপার লোড হয়নি: ${res.errorMessage}"
+                                            else "Sync failed: ${res.errorMessage}"
+                                        )
+                                    } else {
+                                        onShowMessage(
+                                            if (isBn) "${res.items.size}টি লাইভ ওয়ালপেপার সিঙ্ক হয়েছে"
+                                            else "Synced ${res.items.size} live wallpapers"
+                                        )
+                                    }
                                 }
+                            },
+                            modifier = Modifier.minimumInteractiveComponentSize().testTag("live_wallpaper_refresh_btn"),
+                        ) {
+                            if (isSyncing) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Filled.Refresh,
+                                    contentDescription = if (isBn) "ওয়ালপেপার রিফ্রেশ" else "Refresh live wallpapers",
+                                )
                             }
-                        },
-                        modifier = Modifier.minimumInteractiveComponentSize().testTag("live_wallpaper_refresh_btn"),
+                        }
+                    }
+                }
+            }
+
+            // Dual switcher: Live Videos <-> Image Wallpapers
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Surface(
+                        color = if (wallpaperTab == 0) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { wallpaperTab = 0 }
+                            .testTag("live_wp_tab_video"),
                     ) {
-                        if (isSyncing) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                        } else {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             Icon(
-                                imageVector = Icons.Filled.Refresh,
-                                contentDescription = if (isBn) "ওয়ালপেপার রিফ্রেশ" else "Refresh live wallpapers",
+                                imageVector = Icons.Filled.Movie,
+                                contentDescription = null,
+                                tint = if (wallpaperTab == 0) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = if (isBn) "🎬 লাইভ ভিডিও" else "🎬 Live Videos",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (wallpaperTab == 0) FontWeight.Bold else FontWeight.Medium,
+                                color = if (wallpaperTab == 0) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    Surface(
+                        color = if (wallpaperTab == 1) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { wallpaperTab = 1 }
+                            .testTag("live_wp_tab_image"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Image,
+                                contentDescription = null,
+                                tint = if (wallpaperTab == 1) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = if (isBn) "🖼️ ছবির গ্যালারি (${savedImages.size})" else "🖼️ Images (${savedImages.size})",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (wallpaperTab == 1) FontWeight.Bold else FontWeight.Medium,
+                                color = if (wallpaperTab == 1) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
                 }
             }
 
-            if (isLiveThemeSelected) {
-                LiveStudioMiniKeyboardPreview(
-                    refreshRevision = localPreviewTick + refreshKey,
-                    wallpaperTitle = styleConfig.activeWallpaperTitle,
+            if (wallpaperTab == 1) {
+                ImageWallpapersTabContent(
                     isBn = isBn,
+                    savedImages = savedImages,
+                    activeImageId = activeImageId,
+                    isImageThemeSelected = isImageThemeSelected,
+                    imgAlphaPct = imgAlphaPct,
+                    imgDimPct = imgDimPct,
+                    refreshRevision = localPreviewTick + refreshKey,
+                    onPickPhoto = {
+                        LauncherIconController.markExternalPickerStarted()
+                        imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
+                    onApplyImage = { item ->
+                        if (ImageWallpaperRepository.apply(ctx, item)) {
+                            activeImageId = item.id
+                            selectedThemeId = Themes.CUSTOM_ID
+                            localPreviewTick++
+                            onChanged()
+                            onShowMessage(
+                                if (isBn) "🖼️ চালু হয়েছে: ${item.title}"
+                                else "🖼️ Applied photo: ${item.title}",
+                            )
+                        }
+                    },
+                    onDeleteImage = { item ->
+                        ImageWallpaperRepository.delete(ctx, item.id)
+                        savedImages = ImageWallpaperRepository.list(ctx)
+                        activeImageId = ImageWallpaperRepository.activeId(ctx)
+                        selectedThemeId = ThemeStore.selectedId(ctx)
+                        localPreviewTick++
+                        onChanged()
+                        onShowMessage(if (isBn) "ছবির ওয়ালপেপার মুছে ফেলা হয়েছে" else "Removed photo wallpaper")
+                    },
+                    onChangeAlpha = { pct ->
+                        imgAlphaPct = pct
+                        ThemeStore.setImageAlpha(ctx, pct)
+                        localPreviewTick++
+                        onChanged()
+                    },
+                    onChangeDim = { pct ->
+                        imgDimPct = pct
+                        ThemeStore.setImageDim(ctx, pct)
+                        localPreviewTick++
+                        onChanged()
+                    },
+                    onDesignAiWithPhoto = onDesignAiWithPhoto?.let { handler ->
+                        { item ->
+                            scope.launch {
+                                val attached = withContext(Dispatchers.IO) {
+                                    AiWallpaperMediaManager.buildAttachedFromSavedImage(ctx, item, applyAsBackdrop = true)
+                                }
+                                if (attached != null) {
+                                    handler(attached)
+                                } else {
+                                    onShowMessage(if (isBn) "ছবিটি AI-এর জন্য প্রস্তুত করা যায়নি" else "Could not open image in AI Studio")
+                                }
+                            }
+                        }
+                    },
                 )
-            }
+            } else {
+                if (isLiveThemeSelected) {
+                    LiveStudioMiniKeyboardPreview(
+                        refreshRevision = localPreviewTick + refreshKey,
+                        wallpaperTitle = styleConfig.activeWallpaperTitle,
+                        isBn = isBn,
+                    )
+                }
 
-            if (catalog.categories.isNotEmpty()) {
+                if (catalog.categories.isNotEmpty()) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -634,6 +818,285 @@ fun LiveWallpaperStudioCard(
                         onSelect = { col ->
                             saveAndApplyLiveStyle(styleConfig.copy(textColor = col, autoMatched = false))
                         },
+                    )
+                }
+            }
+            } // end Live Videos tab branch
+        }
+    }
+}
+
+@Composable
+private fun ImageWallpapersTabContent(
+    isBn: Boolean,
+    savedImages: List<SavedImageWallpaper>,
+    activeImageId: String?,
+    isImageThemeSelected: Boolean,
+    imgAlphaPct: Int,
+    imgDimPct: Int,
+    refreshRevision: Int,
+    onPickPhoto: () -> Unit,
+    onApplyImage: (SavedImageWallpaper) -> Unit,
+    onDeleteImage: (SavedImageWallpaper) -> Unit,
+    onChangeAlpha: (Int) -> Unit,
+    onChangeDim: (Int) -> Unit,
+    onDesignAiWithPhoto: ((SavedImageWallpaper) -> Unit)?,
+) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.fillMaxWidth().testTag("image_wp_tab_content"),
+    ) {
+        if (isImageThemeSelected) {
+            val activeTitle = savedImages.firstOrNull { it.id == activeImageId }?.title
+                ?: if (isBn) "আমার ছবি" else "Custom Photo"
+            LiveStudioMiniKeyboardPreview(
+                refreshRevision = refreshRevision,
+                wallpaperTitle = activeTitle,
+                isBn = isBn,
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Button(
+                onClick = onPickPhoto,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .minimumInteractiveComponentSize()
+                    .testTag("image_wp_pick_btn"),
+            ) {
+                Icon(Icons.Filled.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = if (isBn) "গ্যালারি থেকে ছবি নিন" else "Pick Photo from Gallery",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        if (savedImages.isEmpty()) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth().testTag("image_wp_empty_card"),
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = if (isBn) {
+                            "এখনো কোনো ছবি যোগ করা হয়নি। উপরের বাটন থেকে ছবি নিলে কিবোর্ডের পেছনে সেট হবে এবং সরাসরি AI দিয়ে সেই ছবির সাথে ম্যাচিং থিমও বানাতে পারবেন।"
+                        } else {
+                            "No saved image wallpapers yet. Pick any photo above to mount it behind your keys or hand it to AI Theme Studio to match its colors & glow."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        } else {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth().testTag("image_wp_grid_2col"),
+            ) {
+                savedImages.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        pair.forEach { item ->
+                            val isActive = isImageThemeSelected && (activeImageId == item.id || (activeImageId == null && item == savedImages.first()))
+                            Box(modifier = Modifier.weight(1f)) {
+                                ImageWallpaperGalleryCard(
+                                    item = item,
+                                    isBn = isBn,
+                                    isActive = isActive,
+                                    onApply = { onApplyImage(item) },
+                                    onDelete = { onDeleteImage(item) },
+                                    onAiDesign = onDesignAiWithPhoto?.let { cb -> { cb(item) } },
+                                )
+                            }
+                        }
+                        if (pair.size == 1) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+
+            LiveStyleSliderRow(
+                label = if (isBn) "বোতামের স্বচ্ছতা: $imgAlphaPct%" else "Key Opacity: $imgAlphaPct%",
+                value = imgAlphaPct.toFloat(),
+                valueRange = ThemeStore.MIN_ALPHA.toFloat()..ThemeStore.MAX_ALPHA.toFloat(),
+                testTag = "image_wp_alpha_slider",
+                onValueChange = { v -> onChangeAlpha(v.roundToInt()) },
+            )
+            LiveStyleSliderRow(
+                label = if (isBn) "ছবির ডিম / অন্ধকার: $imgDimPct%" else "Photo Dim: $imgDimPct%",
+                value = imgDimPct.toFloat(),
+                valueRange = 0f..70f,
+                testTag = "image_wp_dim_slider",
+                onValueChange = { v -> onChangeDim(v.roundToInt()) },
+            )
+
+            val preferredForAi = savedImages.firstOrNull { it.id == activeImageId } ?: savedImages.firstOrNull()
+            if (preferredForAi != null && onDesignAiWithPhoto != null) {
+                FilledTonalButton(
+                    onClick = { onDesignAiWithPhoto(preferredForAi) },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .testTag("image_wp_ai_design_btn"),
+                ) {
+                    Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (isBn) "✨ ছবিটি দিয়ে AI কাস্টম থিম বানান" else "✨ Design AI Theme from Photo",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ImageWallpaperGalleryCard(
+    item: SavedImageWallpaper,
+    isBn: Boolean,
+    isActive: Boolean,
+    onApply: () -> Unit,
+    onDelete: () -> Unit,
+    onAiDesign: (() -> Unit)?,
+) {
+    val thumbBitmap by produceState<Bitmap?>(initialValue = null, key1 = item.id, key2 = item.filePath) {
+        value = withContext(Dispatchers.IO) {
+            AiWallpaperMediaManager.loadBitmapScaled(item.filePath, maxEdgePx = 360)
+        }
+    }
+    val borderStroke = if (isActive) {
+        BorderStroke(2.2.dp, MaterialTheme.colorScheme.primary)
+    } else {
+        BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = borderStroke,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onApply)
+            .testTag("image_wp_card_${item.id}"),
+    ) {
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(96.dp)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            ) {
+                if (thumbBitmap != null && !thumbBitmap!!.isRecycled) {
+                    Image(
+                        bitmap = thumbBitmap!!.asImageBitmap(),
+                        contentDescription = item.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.68f)),
+                            ),
+                        ),
+                )
+                if (isActive) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
+                    ) {
+                        Text(
+                            text = if (isBn) "চালু ✓" else "Active ✓",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Button(
+                    onClick = onApply,
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .testTag("image_wp_apply_${item.id}"),
+                ) {
+                    Text(
+                        text = if (isActive) (if (isBn) "চালু ✓" else "Active") else (if (isBn) "ব্যবহার" else "Apply"),
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                    )
+                }
+                if (onAiDesign != null) {
+                    IconButton(
+                        onClick = onAiDesign,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("image_wp_ai_btn_${item.id}"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.AutoAwesome,
+                            contentDescription = if (isBn) "AI দিয়ে থিম বানান" else "Design AI theme from photo",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = onDelete,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("image_wp_delete_${item.id}"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.DeleteOutline,
+                        contentDescription = if (isBn) "ছবি মুছুন" else "Delete photo wallpaper",
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }

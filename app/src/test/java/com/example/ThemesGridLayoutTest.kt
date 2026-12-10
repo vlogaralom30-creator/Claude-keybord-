@@ -12,7 +12,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
+import android.graphics.Bitmap
+import android.graphics.Color
 import com.emokeys.app.AppAppearanceState
+import com.emokeys.app.ImageWallpaperRepository
 import com.emokeys.app.ThemePickerCard
 import com.emokeys.app.ThemeStore
 import com.emokeys.app.Themes
@@ -96,5 +99,36 @@ class ThemesGridLayoutTest {
     val icon1 = composeRule.onNodeWithTag("launcher_icon_variant_purple_body").getUnclippedBoundsInRoot()
     assertEquals(icon0.top.value, icon1.top.value, 2f)
     assertTrue("Second icon tile should sit in right column", icon1.left > icon0.right)
+  }
+
+  @Test
+  fun `live wallpaper studio switches between live videos and image wallpapers tab`() {
+    val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+    val sampleBmp = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.MAGENTA) }
+    val savedImg = ImageWallpaperRepository.saveDirectBitmap(ctx, sampleBmp, "Neon Sunset")!!
+    sampleBmp.recycle()
+
+    composeRule.setContent {
+      MaterialTheme {
+        Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+          ThemesTabContent(
+            isBn = false,
+            appearance = AppAppearanceState(),
+            refreshKey = 0,
+            onChanged = {},
+            onShowMessage = {},
+          )
+        }
+      }
+    }
+
+    composeRule.waitForIdle()
+    composeRule.onNodeWithTag("live_wp_tab_image").performScrollTo().performClick()
+    composeRule.waitForIdle()
+
+    composeRule.onNodeWithTag("image_wp_pick_btn").performScrollTo().assertIsDisplayed()
+    composeRule.onNodeWithTag("image_wp_grid_2col").performScrollTo().assertIsDisplayed()
+    composeRule.onNodeWithTag("image_wp_card_${savedImg.id}").performScrollTo().assertIsDisplayed()
+    composeRule.onNodeWithTag("image_wp_ai_design_btn").performScrollTo().assertIsDisplayed()
   }
 }

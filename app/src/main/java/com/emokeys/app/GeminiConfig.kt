@@ -7,11 +7,14 @@ import org.json.JSONObject
 import java.util.UUID
 
 /**
- * Multi-key Gemini API configuration & auto-rotation cooldown store.
+ * Multi-provider, multi-key AI API configuration & auto-rotation cooldown store.
  *
  * Supports:
- * - Multiple user-entered Gemini API keys (labeled slots + bulk paste import)
- * - Automatic migration from legacy single key (`gemini_api_key`)
+ * - Multiple user-entered API keys across [AiProvider.GEMINI] (`AIza...`) and
+ *   [AiProvider.BLUESMINDS] (`sk-...`), plus bulk paste import & legacy migration
+ * - Active provider preference ([ProviderPreference]) with automatic same-provider rotation
+ *   and cross-provider fallback whenever quota/rate limits or invalid keys occur
+ * - BluesMinds live model catalog cache + selected/manual model ID persistence
  * - Per-key health state (`READY`, `COOLDOWN`, `INVALID`), cooldown timers,
  *   cached working model, and usage / quota-hit telemetry
  * - Built-in AI Studio Secrets (`BuildConfig.GEMINI_API_KEY`) fallback
@@ -24,11 +27,20 @@ object GeminiConfig {
     private const val KEY_ACTIVE_SLOT_ID = "gemini_active_slot_id"
     private const val KEY_SLOTS_INITIALIZED = "gemini_key_slots_initialized"
     private const val KEY_LAST_ROTATION_MSG = "gemini_last_rotation_msg"
+    private const val KEY_PROVIDER_PREF = "ai_provider_preference"
+    private const val KEY_BLUESMINDS_MODEL = "bluesminds_selected_model"
+    private const val KEY_BLUESMINDS_MODELS_JSON = "bluesminds_fetched_models_json"
+    private const val KEY_BLUESMINDS_MODELS_TIME = "bluesminds_fetched_models_time"
     private const val ENV_PLACEHOLDER = "MY_GEMINI_API_KEY"
 
     const val DEFAULT_MODEL = "gemini-2.5-flash"
     const val MODEL = DEFAULT_MODEL
     const val DEFAULT_COOLDOWN_MS = 60_000L
+
+    const val BLUESMINDS_BASE_URL = "https://api.bluesminds.com/v1"
+    const val BLUESMINDS_CHAT_ENDPOINT = "$BLUESMINDS_BASE_URL/chat/completions"
+    const val BLUESMINDS_MODELS_ENDPOINT = "$BLUESMINDS_BASE_URL/models"
+    const val DEFAULT_BLUESMINDS_MODEL = "z-ai/glm4.7"
 
     val FALLBACK_MODELS: List<String> = listOf(
         "gemini-2.5-flash",
@@ -41,6 +53,23 @@ object GeminiConfig {
         "gemini-2.5-flash",
         "gemini-2.0-flash"
     )
+
+    val BLUESMINDS_FALLBACK_MODELS: List<String> = listOf(
+        "z-ai/glm4.7",
+        "moonshotai/kimi-k2.6",
+        "qwen/qwen3-next-80b-a3b-instruct"
+    )
+
+    enum class AiProvider(val displayName: String, val shortBadge: String) {
+        GEMINI("Gemini", "GEMINI"),
+        BLUESMINDS("BluesMinds", "BLUESMINDS")
+    }
+
+    enum class ProviderPreference {
+        AUTO_ACTIVE_SLOT,
+        PREFER_GEMINI,
+        PREFER_BLUESMINDS
+    }
 
     enum class KeySource {
         USER_SETTINGS,
@@ -65,7 +94,9 @@ object GeminiConfig {
         val quotaHitCount: Int = 0,
         val lastError: String = "",
         val createdAtMs: Long = System.currentTimeMillis(),
-        val isBuiltInEnv: Boolean = false
+        val isBuiltInEnv: Boolean = false,
+        val provider: AiProvider = AiProvider.GEMINI,
+        val customModel: String = ""
     ) {
         fun effectiveStatus(nowMs: Long = System.currentTimeMillis()): KeyHealthStatus = when (status) {
             KeyHealthStatus.COOLDOWN -> if (cooldownUntilMs > nowMs) KeyHealthStatus.COOLDOWN else KeyHealthStatus.READY
@@ -95,10 +126,19 @@ object GeminiConfig {
         val invalidCount: Int,
         val activeSlot: GeminiKeySlot?,
         val hasEnvFallback: Boolean,
-        val soonestCooldownSec: Int
+        val soonestCooldownSec: Int,
+        val geminiCount: Int = 0,
+        val geminiReadyCount: Int = 0,
+        val bluesMindsCount: Int = 0,
+        val bluesMindsReadyCount: Int = 0,
+        val preferredProvider: ProviderPreference = ProviderPreference.AUTO_ACTIVE_SLOT,
+        val selectedBluesMindsModel: String = DEFAULT_BLUESMINDS_MODEL
     ) {
         val autoRouteEnabled: Boolean
             get() = totalUserKeys + (if (hasEnvFallback && activeSlot?.isBuiltInEnv != true) 1 else 0) >= 2
+
+        val hasCrossProviderFallback: Boolean
+            get() = (geminiReadyCount > 0 || hasEnvFallback) && bluesMindsReadyCount > 0
     }
 
     data class AddKeyResult(
@@ -116,12 +156,121 @@ object GeminiConfig {
 
     private val lock = Any()
 
+    // ------------------------------------------------------------------ Provider & Model Helpers
+
+    /** Google AI Studio Gemini API key সাধারণত "AIza" দিয়ে শুরু হয়। */
+    fun looksLikeStandardGeminiKey(key: String): Boolean {
+        val clean = key.trim()
+        return clean.startsWith("AIza") && clean.length >= 20 && clean.none { it.isWhitespace() }
+    }
+
+    /** BluesMinds API key সাধারণত "sk-" দিয়ে শুরু হয়। */
+    fun looksLikeBluesMindsKey(key: String): Boolean {
+        val clean = key.trim()
+        return clean.startsWith("sk-", ignoreCase = true) &&
+            clean.length >= 20 &&
+            clean.none { it.isWhitespace() }
+    }
+
+    fun detectProvider(apiKey: String, explicitProvider: AiProvider? = null): AiProvider {
+        val clean = apiKey.trim()
+        return when {
+            looksLikeBluesMindsKey(clean) -> AiProvider.BLUESMINDS
+            looksLikeStandardGeminiKey(clean) -> AiProvider.GEMINI
+            else -> explicitProvider ?: AiProvider.GEMINI
+        }
+    }
+
+    fun sanitizeModelId(raw: String): String {
+        val cleaned = raw.trim()
+            .removePrefix("models/")
+            .replace("\r", "")
+            .replace("\n", "")
+            .trim()
+        if (cleaned.isEmpty() || cleaned.any { it.isWhitespace() }) return ""
+        return cleaned.take(128)
+    }
+
+    fun getProviderPreference(ctx: Context): ProviderPreference {
+        val raw = ctx.getSharedPreferences(AssistantConfig.PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_PROVIDER_PREF, ProviderPreference.AUTO_ACTIVE_SLOT.name)
+            .orEmpty()
+        return runCatching { ProviderPreference.valueOf(raw) }
+            .getOrDefault(ProviderPreference.AUTO_ACTIVE_SLOT)
+    }
+
+    fun setProviderPreference(ctx: Context, pref: ProviderPreference) {
+        ctx.getSharedPreferences(AssistantConfig.PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_PROVIDER_PREF, pref.name)
+            .apply()
+    }
+
+    fun getSelectedBluesMindsModel(ctx: Context): String {
+        val stored = ctx.getSharedPreferences(AssistantConfig.PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_BLUESMINDS_MODEL, "")
+            .orEmpty()
+            .trim()
+        return stored.ifBlank { DEFAULT_BLUESMINDS_MODEL }
+    }
+
+    fun setSelectedBluesMindsModel(ctx: Context, model: String): Boolean {
+        val clean = sanitizeModelId(model)
+        if (clean.isEmpty()) return false
+        ctx.getSharedPreferences(AssistantConfig.PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_BLUESMINDS_MODEL, clean)
+            .apply()
+        return true
+    }
+
+    fun getFetchedBluesMindsModels(ctx: Context): List<String> {
+        val raw = ctx.getSharedPreferences(AssistantConfig.PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_BLUESMINDS_MODELS_JSON, null) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            val list = ArrayList<String>(arr.length())
+            for (i in 0 until arr.length()) {
+                val id = sanitizeModelId(arr.optString(i, ""))
+                if (id.isNotEmpty() && !list.contains(id)) list.add(id)
+            }
+            list
+        }.getOrDefault(emptyList())
+    }
+
+    fun setFetchedBluesMindsModels(ctx: Context, models: List<String>) {
+        val cleanList = models.map { sanitizeModelId(it) }.filter { it.isNotEmpty() }.distinct()
+        val arr = JSONArray()
+        cleanList.forEach { arr.put(it) }
+        ctx.getSharedPreferences(AssistantConfig.PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_BLUESMINDS_MODELS_JSON, arr.toString())
+            .putLong(KEY_BLUESMINDS_MODELS_TIME, System.currentTimeMillis())
+            .apply()
+    }
+
+    fun getFetchedBluesMindsModelsTimeMs(ctx: Context): Long =
+        ctx.getSharedPreferences(AssistantConfig.PREFS, Context.MODE_PRIVATE)
+            .getLong(KEY_BLUESMINDS_MODELS_TIME, 0L)
+
+    fun activeDisplayModel(ctx: Context, slot: GeminiKeySlot?): String {
+        if (slot == null) return DEFAULT_MODEL
+        return when (slot.provider) {
+            AiProvider.BLUESMINDS -> slot.customModel.ifBlank {
+                getSelectedBluesMindsModel(ctx).ifBlank { slot.cachedModel.ifBlank { DEFAULT_BLUESMINDS_MODEL } }
+            }
+            AiProvider.GEMINI -> slot.customModel.ifBlank {
+                slot.cachedModel.ifBlank { DEFAULT_MODEL }
+            }
+        }
+    }
+
     // ------------------------------------------------------------------ Legacy & Core Helpers
 
     fun getUserKey(ctx: Context): String {
         val slots = getKeySlots(ctx)
         if (slots.isNotEmpty()) {
-            val active = selectBestUserSlot(slots, getActiveSlotId(ctx), System.currentTimeMillis())
+            val active = selectBestUserSlot(slots, getActiveSlotId(ctx), System.currentTimeMillis(), getProviderPreference(ctx))
             if (active != null && active.apiKey.isNotBlank()) return active.apiKey
             return slots.first().apiKey
         }
@@ -159,6 +308,7 @@ object GeminiConfig {
             clearAllUserKeys(ctx)
             return
         }
+        val detected = detectProvider(clean)
         synchronized(lock) {
             val existing = loadSlotsLocked(ctx).toMutableList()
             val match = existing.indexOfFirst { it.apiKey == clean }
@@ -166,15 +316,17 @@ object GeminiConfig {
                 val updated = existing[match].copy(
                     status = KeyHealthStatus.READY,
                     cooldownUntilMs = 0L,
-                    lastError = ""
+                    lastError = "",
+                    provider = detected
                 )
                 existing[match] = updated
                 saveSlotsLocked(ctx, existing, updated.id)
             } else if (existing.isEmpty()) {
                 val created = GeminiKeySlot(
                     id = UUID.randomUUID().toString(),
-                    label = "Key #1",
-                    apiKey = clean
+                    label = defaultLabelForProvider(detected, 1),
+                    apiKey = clean,
+                    provider = detected
                 )
                 existing.add(created)
                 saveSlotsLocked(ctx, existing, created.id)
@@ -186,7 +338,8 @@ object GeminiConfig {
                     status = KeyHealthStatus.READY,
                     cooldownUntilMs = 0L,
                     cachedModel = "",
-                    lastError = ""
+                    lastError = "",
+                    provider = detected
                 )
                 existing[activeIdx] = updated
                 saveSlotsLocked(ctx, existing, updated.id)
@@ -240,10 +393,6 @@ object GeminiConfig {
             .apply()
     }
 
-    /** Google AI Studio Gemini API key সাধারণত "AIza" দিয়ে শুরু হয়। */
-    fun looksLikeStandardGeminiKey(key: String): Boolean =
-        key.trim().startsWith("AIza") && key.trim().length >= 20
-
     // ------------------------------------------------------------------ Multi-Key Vault Operations
 
     fun getKeySlots(ctx: Context): List<GeminiKeySlot> = synchronized(lock) {
@@ -272,7 +421,7 @@ object GeminiConfig {
     fun getActiveSlot(ctx: Context): GeminiKeySlot? {
         val now = System.currentTimeMillis()
         val slots = getKeySlots(ctx)
-        val bestUser = selectBestUserSlot(slots, getActiveSlotId(ctx), now)
+        val bestUser = selectBestUserSlot(slots, getActiveSlotId(ctx), now, getProviderPreference(ctx))
         if (bestUser != null) return bestUser
         val env = getEnvKey()
         if (env.isNotBlank()) {
@@ -281,7 +430,8 @@ object GeminiConfig {
                 label = "Built-in Secrets Key",
                 apiKey = env,
                 status = KeyHealthStatus.READY,
-                isBuiltInEnv = true
+                isBuiltInEnv = true,
+                provider = AiProvider.GEMINI
             )
         }
         return null
@@ -292,10 +442,18 @@ object GeminiConfig {
         var ready = 0
         var cooldown = 0
         var invalid = 0
+        var geminiCount = 0
+        var geminiReady = 0
+        var bmCount = 0
+        var bmReady = 0
         var soonestSec = Int.MAX_VALUE
         for (s in slots) {
+            if (s.provider == AiProvider.BLUESMINDS) bmCount++ else geminiCount++
             when (s.effectiveStatus(nowMs)) {
-                KeyHealthStatus.READY -> ready++
+                KeyHealthStatus.READY -> {
+                    ready++
+                    if (s.provider == AiProvider.BLUESMINDS) bmReady++ else geminiReady++
+                }
                 KeyHealthStatus.COOLDOWN -> {
                     cooldown++
                     val rem = s.cooldownRemainingSec(nowMs)
@@ -313,7 +471,13 @@ object GeminiConfig {
             invalidCount = invalid,
             activeSlot = active,
             hasEnvFallback = envPresent,
-            soonestCooldownSec = if (soonestSec == Int.MAX_VALUE) 0 else soonestSec
+            soonestCooldownSec = if (soonestSec == Int.MAX_VALUE) 0 else soonestSec,
+            geminiCount = geminiCount,
+            geminiReadyCount = geminiReady,
+            bluesMindsCount = bmCount,
+            bluesMindsReadyCount = bmReady,
+            preferredProvider = getProviderPreference(ctx),
+            selectedBluesMindsModel = getSelectedBluesMindsModel(ctx)
         )
     }
 
@@ -321,12 +485,16 @@ object GeminiConfig {
         ctx: Context,
         apiKey: String,
         label: String? = null,
-        makeActive: Boolean = false
+        makeActive: Boolean = false,
+        provider: AiProvider? = null,
+        customModel: String = ""
     ): AddKeyResult {
         val cleanKey = sanitizeCandidateToken(apiKey)
-        if (cleanKey.length < 16 || cleanKey.contains(" ")) {
+        if (cleanKey.length < 16 || cleanKey.any { it.isWhitespace() }) {
             return AddKeyResult(added = false, duplicate = false, invalidFormat = true)
         }
+        val resolvedProvider = detectProvider(cleanKey, provider)
+        val cleanCustomModel = sanitizeModelId(customModel)
         synchronized(lock) {
             val slots = loadSlotsLocked(ctx).toMutableList()
             val dup = slots.firstOrNull { it.apiKey == cleanKey }
@@ -336,12 +504,19 @@ object GeminiConfig {
                 }
                 return AddKeyResult(added = false, duplicate = true, invalidFormat = false, slot = dup)
             }
-            val nextNumber = slots.size + 1
-            val finalLabel = label?.trim()?.takeIf { it.isNotEmpty() } ?: "Key #$nextNumber"
+            val nextNumber = slots.count { it.provider == resolvedProvider } + 1
+            val finalLabel = label?.trim()?.takeIf { it.isNotEmpty() }
+                ?: if (slots.none { it.provider == AiProvider.BLUESMINDS } && resolvedProvider == AiProvider.GEMINI) {
+                    "Key #${slots.size + 1}"
+                } else {
+                    defaultLabelForProvider(resolvedProvider, nextNumber)
+                }
             val created = GeminiKeySlot(
                 id = UUID.randomUUID().toString(),
                 label = finalLabel,
-                apiKey = cleanKey
+                apiKey = cleanKey,
+                provider = resolvedProvider,
+                customModel = cleanCustomModel
             )
             slots.add(created)
             val newActiveId = if (makeActive || getActiveSlotId(ctx) == null || slots.size == 1) {
@@ -355,8 +530,9 @@ object GeminiConfig {
     }
 
     /**
-     * Parses pasted text containing multiple Gemini API keys (newline, comma, semicolon, or whitespace separated).
-     * Automatically strips bullets/quotes, deduplicates, and adds valid keys.
+     * Parses pasted text containing multiple Gemini or BluesMinds API keys
+     * (newline, comma, semicolon, or whitespace separated).
+     * Automatically strips bullets/quotes, deduplicates, and validates tokens.
      */
     fun parseBulkCandidates(rawText: String): Pair<List<String>, Int> {
         val tokens = rawText
@@ -366,7 +542,11 @@ object GeminiConfig {
         val valid = LinkedHashSet<String>()
         var invalidCount = 0
         for (t in tokens) {
-            if (looksLikeStandardGeminiKey(t) || (t.length >= 24 && t.none { it.isWhitespace() } && t.all { it.isLetterOrDigit() || it == '_' || it == '-' })) {
+            if (
+                looksLikeStandardGeminiKey(t) ||
+                looksLikeBluesMindsKey(t) ||
+                (t.length >= 24 && t.none { it.isWhitespace() } && t.all { it.isLetterOrDigit() || it == '_' || it == '-' || it == '.' })
+            ) {
                 valid.add(t)
             } else {
                 invalidCount++
@@ -375,7 +555,11 @@ object GeminiConfig {
         return valid.toList() to invalidCount
     }
 
-    fun importBulkKeys(ctx: Context, rawText: String): BulkImportResult {
+    fun importBulkKeys(
+        ctx: Context,
+        rawText: String,
+        defaultProvider: AiProvider? = null
+    ): BulkImportResult {
         val (candidates, invalidCount) = parseBulkCandidates(rawText)
         val added = mutableListOf<GeminiKeySlot>()
         var duplicates = 0
@@ -388,10 +572,18 @@ object GeminiConfig {
                     duplicates++
                     continue
                 }
+                val detected = detectProvider(k, defaultProvider)
+                val providerIndex = slots.count { it.provider == detected } + 1
+                val slotLabel = if (detected == AiProvider.GEMINI && defaultProvider == null && slots.none { it.provider == AiProvider.BLUESMINDS }) {
+                    "Key #${slots.size + 1}"
+                } else {
+                    defaultLabelForProvider(detected, providerIndex)
+                }
                 val slot = GeminiKeySlot(
                     id = UUID.randomUUID().toString(),
-                    label = "Key #${slots.size + 1}",
-                    apiKey = k
+                    label = slotLabel,
+                    apiKey = k,
+                    provider = detected
                 )
                 slots.add(slot)
                 added.add(slot)
@@ -412,13 +604,23 @@ object GeminiConfig {
         val slots = loadSlotsLocked(ctx).toMutableList()
         val idx = slots.indexOfFirst { it.id == slotId }
         if (idx < 0) return@synchronized false
-        // If user manually switches to a slot, clear stale error/cooldown if expired
         val s = slots[idx]
         if (s.status == KeyHealthStatus.COOLDOWN && s.cooldownUntilMs <= System.currentTimeMillis()) {
             slots[idx] = s.copy(status = KeyHealthStatus.READY, cooldownUntilMs = 0L)
         }
         saveSlotsLocked(ctx, slots, slotId)
         true
+    }
+
+    fun updateSlotCustomModel(ctx: Context, slotId: String, model: String) {
+        val clean = sanitizeModelId(model)
+        synchronized(lock) {
+            val slots = loadSlotsLocked(ctx).toMutableList()
+            val idx = slots.indexOfFirst { it.id == slotId }
+            if (idx < 0) return
+            slots[idx] = slots[idx].copy(customModel = clean)
+            saveSlotsLocked(ctx, slots, getActiveSlotId(ctx))
+        }
     }
 
     fun removeSlot(ctx: Context, slotId: String) {
@@ -504,7 +706,6 @@ object GeminiConfig {
                     successCount = cur.successCount + 1,
                     lastError = ""
                 )
-                // Promote working slot as active if previous active was cooling/invalid
                 val activeId = getActiveSlotId(ctx)
                 val activeSlot = slots.firstOrNull { it.id == activeId }
                 val newActive = if (activeSlot == null || !activeSlot.isReady()) slots[idx].id else activeId
@@ -534,7 +735,6 @@ object GeminiConfig {
                     quotaHitCount = cur.quotaHitCount + 1,
                     lastError = errorMsg.take(140)
                 )
-                // Auto-advance active pointer to the next ready slot!
                 val nextReady = selectNextReadySlotAfter(slots, cur.id, System.currentTimeMillis())
                 val nextActiveId = nextReady?.id ?: getActiveSlotId(ctx)
                 saveSlotsLocked(ctx, slots, nextActiveId)
@@ -563,10 +763,10 @@ object GeminiConfig {
     }
 
     /**
-     * Returns ordered healthy candidate slots to try for an auto-routed Gemini request:
-     * 1. Current active ready user slot
-     * 2. Remaining ready user slots in round-robin order starting after active slot
-     * 3. Built-in env key slot (if present and distinct from user keys)
+     * Returns ordered healthy candidate slots to try for an auto-routed AI request:
+     * 1. Preferred provider's ready slots (respecting active slot first when eligible)
+     * 2. Remaining ready slots from the alternate provider (cross-provider auto-fallback)
+     * 3. Built-in Gemini env key slot (if present and distinct from user keys)
      */
     fun orderedCandidateSlots(ctx: Context, nowMs: Long = System.currentTimeMillis()): List<GeminiKeySlot> {
         val slots = getKeySlots(ctx)
@@ -576,9 +776,27 @@ object GeminiConfig {
         if (slots.isNotEmpty()) {
             val activeId = getActiveSlotId(ctx)
             val startIdx = slots.indexOfFirst { it.id == activeId }.takeIf { it >= 0 } ?: 0
+            val activeProvider = slots[startIdx].provider
+            val pref = getProviderPreference(ctx)
+
+            val primaryProvider = when (pref) {
+                ProviderPreference.AUTO_ACTIVE_SLOT -> activeProvider
+                ProviderPreference.PREFER_GEMINI -> AiProvider.GEMINI
+                ProviderPreference.PREFER_BLUESMINDS -> AiProvider.BLUESMINDS
+            }
+
+            // Pass 1: primary provider ready slots in round-robin starting at active slot
             for (offset in slots.indices) {
                 val s = slots[(startIdx + offset) % slots.size]
-                if (s.isReady(nowMs) && seenKeys.add(s.apiKey)) {
+                if (s.provider == primaryProvider && s.isReady(nowMs) && seenKeys.add(s.apiKey)) {
+                    result.add(s)
+                }
+            }
+
+            // Pass 2: cross-provider fallback ready slots
+            for (offset in slots.indices) {
+                val s = slots[(startIdx + offset) % slots.size]
+                if (s.provider != primaryProvider && s.isReady(nowMs) && seenKeys.add(s.apiKey)) {
                     result.add(s)
                 }
             }
@@ -592,7 +810,8 @@ object GeminiConfig {
                     label = "Secrets Key",
                     apiKey = env,
                     status = KeyHealthStatus.READY,
-                    isBuiltInEnv = true
+                    isBuiltInEnv = true,
+                    provider = AiProvider.GEMINI
                 )
             )
         }
@@ -614,13 +833,28 @@ object GeminiConfig {
 
     // ------------------------------------------------------------------ Internal Serialization & Migration
 
+    private fun defaultLabelForProvider(provider: AiProvider, number: Int): String = when (provider) {
+        AiProvider.GEMINI -> "Gemini #$number"
+        AiProvider.BLUESMINDS -> "BluesMinds #$number"
+    }
+
     private fun selectBestUserSlot(
         slots: List<GeminiKeySlot>,
         activeId: String?,
-        nowMs: Long
+        nowMs: Long,
+        pref: ProviderPreference = ProviderPreference.AUTO_ACTIVE_SLOT
     ): GeminiKeySlot? {
         if (slots.isEmpty()) return null
         val active = slots.firstOrNull { it.id == activeId }
+        val preferredProvider = when (pref) {
+            ProviderPreference.AUTO_ACTIVE_SLOT -> null
+            ProviderPreference.PREFER_GEMINI -> AiProvider.GEMINI
+            ProviderPreference.PREFER_BLUESMINDS -> AiProvider.BLUESMINDS
+        }
+        if (preferredProvider != null) {
+            if (active != null && active.provider == preferredProvider && active.isReady(nowMs)) return active
+            slots.firstOrNull { it.provider == preferredProvider && it.isReady(nowMs) }?.let { return it }
+        }
         if (active != null && active.isReady(nowMs)) return active
         return slots.firstOrNull { it.isReady(nowMs) } ?: active ?: slots.first()
     }
@@ -631,6 +865,11 @@ object GeminiConfig {
         nowMs: Long
     ): GeminiKeySlot? {
         val idx = slots.indexOfFirst { it.id == excludedId }.takeIf { it >= 0 } ?: 0
+        val sameProviderFirst = slots[idx].provider
+        for (offset in 1 until slots.size) {
+            val s = slots[(idx + offset) % slots.size]
+            if (s.id != excludedId && s.provider == sameProviderFirst && s.isReady(nowMs)) return s
+        }
         for (offset in 1 until slots.size) {
             val s = slots[(idx + offset) % slots.size]
             if (s.id != excludedId && s.isReady(nowMs)) return s
@@ -656,7 +895,8 @@ object GeminiConfig {
                 id = UUID.randomUUID().toString(),
                 label = "Key #1",
                 apiKey = legacyKey,
-                cachedModel = legacyModel
+                cachedModel = legacyModel,
+                provider = detectProvider(legacyKey)
             )
             saveSlotsLocked(ctx, listOf(migrated), migrated.id)
             return listOf(migrated)
@@ -682,6 +922,8 @@ object GeminiConfig {
                 put("quotaHitCount", s.quotaHitCount)
                 put("lastError", s.lastError)
                 put("createdAtMs", s.createdAtMs)
+                put("provider", s.provider.name)
+                put("customModel", s.customModel)
             })
         }
         val activeSlot = slots.firstOrNull { it.id == activeId } ?: slots.firstOrNull()
@@ -709,6 +951,10 @@ object GeminiConfig {
             val statusStr = o.optString("status", KeyHealthStatus.READY.name)
             val status = runCatching { KeyHealthStatus.valueOf(statusStr) }
                 .getOrDefault(KeyHealthStatus.READY)
+            val providerStr = o.optString("provider", "")
+            val provider = runCatching {
+                if (providerStr.isNotBlank()) AiProvider.valueOf(providerStr) else detectProvider(key)
+            }.getOrElse { detectProvider(key) }
             out.add(
                 GeminiKeySlot(
                     id = o.optString("id").ifBlank { UUID.randomUUID().toString() },
@@ -720,7 +966,9 @@ object GeminiConfig {
                     successCount = o.optInt("successCount", 0),
                     quotaHitCount = o.optInt("quotaHitCount", 0),
                     lastError = o.optString("lastError", ""),
-                    createdAtMs = o.optLong("createdAtMs", System.currentTimeMillis())
+                    createdAtMs = o.optLong("createdAtMs", System.currentTimeMillis()),
+                    provider = provider,
+                    customModel = o.optString("customModel", "")
                 )
             )
         }

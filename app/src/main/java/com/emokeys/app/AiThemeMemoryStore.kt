@@ -53,6 +53,11 @@ data class AiThemeChatTurn(
     val quickSuggestions: List<String> = emptyList(),
     val savedMemoryNote: String? = null,
     val isError: Boolean = false,
+    val designCodeSnippet: String? = null,
+    val buildStages: List<String> = emptyList(),
+    val attachedMediaName: String? = null,
+    val attachedMediaIsVideo: Boolean = false,
+    val attachedMediaPosterPath: String? = null,
 ) {
     fun restoreTheme(): AiGeneratedTheme? {
         val raw = appliedThemeJson?.takeIf { it.isNotBlank() } ?: return null
@@ -69,6 +74,15 @@ data class AiThemeChatTurn(
         put("savedMemoryNote", savedMemoryNote ?: "")
         put("isError", isError)
         put("quickSuggestions", JSONArray(quickSuggestions))
+        put("designCodeSnippet", designCodeSnippet ?: "")
+        if (buildStages.isNotEmpty()) {
+            put("buildStages", JSONArray(buildStages))
+        }
+        if (!attachedMediaName.isNullOrBlank()) {
+            put("attachedMediaName", attachedMediaName)
+            put("attachedMediaIsVideo", attachedMediaIsVideo)
+            put("attachedMediaPosterPath", attachedMediaPosterPath ?: "")
+        }
     }
 
     companion object {
@@ -84,6 +98,15 @@ data class AiThemeChatTurn(
                     }
                 }
             }
+            val stagesArr = obj.optJSONArray("buildStages")
+            val stages = buildList {
+                if (stagesArr != null) {
+                    for (i in 0 until stagesArr.length()) {
+                        val s = stagesArr.optString(i).trim()
+                        if (s.isNotEmpty()) add(s.take(80))
+                    }
+                }
+            }
             return AiThemeChatTurn(
                 id = obj.optString("id").takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString().take(8),
                 role = AiThemeChatRole.fromName(obj.optString("role")),
@@ -94,6 +117,11 @@ data class AiThemeChatTurn(
                 quickSuggestions = suggestions,
                 savedMemoryNote = obj.optString("savedMemoryNote").takeIf { it.isNotBlank() },
                 isError = obj.optBoolean("isError", false),
+                designCodeSnippet = obj.optString("designCodeSnippet").takeIf { it.isNotBlank() },
+                buildStages = stages,
+                attachedMediaName = obj.optString("attachedMediaName").takeIf { it.isNotBlank() },
+                attachedMediaIsVideo = obj.optBoolean("attachedMediaIsVideo", false),
+                attachedMediaPosterPath = obj.optString("attachedMediaPosterPath").takeIf { it.isNotBlank() },
             )
         }
     }

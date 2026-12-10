@@ -1,10 +1,12 @@
 package com.emokeys.app
 
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import androidx.compose.ui.geometry.Offset
@@ -26,10 +28,13 @@ import kotlin.math.sin
 class AiWallpaperRenderer(private val d: Float) {
 
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val path = Path()
     private val ovalRect = RectF()
+    private val srcRect = Rect()
+    private val dstRect = Rect()
 
     private var cachedBgW = -1
     private var cachedBgH = -1
@@ -40,6 +45,7 @@ class AiWallpaperRenderer(private val d: Float) {
     private var cachedGlowCol = 0
     private var cachedGlowRadius = -1f
     private var glowShader: RadialGradient? = null
+    private val proceduralEngine = ProceduralWallpaperEngine(d)
 
     fun draw(
         c: Canvas,
@@ -51,25 +57,51 @@ class AiWallpaperRenderer(private val d: Float) {
         w: Int,
         h: Int,
         nowMs: Long,
+        procedural: ProceduralDesignSpec? = null,
+        touchEnergy: Float = 0f,
+        backdropBitmap: Bitmap? = null,
+        mediaOpacity: Float = spec.mediaOpacity,
+        transparentBase: Boolean = false,
     ) {
         if (w <= 0 || h <= 0) return
         val wf = w.toFloat()
         val hf = h.toFloat()
 
-        // 1. Base solid or gradient fill
-        if (bgTop != 0 && bgBottom != 0) {
-            if (bgShader == null || cachedBgW != w || cachedBgH != h || cachedBgTop != bgTop || cachedBgBottom != bgBottom) {
-                bgShader = LinearGradient(0f, 0f, 0f, hf, bgTop, bgBottom, Shader.TileMode.CLAMP)
-                cachedBgW = w
-                cachedBgH = h
-                cachedBgTop = bgTop
-                cachedBgBottom = bgBottom
+        // 1. Base solid or gradient fill (skipped when compositing over a live video backdrop)
+        if (!transparentBase) {
+            if (bgTop != 0 && bgBottom != 0) {
+                if (bgShader == null || cachedBgW != w || cachedBgH != h || cachedBgTop != bgTop || cachedBgBottom != bgBottom) {
+                    bgShader = LinearGradient(0f, 0f, 0f, hf, bgTop, bgBottom, Shader.TileMode.CLAMP)
+                    cachedBgW = w
+                    cachedBgH = h
+                    cachedBgTop = bgTop
+                    cachedBgBottom = bgBottom
+                }
+                bgPaint.shader = bgShader
+                c.drawRect(0f, 0f, wf, hf, bgPaint)
+                bgPaint.shader = null
+            } else {
+                c.drawColor(bgColor)
             }
-            bgPaint.shader = bgShader
-            c.drawRect(0f, 0f, wf, hf, bgPaint)
-            bgPaint.shader = null
-        } else {
-            c.drawColor(bgColor)
+        }
+
+        // 1b. Optional custom photo (or fallback video poster) center-cropped backdrop
+        if (backdropBitmap != null && !backdropBitmap.isRecycled && backdropBitmap.width > 0 && backdropBitmap.height > 0) {
+            val scale = max(wf / backdropBitmap.width, hf / backdropBitmap.height)
+            val sw = wf / scale
+            val sh = hf / scale
+            val sx = (backdropBitmap.width - sw) / 2f
+            val sy = (backdropBitmap.height - sh) / 2f
+            srcRect.set(
+                sx.toInt().coerceIn(0, backdropBitmap.width - 1),
+                sy.toInt().coerceIn(0, backdropBitmap.height - 1),
+                (sx + sw).toInt().coerceIn(1, backdropBitmap.width),
+                (sy + sh).toInt().coerceIn(1, backdropBitmap.height),
+            )
+            dstRect.set(0, 0, w, h)
+            bitmapPaint.alpha = (mediaOpacity.coerceIn(0.15f, 1.0f) * 255f).toInt()
+            c.drawBitmap(backdropBitmap, srcRect, dstRect, bitmapPaint)
+            bitmapPaint.alpha = 255
         }
 
         val phase = (nowMs / 1000.0 * spec.animSpeed.coerceIn(0f, 2.5f)).toFloat()
@@ -78,7 +110,7 @@ class AiWallpaperRenderer(private val d: Float) {
         val primary = spec.primaryHex
         val secondary = spec.secondaryHex
 
-        // 2. Pattern layer
+        // 2. Built-in Pattern layer
         when (spec.pattern) {
             AiWallpaperPattern.NONE -> Unit
             AiWallpaperPattern.AURORA_WAVES -> drawAuroraWaves(c, wf, hf, primary, secondary, phase, density, glow)
@@ -89,6 +121,11 @@ class AiWallpaperRenderer(private val d: Float) {
             AiWallpaperPattern.MATRIX_RAIN -> drawMatrixRain(c, wf, hf, primary, secondary, phase, density, glow)
             AiWallpaperPattern.LIGHTNING_BOLTS -> drawLightningBolts(c, wf, hf, primary, secondary, phase, density, glow)
             AiWallpaperPattern.EMO_HALO -> drawEmoHalo(c, wf, hf, primary, secondary, phase, glow)
+        }
+
+        // 2b. Custom AI-authored procedural layers
+        if (procedural != null && procedural.layers.isNotEmpty()) {
+            proceduralEngine.drawLayers(c, wf, hf, procedural, nowMs, touchEnergy)
         }
 
         // 3. Optional contrast dim scrim
@@ -424,6 +461,13 @@ class AiWallpaperRenderer(private val d: Float) {
 
     companion object {
         /** Lightweight Compose thumbnail artwork helper for the 2-column grid card preview. */
+        fun drawMiniPattern(scope: DrawScope, theme: AiGeneratedTheme) {
+            drawMiniPattern(scope, theme.wallpaper)
+            if (theme.procedural.layers.isNotEmpty()) {
+                ProceduralWallpaperEngine.drawMiniProcedural(scope, theme.procedural)
+            }
+        }
+
         fun drawMiniPattern(scope: DrawScope, spec: AiWallpaperSpec) {
             val w = scope.size.width
             val h = scope.size.height

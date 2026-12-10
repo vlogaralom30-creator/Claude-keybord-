@@ -3,27 +3,31 @@ package com.emokeys.app
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -37,44 +41,35 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ColorLens
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -84,14 +79,20 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -99,6 +100,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import com.emokeys.app.robot.EmoForm
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 private enum class ColorTarget(val labelEn: String, val labelBn: String) {
@@ -133,8 +137,10 @@ fun AiThemeStudioDialog(
     sizing: KeyboardSizingPrefs,
     onDismiss: () -> Unit,
     onSavedAndApplied: (AiGeneratedTheme) -> Unit,
+    initialAttachedMedia: AttachedAiMedia? = null,
 ) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     val starterMoods = remember { GeminiThemeDesigner.starterMoods() }
     val isEditingExisting = remember(initialTheme) { initialTheme != null }
     val sessionKey = remember(initialTheme?.id) {
@@ -161,11 +167,16 @@ fun AiThemeStudioDialog(
 
     var chatInput by remember { mutableStateOf("") }
     var includeLayout by remember(initialTheme) {
-        mutableStateOf(initialTheme?.layout?.applyLayout == true)
+        mutableStateOf(initialTheme?.layout?.applyLayout ?: true)
     }
+    var pendingMedia by remember(initialTheme, initialAttachedMedia) {
+        mutableStateOf(initialAttachedMedia)
+    }
+    var isImportingMedia by remember { mutableStateOf(false) }
     var studioTab by remember { mutableIntStateOf(0) } // 0 = AI Chat Builder, 1 = Manual Studio
     var previewExpanded by remember { mutableStateOf(true) }
     var isGenerating by remember { mutableStateOf(false) }
+    var activeBuildStage by remember { mutableStateOf(GeminiThemeDesigner.AiBuildStage.READING_MEMORY) }
     var showMemoryDialog by remember { mutableStateOf(false) }
 
     // Interactive preview keyboard state
@@ -215,9 +226,7 @@ fun AiThemeStudioDialog(
                 voiceStatus = ""
             }
         }
-        onDispose {
-            voiceInput.destroy()
-        }
+        onDispose { voiceInput.destroy() }
     }
 
     val micPermLauncher = rememberLauncherForActivityResult(
@@ -251,30 +260,102 @@ fun AiThemeStudioDialog(
         }
     }
 
-    val keyAvailable = remember(isGenerating, chatHistory.size) { GeminiConfig.hasKey(ctx) }
+    val chatMediaPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        LauncherIconController.markExternalPickerFinished()
+        if (uri != null) {
+            isImportingMedia = true
+            scope.launch {
+                val res = withContext(Dispatchers.IO) {
+                    AiWallpaperMediaManager.importMediaForAiChat(ctx, uri)
+                }
+                isImportingMedia = false
+                res.onSuccess { imported ->
+                    pendingMedia = imported
+                    studioTab = 0
+                }.onFailure { err ->
+                    Toast.makeText(
+                        ctx,
+                        err.message ?: if (isBn) "মিডিয়া লোড করা যায়নি" else "Failed to import photo/video",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            }
+        }
+    }
+
+    val manualMediaPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        LauncherIconController.markExternalPickerFinished()
+        if (uri != null) {
+            scope.launch {
+                val res = withContext(Dispatchers.IO) {
+                    AiWallpaperMediaManager.importMediaForAiChat(ctx, uri)
+                }
+                res.onSuccess { imported ->
+                    draft = draft.copy(
+                        wallpaper = draft.wallpaper.copy(
+                            mediaKind = if (imported.isVideo) AiWallpaperMediaKind.VIDEO else AiWallpaperMediaKind.IMAGE,
+                            mediaPath = imported.filePath,
+                            mediaPosterPath = imported.posterPath,
+                        ),
+                    ).normalized()
+                    previewRevision++
+                }.onFailure { err ->
+                    Toast.makeText(
+                        ctx,
+                        err.message ?: if (isBn) "মিডিয়া লোড করা যায়নি" else "Failed to import media",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            }
+        }
+    }
+
+    val poolSummary = remember(isGenerating, chatHistory.size) { GeminiConfig.poolSummary(ctx) }
+    val keyAvailable = remember(poolSummary) { poolSummary.activeSlot != null || GeminiConfig.hasKey(ctx) }
+    val activeProviderTag = remember(poolSummary) {
+        val s = poolSummary.activeSlot ?: return@remember ""
+        "${s.provider.displayName}: ${GeminiConfig.activeDisplayModel(ctx, s)}"
+    }
     val scrollState = rememberScrollState()
 
-    // Scroll gently to bottom whenever a new turn arrives
     LaunchedEffect(chatHistory.size, isGenerating) {
-        if (studioTab == 0 && scrollState.maxValue > 0) {
+        if (studioTab == 0 && (isGenerating || chatHistory.size > 1) && scrollState.maxValue > 0) {
             scrollState.animateScrollTo(scrollState.maxValue)
         }
     }
 
     fun sendChatMessage(rawMessage: String) {
         val clean = rawMessage.trim()
-        if (clean.isEmpty() || isGenerating) return
+        val attached = pendingMedia
+        if ((clean.isEmpty() && attached == null) || isGenerating || isImportingMedia) return
         if (isVoiceListening) {
             voiceInput.stop()
             isVoiceListening = false
         }
+        val displayTurnText = if (clean.isNotEmpty()) {
+            clean
+        } else if (attached != null) {
+            if (isBn) {
+                if (attached.applyAsBackdrop) "${if (attached.isVideo) "🎬 ভিডিও" else "🖼️ ছবি"} ওয়ালপেপার ও ম্যাচিং থিম দাও"
+                else "${if (attached.isVideo) "🎬 ভিডিও" else "🖼️ ছবি"} রেফারেন্স দেখে থিম বানাও"
+            } else {
+                if (attached.applyAsBackdrop) "Use this ${if (attached.isVideo) "video" else "photo"} as wallpaper & design matching theme"
+                else "Design an original theme inspired by this ${if (attached.isVideo) "video" else "photo"}"
+            }
+        } else return
+
         val userTurn = AiThemeChatTurn(
             role = AiThemeChatRole.USER,
-            text = clean,
+            text = displayTurnText,
+            attachedMediaName = attached?.displayName,
+            attachedMediaIsVideo = attached?.isVideo == true,
+            attachedMediaPosterPath = attached?.posterPath,
         )
         val historyWithUser = AiThemeMemoryStore.appendChatTurn(ctx, sessionKey, userTurn)
         chatHistory = historyWithUser
         chatInput = ""
+        pendingMedia = null
+        activeBuildStage = GeminiThemeDesigner.AiBuildStage.READING_MEMORY
         isGenerating = true
 
         GeminiThemeDesigner.chatStep(
@@ -285,17 +366,23 @@ fun AiThemeStudioDialog(
             memoryNotes = memoryNotes,
             includeLayout = includeLayout,
             pairedEmoForm = draft.pairedEmoForm,
+            attachedMedia = attached,
+            onStage = { stage -> activeBuildStage = stage },
         ) { outcome ->
             isGenerating = false
             if (outcome.ok) {
                 var appliedJson: String? = null
                 var appliedName: String? = null
+                var appliedCode: String? = outcome.designCodeSnippet
                 if (outcome.shouldUpdateTheme && outcome.updatedTheme != null) {
                     draft = outcome.updatedTheme
                     hexInput = AiThemeColorUtils.toHexString(readTargetColor(draft, activeColorTarget))
                     previewRevision++
                     appliedJson = draft.toJson().toString()
                     appliedName = "${draft.emoji} ${draft.name}"
+                    if (appliedCode.isNullOrBlank()) {
+                        appliedCode = draft.procedural.formatCodeListing()
+                    }
                 }
                 val savedMem = outcome.newMemoryNote?.let { noteText ->
                     val saved = AiThemeMemoryStore.addMemoryNote(ctx, noteText, source = "ai")
@@ -311,6 +398,10 @@ fun AiThemeStudioDialog(
                     appliedThemeName = appliedName,
                     quickSuggestions = outcome.quickSuggestions,
                     savedMemoryNote = savedMem,
+                    designCodeSnippet = appliedCode,
+                    buildStages = if (appliedJson != null) {
+                        GeminiThemeDesigner.AiBuildStage.entries.map { it.label(isBn) }
+                    } else emptyList(),
                 )
                 chatHistory = AiThemeMemoryStore.appendChatTurn(ctx, sessionKey, aiTurn)
             } else {
@@ -343,34 +434,39 @@ fun AiThemeStudioDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.weight(1f),
                         ) {
                             Surface(
                                 color = MaterialTheme.colorScheme.primaryContainer,
                                 shape = CircleShape,
-                                modifier = Modifier.size(38.dp),
+                                modifier = Modifier.size(32.dp),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
-                                    Text(draft.emoji, style = MaterialTheme.typography.titleMedium)
+                                    Text(draft.emoji, style = MaterialTheme.typography.titleSmall)
                                 }
                             }
                             Column {
                                 Text(
-                                    text = if (isBn) "AI থিম চ্যাট স্টুডিও" else "AI Theme Chat Studio",
-                                    style = MaterialTheme.typography.titleMedium,
+                                    text = if (isBn) "AI থিম স্টুডিও" else "AI Theme Studio",
+                                    style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    text = "${draft.name} · ${draft.style.name} · ${draft.wallpaper.pattern.label(isBn)}",
+                                    text = buildString {
+                                        append("${draft.name} · ${draft.procedural.dimensionMode.badge} · ${draft.procedural.layers.size}L")
+                                        if (activeProviderTag.isNotEmpty()) {
+                                            append(" · $activeProviderTag")
+                                        }
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -379,30 +475,48 @@ fun AiThemeStudioDialog(
                             }
                         }
 
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            FilterChip(
-                                selected = memoryNotes.isNotEmpty(),
-                                onClick = { showMemoryDialog = true },
-                                leadingIcon = {
-                                    Icon(Icons.Filled.Psychology, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Surface(
+                                color = if (memoryNotes.isNotEmpty()) {
+                                    MaterialTheme.colorScheme.tertiaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
                                 },
-                                label = {
-                                    Text(
-                                        text = if (isBn) "মেমোরি (${memoryNotes.size})" else "Memory (${memoryNotes.size})",
-                                        maxLines = 1,
-                                    )
-                                },
+                                shape = RoundedCornerShape(99.dp),
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(99.dp))
+                                    .clickable { showMemoryDialog = true }
                                     .testTag("ai_studio_memory_btn"),
-                            )
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(Icons.Filled.Psychology, contentDescription = null, modifier = Modifier.size(14.dp))
+                                    Text(
+                                        text = if (isBn) "মেমোরি (${memoryNotes.size})" else "Memory (${memoryNotes.size})",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
                             IconButton(
                                 onClick = onDismiss,
-                                modifier = Modifier.minimumInteractiveComponentSize().testTag("ai_studio_close_btn"),
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("ai_studio_close_btn"),
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.Close,
                                     contentDescription = if (isBn) "বন্ধ করুন" else "Close",
+                                    modifier = Modifier.size(20.dp),
                                 )
                             }
                         }
@@ -420,7 +534,6 @@ fun AiThemeStudioDialog(
                             .navigationBarsPadding(),
                     ) {
                         if (studioTab == 0) {
-                            // Chat Composer Bar right above Save bar
                             ChatComposerBar(
                                 isBn = isBn,
                                 chatInput = chatInput,
@@ -431,6 +544,18 @@ fun AiThemeStudioDialog(
                                     draft = draft.copy(layout = draft.layout.copy(applyLayout = includeLayout))
                                     previewRevision++
                                 },
+                                pendingMedia = pendingMedia,
+                                isImportingMedia = isImportingMedia,
+                                onPickMedia = {
+                                    LauncherIconController.markExternalPickerStarted()
+                                    chatMediaPicker.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
+                                    )
+                                },
+                                onToggleMediaBackdrop = {
+                                    pendingMedia = pendingMedia?.let { it.copy(applyAsBackdrop = !it.applyAsBackdrop) }
+                                },
+                                onClearPendingMedia = { pendingMedia = null },
                                 isGenerating = isGenerating,
                                 isVoiceListening = isVoiceListening,
                                 voiceStatus = voiceStatus,
@@ -441,13 +566,13 @@ fun AiThemeStudioDialog(
                                 },
                                 onSend = { sendChatMessage(chatInput) },
                             )
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
                         }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             if (isEditingExisting) {
@@ -462,11 +587,14 @@ fun AiThemeStudioDialog(
                                         AiThemeMemoryStore.copySessionHistory(ctx, sessionKey, saved.id)
                                         onSavedAndApplied(saved)
                                     },
-                                    modifier = Modifier.minimumInteractiveComponentSize().testTag("ai_studio_save_copy_btn"),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("ai_studio_save_copy_btn"),
                                 ) {
-                                    Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(if (isBn) "নতুন কপি" else "Save Copy")
+                                    Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(if (isBn) "কপি সেভ" else "Save Copy", style = MaterialTheme.typography.labelMedium)
                                 }
                             }
                             Button(
@@ -477,64 +605,95 @@ fun AiThemeStudioDialog(
                                     }
                                     onSavedAndApplied(saved)
                                 },
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .minimumInteractiveComponentSize()
                                     .testTag("ai_studio_save_apply_btn"),
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(12.dp),
                             ) {
-                                Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(if (isBn) "সেভ ও কিবোর্ডে সেট করুন" else "Save & Apply Theme")
+                                Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    text = if (isBn) "সেভ ও কিবোর্ডে সেট করুন" else "Save & Apply Theme",
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
                             }
                         }
                     }
                 }
             },
         ) { innerPadding ->
-            Box(
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding),
                 contentAlignment = Alignment.TopCenter,
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = 600.dp)
-                        .verticalScroll(scrollState)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    // 1. Live Interactive Keyboard Preview (Always accessible, collapsible for larger chat view)
+                val pinHeader = maxHeight >= 440.dp
+
+                val livePreviewCard: @Composable () -> Unit = {
                     ElevatedCard(
                         colors = CardDefaults.elevatedCardColors(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                         ),
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.fillMaxWidth().testTag("ai_studio_live_preview_card"),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("ai_studio_live_preview_card"),
                     ) {
                         Column(
-                            modifier = Modifier.padding(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { previewExpanded = !previewExpanded }
-                                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                                modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(
-                                    text = if (isBn) "⚡ লাইভ কিবোর্ড প্রিভিউ" else "⚡ Live Keyboard Preview",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text(
+                                        text = if (isBn) "⚡ লাইভ কিবোর্ড" else "⚡ Live Keyboard",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                    )
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.secondaryContainer,
+                                        shape = RoundedCornerShape(99.dp),
+                                    ) {
+                                        Text(
+                                            text = draft.procedural.dimensionMode.badge,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            modifier = Modifier
+                                                .padding(horizontal = 6.dp, vertical = 1.dp)
+                                                .testTag("ai_studio_live_dim_badge"),
+                                        )
+                                    }
+                                    if (draft.wallpaper.hasCustomMedia()) {
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.primaryContainer,
+                                            shape = RoundedCornerShape(99.dp),
+                                        ) {
+                                            Text(
+                                                text = if (draft.wallpaper.mediaKind == AiWallpaperMediaKind.VIDEO) "🎬 Video" else "🖼️ Photo",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                                 ) {
                                     if (previewText.isNotEmpty()) {
                                         Text(
@@ -543,18 +702,26 @@ fun AiThemeStudioDialog(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
-                                    Icon(
-                                        imageVector = if (previewExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                                        contentDescription = if (previewExpanded) "Collapse preview" else "Expand preview",
-                                        modifier = Modifier.size(18.dp),
-                                    )
+                                    IconButton(
+                                        onClick = { previewExpanded = !previewExpanded },
+                                        modifier = Modifier
+                                            .size(32.dp)
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("ai_studio_preview_toggle_btn"),
+                                    ) {
+                                        Icon(
+                                            imageVector = if (previewExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                            contentDescription = if (previewExpanded) "Collapse preview" else "Expand preview",
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
                                 }
                             }
                             AnimatedVisibility(visible = previewExpanded) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp)),
+                                        .clip(RoundedCornerShape(10.dp)),
                                 ) {
                                     EmbeddedKeyboardPreview(
                                         banglaMode = previewBangla,
@@ -600,33 +767,93 @@ fun AiThemeStudioDialog(
                             }
                         }
                     }
+                }
 
-                    // 2. Chat Designer vs Manual Studio Tabs
-                    TabRow(
-                        selectedTabIndex = studioTab,
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                val modeTabs: @Composable () -> Unit = {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
                             .testTag("ai_studio_mode_tabs"),
                     ) {
-                        Tab(
-                            selected = studioTab == 0,
-                            onClick = { studioTab = 0 },
-                            text = { Text(if (isBn) "💬 AI চ্যাট ডিজাইনার" else "💬 AI Chat Builder") },
-                            icon = { Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                            modifier = Modifier.testTag("ai_studio_tab_chat"),
-                        )
-                        Tab(
-                            selected = studioTab == 1,
-                            onClick = { studioTab = 1 },
-                            text = { Text(if (isBn) "🎛️ ম্যানুয়াল স্টুডিও" else "🎛️ Manual Studio") },
-                            icon = { Icon(Icons.Filled.Tune, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                            modifier = Modifier.testTag("ai_studio_tab_manual"),
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Surface(
+                                color = if (studioTab == 0) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                                shape = RoundedCornerShape(9.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .clickable { studioTab = 0 }
+                                    .semantics { selected = (studioTab == 0) }
+                                    .testTag("ai_studio_tab_chat"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = if (studioTab == 0) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                    Spacer(Modifier.width(5.dp))
+                                    Text(
+                                        text = if (isBn) "💬 AI চ্যাট বিল্ডার" else "💬 AI Chat Builder",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (studioTab == 0) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (studioTab == 0) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            Surface(
+                                color = if (studioTab == 1) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                                shape = RoundedCornerShape(9.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .clickable { studioTab = 1 }
+                                    .semantics { selected = (studioTab == 1) }
+                                    .testTag("ai_studio_tab_manual"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Tune,
+                                        contentDescription = null,
+                                        tint = if (studioTab == 1) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                    Spacer(Modifier.width(5.dp))
+                                    Text(
+                                        text = if (isBn) "🎛️ ম্যানুয়াল স্টুডিও" else "🎛️ Manual Studio",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (studioTab == 1) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (studioTab == 1) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
                     }
+                }
 
-                    // 3. Active Workspace
+                val activeWorkbench: @Composable () -> Unit = {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -639,6 +866,8 @@ fun AiThemeStudioDialog(
                                 draft = draft,
                                 chatHistory = chatHistory,
                                 isGenerating = isGenerating,
+                                activeBuildStage = activeBuildStage,
+                                memoryCount = memoryNotes.size,
                                 onOpenVault = {
                                     ctx.startActivity(
                                         Intent(ctx, AssistantActivity::class.java)
@@ -689,6 +918,22 @@ fun AiThemeStudioDialog(
                                         previewRevision++
                                     }
                                 },
+                                onPickMediaBackdrop = {
+                                    LauncherIconController.markExternalPickerStarted()
+                                    manualMediaPicker.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
+                                    )
+                                },
+                                onClearMediaBackdrop = {
+                                    draft = draft.copy(
+                                        wallpaper = draft.wallpaper.copy(
+                                            mediaKind = AiWallpaperMediaKind.NONE,
+                                            mediaPath = "",
+                                            mediaPosterPath = "",
+                                        ),
+                                    ).normalized()
+                                    previewRevision++
+                                },
                                 onUpdateDraft = { updated ->
                                     draft = updated.normalized()
                                     includeLayout = draft.layout.applyLayout
@@ -697,7 +942,41 @@ fun AiThemeStudioDialog(
                                 },
                             )
                         }
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(4.dp))
+                    }
+                }
+
+                if (pinHeader) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .widthIn(max = 600.dp)
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        livePreviewCard()
+                        modeTabs()
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .verticalScroll(scrollState),
+                        ) {
+                            activeWorkbench()
+                        }
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 600.dp)
+                            .verticalScroll(scrollState)
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        livePreviewCard()
+                        modeTabs()
+                        activeWorkbench()
                     }
                 }
             }
@@ -733,6 +1012,8 @@ private fun AiChatDesignerPane(
     draft: AiGeneratedTheme,
     chatHistory: List<AiThemeChatTurn>,
     isGenerating: Boolean,
+    activeBuildStage: GeminiThemeDesigner.AiBuildStage,
+    memoryCount: Int,
     onOpenVault: () -> Unit,
     onSelectStarterMood: (GeminiThemeDesigner.StarterMood) -> Unit,
     onQuickSuggestionClick: (String) -> Unit,
@@ -742,52 +1023,75 @@ private fun AiChatDesignerPane(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("ai_studio_chat_pane"),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (!keyAvailable) {
             Surface(
                 color = MaterialTheme.colorScheme.errorContainer,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth().testTag("ai_studio_error_banner"),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("ai_studio_error_banner"),
             ) {
                 Row(
-                    modifier = Modifier.padding(12.dp),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = if (isBn) "Gemini API Key সেট করা নেই" else "Add a Gemini API key to chat with AI",
-                        style = MaterialTheme.typography.bodySmall,
+                        text = if (isBn) "Gemini বা BluesMinds API Key সেট করা নেই" else "Add a Gemini or BluesMinds API key to chat with AI",
+                        style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp),
                     )
                     FilledTonalButton(
                         onClick = onOpenVault,
-                        modifier = Modifier.minimumInteractiveComponentSize().testTag("ai_studio_open_vault_btn"),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("ai_studio_open_vault_btn"),
                     ) {
-                        Icon(Icons.Filled.Key, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Filled.Key, contentDescription = null, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text(if (isBn) "API Vault" else "API Vault")
+                        Text("API Vault", style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
         }
 
-        // Quick starter moods row (tap to preview & kick off AI discussion)
+        // Compact starter mood pills
         Row(
             modifier = Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             starterMoods.forEach { mood ->
-                FilterChip(
-                    selected = draft.promptSummary == mood.preview.promptSummary,
-                    onClick = { onSelectStarterMood(mood) },
-                    enabled = !isGenerating,
-                    label = { Text("${mood.preview.emoji} ${mood.title(isBn)}", maxLines = 1) },
+                val isSelected = draft.promptSummary == mood.preview.promptSummary
+                Surface(
+                    color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = RoundedCornerShape(99.dp),
+                    border = BorderStroke(
+                        1.dp,
+                        if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                    ),
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(99.dp))
+                        .clickable(enabled = !isGenerating) { onSelectStarterMood(mood) }
+                        .semantics { selected = isSelected }
                         .testTag("ai_studio_starter_${mood.id}"),
-                )
+                ) {
+                    Text(
+                        text = "${mood.preview.emoji} ${mood.title(isBn)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    )
+                }
             }
         }
 
@@ -804,28 +1108,12 @@ private fun AiChatDesignerPane(
             )
         }
 
-        if (isGenerating) {
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth(0.84f).testTag("ai_studio_chat_loading"),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.2.dp,
-                    )
-                    Text(
-                        text = if (isBn) "✨ AI ভাবছে ও প্রিভিউ বানাচ্ছে..." else "✨ AI is designing & updating preview...",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+        AnimatedVisibility(visible = isGenerating) {
+            AiBuildProcessCard(
+                isBn = isBn,
+                activeStage = activeBuildStage,
+                memoryCount = memoryCount,
+            )
         }
     }
 }
@@ -842,13 +1130,25 @@ private fun ChatMessageBubble(
 ) {
     val isUser = turn.role == AiThemeChatRole.USER
     val restoredTheme = remember(turn.appliedThemeJson) { turn.restoreTheme() }
+    val codeText = remember(turn.designCodeSnippet, restoredTheme) {
+        turn.designCodeSnippet?.takeIf { it.isNotBlank() }
+            ?: restoredTheme?.procedural?.formatCodeListing()
+    }
+    var codeExpanded by remember(turn.id) { mutableStateOf(false) }
+    val mediaThumb by produceState<Bitmap?>(initialValue = null, key1 = turn.attachedMediaPosterPath) {
+        value = if (!turn.attachedMediaPosterPath.isNullOrBlank()) {
+            withContext(Dispatchers.IO) {
+                AiWallpaperMediaManager.loadBitmapScaled(turn.attachedMediaPosterPath, maxEdgePx = 140)
+            }
+        } else null
+    }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("ai_chat_turn_$turnIndex"),
         horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Surface(
             color = when {
@@ -857,20 +1157,55 @@ private fun ChatMessageBubble(
                 else -> MaterialTheme.colorScheme.surfaceContainerHigh
             },
             shape = RoundedCornerShape(
-                topStart = 16.dp,
-                topEnd = 16.dp,
-                bottomStart = if (isUser) 16.dp else 4.dp,
-                bottomEnd = if (isUser) 4.dp else 16.dp,
+                topStart = 14.dp,
+                topEnd = 14.dp,
+                bottomStart = if (isUser) 14.dp else 4.dp,
+                bottomEnd = if (isUser) 4.dp else 14.dp,
             ),
             modifier = Modifier.widthIn(max = 520.dp),
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 13.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
+                if (!turn.attachedMediaName.isNullOrBlank()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
+                        shape = RoundedCornerShape(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            if (mediaThumb != null && !mediaThumb!!.isRecycled) {
+                                Image(
+                                    bitmap = mediaThumb!!.asImageBitmap(),
+                                    contentDescription = turn.attachedMediaName,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.size(28.dp).clip(RoundedCornerShape(6.dp)),
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = if (turn.attachedMediaIsVideo) Icons.Filled.Movie else Icons.Filled.Image,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                            Text(
+                                text = "${if (turn.attachedMediaIsVideo) "🎬" else "🖼️"} ${turn.attachedMediaName}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+
                 Text(
                     text = turn.text,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = when {
                         turn.isError -> MaterialTheme.colorScheme.onErrorContainer
                         isUser -> MaterialTheme.colorScheme.onPrimaryContainer
@@ -880,49 +1215,107 @@ private fun ChatMessageBubble(
 
                 if (restoredTheme != null) {
                     Surface(
-                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.8f),
-                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f),
+                        shape = RoundedCornerShape(9.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        Column(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
-                            Text(
-                                text = if (isBn) "✨ লাইভ আপডেট: ${restoredTheme.emoji} ${restoredTheme.name}"
-                                else "✨ Live Update: ${restoredTheme.emoji} ${restoredTheme.name}",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
-                            TextButton(
-                                onClick = { onRestoreTheme(restoredTheme) },
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("ai_studio_restore_turn_$turnIndex"),
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Text(
-                                    text = if (isBn) "↺ ফিরে যান" else "↺ Restore",
+                                    text = "✨ ${restoredTheme.emoji} ${restoredTheme.name} · ${restoredTheme.procedural.dimensionMode.badge}",
                                     style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
                                 )
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
+                                    shape = RoundedCornerShape(6.dp),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable { onRestoreTheme(restoredTheme) }
+                                        .testTag("ai_studio_restore_turn_$turnIndex"),
+                                ) {
+                                    Text(
+                                        text = if (isBn) "↺ ফিরে যান" else "↺ Restore",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                                    )
+                                }
+                            }
+                            if (!codeText.isNullOrBlank()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "${restoredTheme.procedural.layers.size} Shader Layers",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
+                                    )
+                                    Surface(
+                                        color = Color.Transparent,
+                                        shape = RoundedCornerShape(6.dp),
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable { codeExpanded = !codeExpanded }
+                                            .testTag("ai_studio_code_toggle_$turnIndex"),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                        ) {
+                                            Icon(Icons.Filled.Code, contentDescription = null, modifier = Modifier.size(13.dp))
+                                            Text(
+                                                text = if (codeExpanded) {
+                                                    if (isBn) "কোড লুকান" else "Hide Code"
+                                                } else {
+                                                    if (isBn) "⟨/⟩ কোড দেখুন" else "⟨/⟩ Design Code"
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.primary,
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
+                    }
+                    AnimatedVisibility(visible = codeExpanded && !codeText.isNullOrBlank()) {
+                        DesignCodeInspectorCard(
+                            code = codeText.orEmpty(),
+                            isBn = isBn,
+                            testTagPrefix = "ai_studio_code_$turnIndex",
+                        )
                     }
                 }
 
                 if (!turn.savedMemoryNote.isNullOrBlank()) {
                     Surface(
-                        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.8f),
-                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f),
+                        shape = RoundedCornerShape(7.dp),
                     ) {
                         Text(
                             text = if (isBn) "🧠 মনে রাখা হয়েছে: ${turn.savedMemoryNote}"
-                            else "🧠 Saved to Memory: ${turn.savedMemoryNote}",
+                            else "🧠 Memory: ${turn.savedMemoryNote}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onTertiaryContainer,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
                         )
                     }
                 }
@@ -931,275 +1324,33 @@ private fun ChatMessageBubble(
 
         if (showSuggestions && turn.quickSuggestions.isNotEmpty()) {
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 turn.quickSuggestions.forEachIndexed { sIdx, suggestion ->
-                    OutlinedButton(
-                        onClick = { onSuggestionClick(suggestion) },
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainer,
                         shape = RoundedCornerShape(99.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(99.dp))
+                            .clickable { onSuggestionClick(suggestion) }
                             .testTag("ai_studio_chat_suggestion_$sIdx"),
                     ) {
-                        Text(suggestion, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                        Text(
+                            text = suggestion,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        )
                     }
                 }
             }
         }
     }
-}
-
-@Composable
-private fun ChatComposerBar(
-    isBn: Boolean,
-    chatInput: String,
-    onChatInputChange: (String) -> Unit,
-    includeLayout: Boolean,
-    onToggleLayout: () -> Unit,
-    isGenerating: Boolean,
-    isVoiceListening: Boolean,
-    voiceStatus: String,
-    onToggleVoice: () -> Unit,
-    onClearChat: () -> Unit,
-    onSend: () -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            FilterChip(
-                selected = includeLayout,
-                onClick = onToggleLayout,
-                label = {
-                    Text(
-                        text = if (isBn) "লেআউট ও সাইজ AI বদলাবে" else "Allow Layout Tweaks",
-                        style = MaterialTheme.typography.labelSmall,
-                    )
-                },
-                modifier = Modifier.minimumInteractiveComponentSize().testTag("ai_studio_toggle_layout"),
-            )
-            if (isVoiceListening && voiceStatus.isNotBlank()) {
-                Text(
-                    text = voiceStatus,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-                )
-            }
-            TextButton(
-                onClick = onClearChat,
-                enabled = !isGenerating,
-                modifier = Modifier.minimumInteractiveComponentSize().testTag("ai_studio_clear_chat_btn"),
-            ) {
-                Icon(Icons.Filled.History, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(if (isBn) "নতুন চ্যাট" else "New Chat", style = MaterialTheme.typography.labelSmall)
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            OutlinedTextField(
-                value = chatInput,
-                onValueChange = onChatInputChange,
-                placeholder = {
-                    Text(
-                        text = if (isBn) "বলুন বা লিখুন: যেমন \"পিংক ও বজ্রপাত নিওন থিম বানাও\"..."
-                        else "Talk with AI: e.g. \"make pink & lightning neon\" or ask ideas...",
-                        maxLines = 2,
-                    )
-                },
-                maxLines = 3,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("ai_studio_chat_input"),
-            )
-            FilledTonalIconButton(
-                onClick = onToggleVoice,
-                colors = if (isVoiceListening) {
-                    IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                    )
-                } else {
-                    IconButtonDefaults.filledTonalIconButtonColors()
-                },
-                modifier = Modifier
-                    .size(48.dp)
-                    .minimumInteractiveComponentSize()
-                    .testTag("ai_studio_voice_btn"),
-            ) {
-                Icon(
-                    imageVector = if (isVoiceListening) Icons.Filled.MicOff else Icons.Filled.Mic,
-                    contentDescription = if (isBn) "ভয়েসে বলুন" else "Speak to AI",
-                )
-            }
-            FilledIconButton(
-                onClick = onSend,
-                enabled = !isGenerating && chatInput.isNotBlank(),
-                modifier = Modifier
-                    .size(48.dp)
-                    .minimumInteractiveComponentSize()
-                    .testTag("ai_studio_send_btn"),
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.Send,
-                    contentDescription = if (isBn) "পাঠান" else "Send message",
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun AiThemeMemoryDialog(
-    isBn: Boolean,
-    notes: List<AiThemeMemoryNote>,
-    onAddNote: (String) -> Unit,
-    onDeleteNote: (String) -> Unit,
-    onClearAll: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var draftRule by remember { mutableStateOf("") }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        modifier = Modifier.testTag("ai_studio_memory_dialog"),
-        icon = { Icon(Icons.Filled.Psychology, contentDescription = null) },
-        title = {
-            Text(if (isBn) "🧠 AI ডিজাইন মেমোরি" else "🧠 AI Style Memory")
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 380.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(
-                    text = if (isBn) {
-                        "এখানে আপনার পছন্দের রঙ, ফন্ট বা থিম স্টাইলের নিয়মগুলো মনে থাকে — প্রতিবার নতুন থিম বানাতে AI এগুলো ব্যবহার করে।"
-                    } else {
-                        "Your favorite colors, styles, and layout habits saved here are remembered across every chat session."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    OutlinedTextField(
-                        value = draftRule,
-                        onValueChange = { draftRule = it },
-                        label = { Text(if (isBn) "নতুন পছন্দ যোগ করুন" else "Add a preference") },
-                        placeholder = {
-                            Text(if (isBn) "যেমন: আমি ডার্ক পিংক বেশি পছন্দ করি" else "e.g. Always keep high text contrast")
-                        },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f).testTag("ai_studio_add_memory_input"),
-                    )
-                    FilledTonalButton(
-                        onClick = {
-                            if (draftRule.isNotBlank()) {
-                                onAddNote(draftRule)
-                                draftRule = ""
-                            }
-                        },
-                        enabled = draftRule.isNotBlank(),
-                        modifier = Modifier.minimumInteractiveComponentSize().testTag("ai_studio_add_memory_btn"),
-                    ) {
-                        Text(if (isBn) "যোগ" else "Add")
-                    }
-                }
-
-                if (notes.isEmpty()) {
-                    Text(
-                        text = if (isBn) "এখনো কোনো মেমোরি সেভ হয়নি। চ্যাটে আপনার পছন্দ বলুন বা উপরে যোগ করুন!"
-                        else "No saved preferences yet. Mention what you like in chat or add a rule above.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else {
-                    notes.forEach { note ->
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth().testTag("ai_memory_note_${note.id}"),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
-                                    Text(
-                                        text = note.text,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontWeight = FontWeight.Medium,
-                                    )
-                                    Text(
-                                        text = if (note.source == "user") {
-                                            if (isBn) "আপনি যোগ করেছেন" else "Added by you"
-                                        } else {
-                                            if (isBn) "চ্যাট থেকে শেখা" else "Learned from chat"
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { onDeleteNote(note.id) },
-                                    modifier = Modifier.minimumInteractiveComponentSize(),
-                                ) {
-                                    Icon(
-                                        Icons.Filled.DeleteOutline,
-                                        contentDescription = if (isBn) "মুছুন" else "Delete memory",
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        dismissButton = {
-            if (notes.isNotEmpty()) {
-                TextButton(
-                    onClick = onClearAll,
-                    modifier = Modifier.minimumInteractiveComponentSize().testTag("ai_studio_clear_memory_btn"),
-                ) {
-                    Text(if (isBn) "সব মুছুন" else "Clear All")
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = onDismiss,
-                modifier = Modifier.minimumInteractiveComponentSize(),
-            ) {
-                Text(if (isBn) "ঠিক আছে" else "Done")
-            }
-        },
-    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1211,9 +1362,11 @@ private fun ManualThemeStudioSection(
     hexInput: String,
     onSelectColorTarget: (ColorTarget) -> Unit,
     onHexInputChange: (String) -> Unit,
+    onPickMediaBackdrop: () -> Unit,
+    onClearMediaBackdrop: () -> Unit,
     onUpdateDraft: (AiGeneratedTheme) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         // Identity card
         ElevatedCard(
             colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -1233,7 +1386,9 @@ private fun ManualThemeStudioSection(
                     onValueChange = { onUpdateDraft(draft.copy(name = it.take(28))) },
                     label = { Text(if (isBn) "থিমের নাম" else "Theme Name") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("ai_studio_name_input"),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("ai_studio_name_input"),
                 )
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -1258,11 +1413,20 @@ private fun ManualThemeStudioSection(
             }
         }
 
+        // 2D / 3D / 4D Physics & Stacked Procedural Layers
+        StudioDimensionAndLayersSection(
+            isBn = isBn,
+            draft = draft,
+            onUpdateDraft = onUpdateDraft,
+        )
+
         // Color Palette card
         ElevatedCard(
             colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
             shape = RoundedCornerShape(18.dp),
-            modifier = Modifier.fillMaxWidth().testTag("ai_studio_colors_card"),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("ai_studio_colors_card"),
         ) {
             Column(
                 modifier = Modifier.padding(14.dp),
@@ -1329,7 +1493,9 @@ private fun ManualThemeStudioSection(
                     onValueChange = onHexInputChange,
                     label = { Text("${activeColorTarget.label(isBn)} (Hex)") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("ai_studio_hex_input"),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("ai_studio_hex_input"),
                 )
             }
         }
@@ -1338,7 +1504,9 @@ private fun ManualThemeStudioSection(
         ElevatedCard(
             colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
             shape = RoundedCornerShape(18.dp),
-            modifier = Modifier.fillMaxWidth().testTag("ai_studio_style_effect_card"),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("ai_studio_style_effect_card"),
         ) {
             Column(
                 modifier = Modifier.padding(14.dp),
@@ -1423,23 +1591,105 @@ private fun ManualThemeStudioSection(
                     testTag = "ai_studio_mono_toggle",
                     onCheckedChange = { onUpdateDraft(draft.copy(monoFont = it)) },
                 )
+                PreferenceToggleRow(
+                    title = if (isBn) "বোল্ড কী অক্ষর" else "Bold Key Typography",
+                    subtitle = if (isBn) "বোতামের লেখা আরও স্পষ্ট ও গাঢ় করবে" else "Renders bolder letterforms across all keys",
+                    checked = draft.boldLabels,
+                    testTag = "ai_studio_bold_toggle",
+                    onCheckedChange = { onUpdateDraft(draft.copy(boldLabels = it)) },
+                )
             }
         }
 
-        // Animated Wallpaper card
+        // Animated & Photo/Video Wallpaper card
         ElevatedCard(
             colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-            shape = RoundedCornerShape(18.dp),
-            modifier = Modifier.fillMaxWidth().testTag("ai_studio_wallpaper_card"),
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("ai_studio_wallpaper_card"),
         ) {
             Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 SectionTitle(
                     icon = Icons.Filled.AutoAwesome,
-                    title = if (isBn) "অ্যানিমেটেড ওয়ালপেপার" else "Animated Canvas Wallpaper",
+                    title = if (isBn) "অ্যানিমেটেড ও ফটো/ভিডিও ওয়ালপেপার" else "Wallpaper & Media Backdrop",
                 )
+
+                // Custom Photo / Video Backdrop Controls
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = when (draft.wallpaper.mediaKind) {
+                                    AiWallpaperMediaKind.VIDEO -> if (isBn) "🎬 কাস্টম ভিডিও যুক্ত আছে" else "🎬 Custom Video Backdrop Active"
+                                    AiWallpaperMediaKind.IMAGE -> if (isBn) "🖼️ কাস্টম ছবি যুক্ত আছে" else "🖼️ Custom Photo Backdrop Active"
+                                    AiWallpaperMediaKind.NONE -> if (isBn) "কোনো ছবি/ভিডিও সেট নেই" else "No custom photo/video mounted"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (draft.wallpaper.hasCustomMedia()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            FilledTonalButton(
+                                onClick = onPickMediaBackdrop,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("ai_studio_manual_media_pick_btn"),
+                            ) {
+                                Icon(Icons.Filled.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    text = if (isBn) "ছবি / ভিডিও দিন" else "Pick Photo / Video",
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                            }
+                            if (draft.wallpaper.hasCustomMedia()) {
+                                OutlinedButton(
+                                    onClick = onClearMediaBackdrop,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("ai_studio_manual_media_clear_btn"),
+                                ) {
+                                    Text(
+                                        text = if (isBn) "সরান" else "Clear",
+                                        style = MaterialTheme.typography.labelSmall,
+                                    )
+                                }
+                            }
+                        }
+                        if (draft.wallpaper.hasCustomMedia()) {
+                            SliderRow(
+                                label = if (isBn) "ছবি/ভিডিও স্বচ্ছতা: ${(draft.wallpaper.mediaOpacity * 100).roundToInt()}%" else "Media Blend Opacity: ${(draft.wallpaper.mediaOpacity * 100).roundToInt()}%",
+                                value = draft.wallpaper.mediaOpacity,
+                                range = 0.2f..1.0f,
+                                testTag = "ai_studio_media_opacity_slider",
+                                onChange = { onUpdateDraft(draft.copy(wallpaper = draft.wallpaper.copy(mediaOpacity = it))) },
+                            )
+                        }
+                    }
+                }
+
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -1490,7 +1740,9 @@ private fun ManualThemeStudioSection(
         ElevatedCard(
             colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
             shape = RoundedCornerShape(18.dp),
-            modifier = Modifier.fillMaxWidth().testTag("ai_studio_layout_emo_card"),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("ai_studio_layout_emo_card"),
         ) {
             Column(
                 modifier = Modifier.padding(14.dp),
@@ -1577,29 +1829,6 @@ private fun ManualThemeStudioSection(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun SliderRow(
-    label: String,
-    value: Float,
-    range: ClosedFloatingPointRange<Float>,
-    testTag: String,
-    onChange: (Float) -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall,
-            fontWeight = FontWeight.Medium,
-        )
-        Slider(
-            value = value.coerceIn(range.start, range.endInclusive),
-            onValueChange = onChange,
-            valueRange = range,
-            modifier = Modifier.fillMaxWidth().testTag(testTag),
-        )
     }
 }
 

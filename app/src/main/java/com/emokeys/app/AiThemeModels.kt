@@ -47,6 +47,17 @@ enum class AiWallpaperPattern(
     }
 }
 
+enum class AiWallpaperMediaKind(val id: String) {
+    NONE("none"),
+    IMAGE("image"),
+    VIDEO("video");
+
+    companion object {
+        fun fromId(raw: String?): AiWallpaperMediaKind =
+            entries.firstOrNull { it.id.equals(raw?.trim(), ignoreCase = true) } ?: NONE
+    }
+}
+
 data class AiWallpaperSpec(
     val pattern: AiWallpaperPattern = AiWallpaperPattern.AURORA_WAVES,
     val primaryHex: Int = 0xFF8C62FF.toInt(),
@@ -54,7 +65,13 @@ data class AiWallpaperSpec(
     val animSpeed: Float = 1.0f,
     val density: Float = 0.65f,
     val glowIntensity: Float = 0.72f,
-)
+    val mediaKind: AiWallpaperMediaKind = AiWallpaperMediaKind.NONE,
+    val mediaPath: String = "",
+    val mediaPosterPath: String = "",
+    val mediaOpacity: Float = 0.90f,
+) {
+    fun hasCustomMedia(): Boolean = mediaKind != AiWallpaperMediaKind.NONE && mediaPath.isNotBlank()
+}
 
 data class AiLayoutSpec(
     val applyLayout: Boolean = false,
@@ -63,6 +80,296 @@ data class AiLayoutSpec(
     val keyIconScalePct: Int = 100,
     val keyLabelScalePct: Int = 100,
 )
+
+enum class ThemeDimensionMode(
+    val id: String,
+    val labelEn: String,
+    val labelBn: String,
+    val badge: String,
+) {
+    DIM_2D("2d", "2D Crisp", "২ডি ক্রিস্প", "2D"),
+    DIM_3D("3d", "3D Depth", "৩ডি ডেপথ", "3D"),
+    DIM_4D("4d", "4D Reactive", "৪ডি রিয়্যাক্টিভ", "4D"),
+    CLASSIC("classic", "Classic", "ক্লাসিক", "CLASSIC"),
+    GLOWING("glowing", "Glowing", "গ্লোয়িং", "GLOW");
+
+    fun label(isBn: Boolean): String = if (isBn) labelBn else labelEn
+
+    companion object {
+        fun fromId(raw: String?, fallbackStyle: KeyStyle = KeyStyle.GLASS): ThemeDimensionMode {
+            val clean = raw?.trim()?.lowercase().orEmpty()
+            return entries.firstOrNull {
+                it.id == clean || it.name.lowercase() == clean
+            } ?: when {
+                clean.contains("4d") || clean.contains("reactive") || clean.contains("kinetic") -> DIM_4D
+                clean.contains("3d") || clean.contains("extrude") || clean.contains("depth") -> DIM_3D
+                clean.contains("glow") || clean.contains("neon") || clean.contains("aura") -> GLOWING
+                clean.contains("classic") || clean.contains("retro") || clean.contains("sculpt") -> CLASSIC
+                clean.contains("2d") || clean.contains("flat") -> DIM_2D
+                fallbackStyle == KeyStyle.THREED -> DIM_3D
+                fallbackStyle == KeyStyle.NEON -> GLOWING
+                fallbackStyle == KeyStyle.BLOCK -> CLASSIC
+                else -> DIM_2D
+            }
+        }
+    }
+}
+
+enum class ProceduralLayerKind(
+    val id: String,
+    val labelEn: String,
+    val labelBn: String,
+) {
+    GRADIENT_FIELD("gradient_field", "Shader Field", "শেডার গ্রেডিয়েন্ট"),
+    RADIAL_ORB("radial_orb", "Radial Glow Orb", "রেডিয়াল অর্ব"),
+    WAVE_RIBBON("wave_ribbon", "Wave Ribbon", "ওয়েভ তরঙ্গ"),
+    STAR_PARTICLES("star_particles", "Star Particles", "তারা কণা"),
+    BOKEH_DRIFT("bokeh_drift", "Bokeh Drift", "বোকেহ আলো"),
+    SPARK_EMBERS("spark_embers", "Rising Embers", "স্ফুলিঙ্গ কণা"),
+    MATRIX_STREAMS("matrix_streams", "Digital Streams", "ডিজিটাল ধারা"),
+    LIGHTNING_FILAMENT("lightning_filament", "Lightning Arcs", "বজ্রপাত আর্ক"),
+    NEON_LATTICE("neon_lattice", "Perspective Grid", "নিওন গ্রিড"),
+    HEX_MESH("hex_mesh", "Cyber Hex Mesh", "হেক্স জাল"),
+    ORBIT_HALO("orbit_halo", "Orbital Halo", "হ্যালো রিং"),
+    PETAL_DRIFT("petal_drift", "Floating Petals", "পাপড়ি ভাসা"),
+    CUSTOM_SPLINE("custom_spline", "Bezier Path", "কাস্টম বেজিয়ার");
+
+    fun label(isBn: Boolean): String = if (isBn) labelBn else labelEn
+
+    companion object {
+        fun fromId(raw: String?): ProceduralLayerKind {
+            val clean = raw?.trim()?.lowercase().orEmpty()
+            return entries.firstOrNull {
+                it.id == clean || it.name.lowercase() == clean
+            } ?: when {
+                clean.contains("hex") || clean.contains("honeycomb") -> HEX_MESH
+                clean.contains("ember") || clean.contains("fire") || clean.contains("spark") -> SPARK_EMBERS
+                clean.contains("spline") || clean.contains("bezier") || clean.contains("curve") || clean.contains("ribbon_path") -> CUSTOM_SPLINE
+                clean.contains("orb") || clean.contains("radial") || clean.contains("sun") || clean.contains("moon") -> RADIAL_ORB
+                clean.contains("field") || clean.contains("mesh") || clean.contains("shader") -> GRADIENT_FIELD
+                clean.contains("wave") || clean.contains("aurora") -> WAVE_RIBBON
+                clean.contains("lightning") || clean.contains("thunder") || clean.contains("bolt") || clean.contains("electric") -> LIGHTNING_FILAMENT
+                clean.contains("grid") || clean.contains("lattice") || clean.contains("cyber") -> NEON_LATTICE
+                clean.contains("matrix") || clean.contains("stream") || clean.contains("rain") -> MATRIX_STREAMS
+                clean.contains("halo") || clean.contains("ring") || clean.contains("orbit") -> ORBIT_HALO
+                clean.contains("petal") || clean.contains("sakura") || clean.contains("leaf") -> PETAL_DRIFT
+                clean.contains("bokeh") || clean.contains("bubble") -> BOKEH_DRIFT
+                else -> STAR_PARTICLES
+            }
+        }
+    }
+}
+
+data class ProceduralPoint(
+    val x: Float,
+    val y: Float,
+) {
+    fun normalized(): ProceduralPoint = ProceduralPoint(x.coerceIn(0f, 1f), y.coerceIn(0f, 1f))
+
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("x", x.coerceIn(0f, 1f).toDouble())
+        put("y", y.coerceIn(0f, 1f).toDouble())
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject): ProceduralPoint? {
+            if (!obj.has("x") || !obj.has("y")) return null
+            return ProceduralPoint(
+                obj.optDouble("x", 0.5).toFloat().coerceIn(0f, 1f),
+                obj.optDouble("y", 0.5).toFloat().coerceIn(0f, 1f),
+            )
+        }
+    }
+}
+
+data class ProceduralLayerSpec(
+    val kind: ProceduralLayerKind = ProceduralLayerKind.WAVE_RIBBON,
+    val primaryHex: Int = 0xFF8C62FF.toInt(),
+    val secondaryHex: Int = 0xFF38E8FF.toInt(),
+    val x: Float = 0.5f,
+    val y: Float = 0.5f,
+    val scale: Float = 1.0f,
+    val alpha: Float = 0.72f,
+    val speed: Float = 1.0f,
+    val density: Float = 0.65f,
+    val strokeDp: Float = 1.8f,
+    val touchReactive: Boolean = false,
+    val points: List<ProceduralPoint> = emptyList(),
+) {
+    fun normalized(): ProceduralLayerSpec = copy(
+        x = x.coerceIn(0f, 1f),
+        y = y.coerceIn(0f, 1f),
+        scale = scale.coerceIn(0.25f, 2.5f),
+        alpha = alpha.coerceIn(0.08f, 1.0f),
+        speed = speed.coerceIn(0f, 2.8f),
+        density = density.coerceIn(0.2f, 1.0f),
+        strokeDp = strokeDp.coerceIn(0.6f, 6.0f),
+        points = points.take(10).map { it.normalized() },
+    )
+
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("kind", kind.id)
+        put("primaryHex", AiThemeColorUtils.toHexString(primaryHex, includeAlpha = false))
+        put("secondaryHex", AiThemeColorUtils.toHexString(secondaryHex, includeAlpha = false))
+        put("x", x.toDouble())
+        put("y", y.toDouble())
+        put("scale", scale.toDouble())
+        put("alpha", alpha.toDouble())
+        put("speed", speed.toDouble())
+        put("density", density.toDouble())
+        put("strokeDp", strokeDp.toDouble())
+        put("touchReactive", touchReactive)
+        if (points.isNotEmpty()) {
+            put("points", JSONArray().apply { points.forEach { put(it.toJson()) } })
+        }
+    }
+
+    companion object {
+        fun fromJson(
+            obj: JSONObject,
+            defaultPrimary: Int,
+            defaultSecondary: Int,
+        ): ProceduralLayerSpec {
+            val ptsArr = obj.optJSONArray("points")
+            val pts = buildList {
+                if (ptsArr != null) {
+                    for (i in 0 until ptsArr.length()) {
+                        ptsArr.optJSONObject(i)?.let { pObj ->
+                            ProceduralPoint.fromJson(pObj)?.let(::add)
+                        }
+                    }
+                }
+            }
+            return ProceduralLayerSpec(
+                kind = ProceduralLayerKind.fromId(obj.optString("kind")),
+                primaryHex = AiThemeColorUtils.parseHexColor(obj.optString("primaryHex"), defaultPrimary),
+                secondaryHex = AiThemeColorUtils.parseHexColor(obj.optString("secondaryHex"), defaultSecondary),
+                x = obj.optDouble("x", 0.5).toFloat(),
+                y = obj.optDouble("y", 0.5).toFloat(),
+                scale = obj.optDouble("scale", 1.0).toFloat(),
+                alpha = obj.optDouble("alpha", 0.72).toFloat(),
+                speed = obj.optDouble("speed", 1.0).toFloat(),
+                density = obj.optDouble("density", 0.65).toFloat(),
+                strokeDp = obj.optDouble("strokeDp", 1.8).toFloat(),
+                touchReactive = obj.optBoolean("touchReactive", false),
+                points = pts,
+            ).normalized()
+        }
+    }
+}
+
+data class ProceduralDesignSpec(
+    val dimensionMode: ThemeDimensionMode = ThemeDimensionMode.DIM_2D,
+    val keyGlowSpread: Float = 0.45f,
+    val keyShimmerSpeed: Float = 0.7f,
+    val reactiveShockwaveStrength: Float = 0.75f,
+    val codeSummary: String = "",
+    val layers: List<ProceduralLayerSpec> = emptyList(),
+) {
+    fun normalized(fallbackStyle: KeyStyle = KeyStyle.GLASS): ProceduralDesignSpec {
+        val resolvedMode = dimensionMode
+        val defaultGlow = when (resolvedMode) {
+            ThemeDimensionMode.DIM_4D -> 0.82f
+            ThemeDimensionMode.GLOWING -> 0.88f
+            ThemeDimensionMode.DIM_3D -> 0.42f
+            ThemeDimensionMode.CLASSIC -> 0.30f
+            ThemeDimensionMode.DIM_2D -> if (fallbackStyle == KeyStyle.NEON) 0.75f else 0.35f
+        }
+        return copy(
+            keyGlowSpread = keyGlowSpread.coerceIn(0f, 1f).let { if (it == 0f && resolvedMode == ThemeDimensionMode.GLOWING) defaultGlow else it },
+            keyShimmerSpeed = keyShimmerSpeed.coerceIn(0f, 2.5f),
+            reactiveShockwaveStrength = reactiveShockwaveStrength.coerceIn(0f, 1f),
+            codeSummary = codeSummary.trim().take(220),
+            layers = layers.take(6).map { it.normalized() },
+        )
+    }
+
+    fun hasAnimatedContent(): Boolean =
+        dimensionMode == ThemeDimensionMode.DIM_4D ||
+            dimensionMode == ThemeDimensionMode.GLOWING ||
+            keyShimmerSpeed > 0.05f ||
+            layers.any { it.speed > 0.01f }
+
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("dimensionMode", dimensionMode.id)
+        put("keyGlowSpread", keyGlowSpread.toDouble())
+        put("keyShimmerSpeed", keyShimmerSpeed.toDouble())
+        put("reactiveShockwaveStrength", reactiveShockwaveStrength.toDouble())
+        put("codeSummary", codeSummary)
+        put(
+            "layers",
+            JSONArray().apply {
+                layers.forEach { put(it.toJson()) }
+            },
+        )
+    }
+
+    fun formatCodeListing(): String = buildString {
+        appendLine("@dimension(${dimensionMode.id}) keyGlow=${"%.2f".format(keyGlowSpread)} shimmer=${"%.1f".format(keyShimmerSpeed)}x wave=${"%.2f".format(reactiveShockwaveStrength)}")
+        if (codeSummary.isNotBlank()) {
+            appendLine("// $codeSummary")
+        }
+        if (layers.isEmpty()) {
+            appendLine("// Using theme base gradient + preset canvas pattern")
+        } else {
+            layers.forEachIndexed { idx, layer ->
+                val pHex = AiThemeColorUtils.toHexString(layer.primaryHex)
+                val sHex = AiThemeColorUtils.toHexString(layer.secondaryHex)
+                val react = if (layer.touchReactive) " reactive=true" else ""
+                val pts = if (layer.points.isNotEmpty()) " pts=${layer.points.size}" else ""
+                appendLine(
+                    "layer[$idx] = draw_${layer.kind.id}(c1=$pHex, c2=$sHex, pos=(${"%.2f".format(layer.x)},${"%.2f".format(layer.y)}), scale=${"%.2f".format(layer.scale)}, speed=${"%.1f".format(layer.speed)}x, alpha=${"%.2f".format(layer.alpha)}$react$pts)",
+                )
+            }
+        }
+    }.trimEnd()
+
+    companion object {
+        fun fromJson(
+            obj: JSONObject?,
+            fallbackStyle: KeyStyle,
+            defaultPrimary: Int,
+            defaultSecondary: Int,
+            topLevelDimension: String? = null,
+        ): ProceduralDesignSpec {
+            val rawDim = obj?.optString("dimensionMode")?.takeIf { it.isNotBlank() }
+                ?: topLevelDimension
+            val mode = ThemeDimensionMode.fromId(rawDim, fallbackStyle)
+            val layersArr = obj?.optJSONArray("layers")
+            val layers = buildList {
+                if (layersArr != null) {
+                    for (i in 0 until layersArr.length()) {
+                        val lObj = layersArr.optJSONObject(i) ?: continue
+                        add(ProceduralLayerSpec.fromJson(lObj, defaultPrimary, defaultSecondary))
+                    }
+                }
+            }.take(6)
+            return ProceduralDesignSpec(
+                dimensionMode = mode,
+                keyGlowSpread = (obj?.optDouble(
+                    "keyGlowSpread",
+                    when (mode) {
+                        ThemeDimensionMode.DIM_4D -> 0.78
+                        ThemeDimensionMode.GLOWING -> 0.85
+                        ThemeDimensionMode.DIM_3D -> 0.40
+                        ThemeDimensionMode.CLASSIC -> 0.28
+                        ThemeDimensionMode.DIM_2D -> 0.35
+                    },
+                ) ?: 0.45).toFloat(),
+                keyShimmerSpeed = (obj?.optDouble(
+                    "keyShimmerSpeed",
+                    if (mode == ThemeDimensionMode.DIM_4D || mode == ThemeDimensionMode.GLOWING) 1.0 else 0.45,
+                ) ?: 0.7).toFloat(),
+                reactiveShockwaveStrength = (obj?.optDouble(
+                    "reactiveShockwaveStrength",
+                    if (mode == ThemeDimensionMode.DIM_4D) 0.88 else 0.45,
+                ) ?: 0.65).toFloat(),
+                codeSummary = obj?.optString("codeSummary", "").orEmpty(),
+                layers = layers,
+            ).normalized(fallbackStyle)
+        }
+    }
+}
 
 data class AiGeneratedTheme(
     val id: String,
@@ -92,11 +399,13 @@ data class AiGeneratedTheme(
     val shadowDp: Float = 1.6f,
     val bgDimPct: Int = 14,
     val monoFont: Boolean = false,
+    val boldLabels: Boolean = false,
     val wallpaper: AiWallpaperSpec = AiWallpaperSpec(),
     val pairedEmoForm: EmoForm? = null,
     val layout: AiLayoutSpec = AiLayoutSpec(),
     val createdAtMs: Long = System.currentTimeMillis(),
     val updatedAtMs: Long = createdAtMs,
+    val procedural: ProceduralDesignSpec = ProceduralDesignSpec(),
 ) {
     fun normalized(): AiGeneratedTheme {
         val cleanAlpha = keyAlphaPct.coerceIn(22, 100)
@@ -140,12 +449,15 @@ data class AiGeneratedTheme(
                 animSpeed = wallpaper.animSpeed.coerceIn(0f, 2.5f),
                 density = wallpaper.density.coerceIn(0.2f, 1.0f),
                 glowIntensity = wallpaper.glowIntensity.coerceIn(0f, 1.0f),
+                mediaOpacity = wallpaper.mediaOpacity.coerceIn(0.15f, 1.0f),
+                mediaKind = if (wallpaper.mediaPath.isBlank()) AiWallpaperMediaKind.NONE else wallpaper.mediaKind,
             ),
             layout = layout.copy(
                 heightPct = layout.heightPct.coerceIn(AppAppearancePrefs.MIN_HEIGHT, AppAppearancePrefs.MAX_HEIGHT),
                 keyIconScalePct = layout.keyIconScalePct.coerceIn(AppAppearancePrefs.MIN_SCALE, AppAppearancePrefs.MAX_SCALE),
                 keyLabelScalePct = layout.keyLabelScalePct.coerceIn(AppAppearancePrefs.MIN_SCALE, AppAppearancePrefs.MAX_SCALE),
             ),
+            procedural = procedural.normalized(cleanStyle),
         )
     }
 
@@ -196,6 +508,7 @@ data class AiGeneratedTheme(
             radiusDp = safe.radiusDp,
             shadowDp = safe.shadowDp,
             monoFont = safe.monoFont,
+            boldLabels = safe.boldLabels,
             bgDimPct = safe.bgDimPct,
             pill = resolvedKey,
             pillStroke = if (resolvedBorder != 0) resolvedBorder else withAlpha(mixColor(safe.key, safe.text, 0.25f), 170),
@@ -235,6 +548,7 @@ data class AiGeneratedTheme(
         put("shadowDp", shadowDp.toDouble())
         put("bgDimPct", bgDimPct)
         put("monoFont", monoFont)
+        put("boldLabels", boldLabels)
         put("pairedEmoForm", pairedEmoForm?.name ?: "")
         put("createdAtMs", createdAtMs)
         put("updatedAtMs", updatedAtMs)
@@ -245,6 +559,10 @@ data class AiGeneratedTheme(
             put("animSpeed", wallpaper.animSpeed.toDouble())
             put("density", wallpaper.density.toDouble())
             put("glowIntensity", wallpaper.glowIntensity.toDouble())
+            put("mediaKind", wallpaper.mediaKind.id)
+            if (wallpaper.mediaPath.isNotBlank()) put("mediaPath", wallpaper.mediaPath)
+            if (wallpaper.mediaPosterPath.isNotBlank()) put("mediaPosterPath", wallpaper.mediaPosterPath)
+            put("mediaOpacity", wallpaper.mediaOpacity.toDouble())
         })
         put("layout", JSONObject().apply {
             put("applyLayout", layout.applyLayout)
@@ -253,6 +571,7 @@ data class AiGeneratedTheme(
             put("keyIconScalePct", layout.keyIconScalePct)
             put("keyLabelScalePct", layout.keyLabelScalePct)
         })
+        put("procedural", procedural.toJson())
     }
 
     companion object {
@@ -307,6 +626,10 @@ data class AiGeneratedTheme(
                 ?: accent
 
             val wpObj = obj.optJSONObject("wallpaper")
+            val mediaPath = wpObj?.optString("mediaPath", "").orEmpty()
+            val mediaKind = AiWallpaperMediaKind.fromId(wpObj?.optString("mediaKind")).let { kind ->
+                if (kind == AiWallpaperMediaKind.NONE && mediaPath.isNotBlank()) AiWallpaperMediaKind.IMAGE else kind
+            }
             val wallpaper = AiWallpaperSpec(
                 pattern = AiWallpaperPattern.fromId(wpObj?.optString("pattern") ?: obj.optString("wallpaperPattern")),
                 primaryHex = AiThemeColorUtils.parseHexColor(wpObj?.optString("primaryHex"), accent),
@@ -317,6 +640,10 @@ data class AiGeneratedTheme(
                 animSpeed = (wpObj?.optDouble("animSpeed", 1.0) ?: 1.0).toFloat(),
                 density = (wpObj?.optDouble("density", 0.65) ?: 0.65).toFloat(),
                 glowIntensity = (wpObj?.optDouble("glowIntensity", 0.72) ?: 0.72).toFloat(),
+                mediaKind = mediaKind,
+                mediaPath = mediaPath,
+                mediaPosterPath = wpObj?.optString("mediaPosterPath", "").orEmpty(),
+                mediaOpacity = (wpObj?.optDouble("mediaOpacity", 0.90) ?: 0.90).toFloat(),
             )
 
             val layoutObj = obj.optJSONObject("layout")
@@ -339,6 +666,15 @@ data class AiGeneratedTheme(
                 KeyStyle.GLASS -> 62
                 else -> 92
             }
+
+            val procObj = obj.optJSONObject("procedural") ?: obj.optJSONObject("proceduralDesign")
+            val procedural = ProceduralDesignSpec.fromJson(
+                obj = procObj,
+                fallbackStyle = style,
+                defaultPrimary = wallpaper.primaryHex,
+                defaultSecondary = wallpaper.secondaryHex,
+                topLevelDimension = obj.optString("dimensionMode"),
+            )
 
             return AiGeneratedTheme(
                 id = if (rawId.startsWith(Themes.AI_ID_PREFIX)) rawId else "${Themes.AI_ID_PREFIX}$rawId",
@@ -368,11 +704,13 @@ data class AiGeneratedTheme(
                 shadowDp = obj.optDouble("shadowDp", if (style == KeyStyle.THREED) 3.4 else 1.3).toFloat(),
                 bgDimPct = obj.optInt("bgDimPct", 12),
                 monoFont = obj.optBoolean("monoFont", style == KeyStyle.PIXEL),
+                boldLabels = obj.optBoolean("boldLabels", false),
                 wallpaper = wallpaper,
                 pairedEmoForm = pairedEmo,
                 layout = layout,
                 createdAtMs = obj.optLong("createdAtMs", System.currentTimeMillis()),
                 updatedAtMs = obj.optLong("updatedAtMs", System.currentTimeMillis()),
+                procedural = procedural,
             ).normalized()
         }
 

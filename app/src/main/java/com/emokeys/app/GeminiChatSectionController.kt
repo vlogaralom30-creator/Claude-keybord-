@@ -174,15 +174,15 @@ class GeminiChatSectionController(
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             addView(TextView(activity).apply {
-                text = tr("Gemini Multi-Key & Live Chat", "Gemini মাল্টি-Key ও লাইভ চ্যাট")
+                text = tr("AI Multi-Provider Pool & Live Chat", "AI মাল্টি-প্রোভাইডার পুল ও লাইভ চ্যাট")
                 textSize = 15.5f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(pal.text)
             })
             addView(TextView(activity).apply {
                 text = tr(
-                    "Auto-switches keys on token limits · Built-in Chat UI",
-                    "টোকেন লিমিট হলে নিজেই পরের key-তে যায় · লাইভ চ্যাট"
+                    "Gemini + BluesMinds · Auto-fallback & Live Chat",
+                    "Gemini + BluesMinds · অটো-ফলব্যাক ও লাইভ চ্যাট"
                 )
                 textSize = 11.5f
                 setTextColor(pal.subText)
@@ -528,10 +528,10 @@ class GeminiChatSectionController(
                 activeKeyDotIcon.setImageDrawable(
                     AssistantIcons.drawable(activity, AssistantIcons.Kind.ALERT_CIRCLE, pal.warn, 20)
                 )
-                activeKeyLabelText.text = tr("No Gemini API Key Configured", "কোনো Gemini API Key নেই")
+                activeKeyLabelText.text = tr("No AI API Key Configured", "কোনো AI API Key নেই")
                 activeKeySubText.text = tr(
-                    "Tap to open API Vault & paste single or multiple keys",
-                    "ট্যাপ করে API Vault খুলুন ও এক বা একাধিক key যোগ করুন"
+                    "Tap to open API Vault & add Gemini or BluesMinds keys",
+                    "ট্যাপ করে API Vault খুলুন ও Gemini বা BluesMinds key যোগ করুন"
                 )
                 autoRouteBadgeText.text = tr("Add Keys", "Key যোগ করুন")
                 vaultBtnLabel.text = tr("API Vault (0)", "API ভল্ট (০)")
@@ -541,14 +541,14 @@ class GeminiChatSectionController(
                 activeKeyDotIcon.setImageDrawable(
                     AssistantIcons.drawable(activity, AssistantIcons.Kind.CHECK_CIRCLE, pal.ok, 20)
                 )
-                activeKeyLabelText.text = tr("Built-in Secrets Key Active", "বিল্ট-ইন Secrets Key সক্রিয়")
+                activeKeyLabelText.text = tr("Built-in Secrets Key Active (Gemini)", "বিল্ট-ইন Secrets Key সক্রিয় (Gemini)")
                 activeKeySubText.text = tr(
-                    "Add backup keys in API Vault for automatic token-limit failover",
-                    "লিমিট ব্যাকআপের জন্য API ভল্টে আরও key যোগ করতে পারেন"
+                    "Add Gemini or BluesMinds keys in API Vault for auto-failover",
+                    "অটো-ফলব্যাকের জন্য API ভল্টে Gemini বা BluesMinds key যোগ করুন"
                 )
                 autoRouteBadgeText.text = tr("Secrets Key", "Secrets Key")
                 vaultBtnLabel.text = tr("API Vault (0+1)", "API ভল্ট")
-                chatActiveChip.text = tr("Built-in Key · gemini-2.5-flash", "Built-in Key · gemini-2.5-flash")
+                chatActiveChip.text = tr("Built-in Gemini · gemini-2.5-flash", "Built-in Gemini · gemini-2.5-flash")
             }
             else -> {
                 val effStatus = active.effectiveStatus()
@@ -563,20 +563,25 @@ class GeminiChatSectionController(
                     GeminiConfig.KeyHealthStatus.INVALID -> pal.danger
                 }
                 activeKeyDotIcon.setImageDrawable(AssistantIcons.drawable(activity, iconKind, iconColor, 20))
-                activeKeyLabelText.text = "${active.label} · ${active.maskedKey()}"
+                activeKeyLabelText.text = "${active.label} (${active.provider.shortBadge}) · ${active.maskedKey()}"
 
-                val modelLabel = active.cachedModel.ifBlank { GeminiConfig.DEFAULT_MODEL }
+                val modelLabel = GeminiConfig.activeDisplayModel(activity, active)
+                val fallbackTag = if (summary.hasCrossProviderFallback) {
+                    tr(" · Cross-Fallback", " · ক্রস-ফলব্যাক")
+                } else ""
                 activeKeySubText.text = tr(
-                    "${summary.readyCount}/${summary.totalUserKeys} Ready · ${summary.cooldownCount} Cooldown · Model: $modelLabel",
-                    "${summary.totalUserKeys} টির ${summary.readyCount} টি সচল · ${summary.cooldownCount} কুলডাউন · মডেল: $modelLabel"
+                    "${summary.readyCount}/${summary.totalUserKeys} Ready · ${active.provider.displayName}: $modelLabel$fallbackTag",
+                    "${summary.totalUserKeys} টির ${summary.readyCount} টি সচল · ${active.provider.displayName}: $modelLabel$fallbackTag"
                 )
-                autoRouteBadgeText.text = if (summary.autoRouteEnabled) {
+                autoRouteBadgeText.text = if (summary.hasCrossProviderFallback) {
+                    tr("Dual-Provider", "ডুয়াল প্রোভাইডার")
+                } else if (summary.autoRouteEnabled) {
                     tr("Auto-Route ON", "অটো-রাউট চালু")
                 } else {
-                    tr("1 Key Mode", "১টি Key")
+                    active.provider.displayName
                 }
                 vaultBtnLabel.text = tr("API Vault (${summary.totalUserKeys})", "API ভল্ট (${summary.totalUserKeys})")
-                chatActiveChip.text = "${active.label} · $modelLabel"
+                chatActiveChip.text = "${active.provider.displayName} · $modelLabel"
             }
         }
 
@@ -592,7 +597,7 @@ class GeminiChatSectionController(
     private fun runQuickHealthTest() {
         val active = GeminiConfig.getActiveSlot(activity)
         if (active == null) {
-            Toast.makeText(activity, tr("Add a Gemini key in API Vault first", "আগে API ভল্টে key যোগ করুন"), Toast.LENGTH_SHORT).show()
+            Toast.makeText(activity, tr("Add a Gemini or BluesMinds key in API Vault first", "আগে API ভল্টে key যোগ করুন"), Toast.LENGTH_SHORT).show()
             openVault()
             return
         }

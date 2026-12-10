@@ -23,6 +23,15 @@ object GeminiThemeDesigner {
     private val worker = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    enum class AiBuildStage(val labelEn: String, val labelBn: String) {
+        READING_MEMORY("Analyzing style memory & request", "পছন্দের মেমোরি ও নির্দেশনা বিশ্লেষণ করছি"),
+        DESIGNING_SYSTEM("Designing palette & 2D/3D/4D key material", "রঙ ও ২ডি/৩ডি/৪ডি বাটন মেটেরিয়াল সাজাচ্ছি"),
+        CODING_LAYERS("Writing procedural shader & animation code", "কাস্টম শেডার ও অ্যানিমেশন কোড লিখছি"),
+        COMPILING_PREVIEW("Auditing contrast & compiling live keyboard", "কনট্রাস্ট যাচাই ও লাইভ কিবোর্ড কম্পাইল করছি");
+
+        fun label(isBn: Boolean): String = if (isBn) labelBn else labelEn
+    }
+
     data class GenerationOutcome(
         val ok: Boolean,
         val theme: AiGeneratedTheme? = null,
@@ -39,6 +48,7 @@ object GeminiThemeDesigner {
         val shouldUpdateTheme: Boolean = false,
         val quickSuggestions: List<String> = emptyList(),
         val newMemoryNote: String? = null,
+        val designCodeSnippet: String? = null,
         val errorMessage: String? = null,
         val modelUsed: String? = null,
         val keyLabelUsed: String? = null,
@@ -60,12 +70,12 @@ object GeminiThemeDesigner {
             id = "pink_lightning",
             titleEn = "Pink Lightning",
             titleBn = "পিংক বজ্রপাত",
-            prompt = "Dark magenta black keyboard with glowing neon pink borders, animated electric pink and violet lightning bolts wallpaper, and neon pulse key effect",
+            prompt = "4D reactive dark neon pink & violet keyboard with extruded keycaps, touch shockwaves, stacked lightning filaments, and rising electric embers",
             preview = AiGeneratedTheme(
                 id = "${Themes.AI_ID_PREFIX}starter_pink_lightning",
-                name = "Pink Lightning",
+                name = "Pink Lightning 4D",
                 emoji = "⚡",
-                promptSummary = "Dark neon pink + animated lightning bolts",
+                promptSummary = "4D reactive keys + layered lightning & embers",
                 dark = true,
                 style = KeyStyle.NEON,
                 effect = KeyEffects.Kind.NEON_PULSE,
@@ -84,15 +94,56 @@ object GeminiThemeDesigner {
                 border = 0xFFFF5CE1.toInt(),
                 borderDp = 1.5f,
                 radiusDp = 10f,
-                shadowDp = 0f,
-                bgDimPct = 8,
+                shadowDp = 2.6f,
+                bgDimPct = 6,
                 wallpaper = AiWallpaperSpec(
                     pattern = AiWallpaperPattern.LIGHTNING_BOLTS,
                     primaryHex = 0xFFFF2BD6.toInt(),
                     secondaryHex = 0xFF9C4DFF.toInt(),
                     animSpeed = 1.25f,
-                    density = 0.78f,
+                    density = 0.75f,
                     glowIntensity = 0.90f,
+                ),
+                procedural = ProceduralDesignSpec(
+                    dimensionMode = ThemeDimensionMode.DIM_4D,
+                    keyGlowSpread = 0.85f,
+                    keyShimmerSpeed = 1.25f,
+                    reactiveShockwaveStrength = 0.90f,
+                    codeSummary = "4D neon storm: radial plasma core + reactive lightning + rising pink sparks",
+                    layers = listOf(
+                        ProceduralLayerSpec(
+                            kind = ProceduralLayerKind.RADIAL_ORB,
+                            primaryHex = 0xFFFF2BD6.toInt(),
+                            secondaryHex = 0xFF6B2CFF.toInt(),
+                            x = 0.5f,
+                            y = 0.55f,
+                            scale = 1.35f,
+                            alpha = 0.55f,
+                            speed = 0.8f,
+                            touchReactive = true,
+                        ),
+                        ProceduralLayerSpec(
+                            kind = ProceduralLayerKind.LIGHTNING_FILAMENT,
+                            primaryHex = 0xFFFF5CE1.toInt(),
+                            secondaryHex = 0xFF9C4DFF.toInt(),
+                            scale = 1.1f,
+                            alpha = 0.82f,
+                            speed = 1.3f,
+                            density = 0.72f,
+                            strokeDp = 1.9f,
+                            touchReactive = true,
+                        ),
+                        ProceduralLayerSpec(
+                            kind = ProceduralLayerKind.SPARK_EMBERS,
+                            primaryHex = 0xFFFF88E8.toInt(),
+                            secondaryHex = 0xFF00E5FF.toInt(),
+                            scale = 1.0f,
+                            alpha = 0.78f,
+                            speed = 1.1f,
+                            density = 0.65f,
+                            touchReactive = true,
+                        ),
+                    ),
                 ),
             ).normalized(),
         ),
@@ -133,6 +184,24 @@ object GeminiThemeDesigner {
                     animSpeed = 1.2f,
                     density = 0.72f,
                     glowIntensity = 0.85f,
+                ),
+                procedural = ProceduralDesignSpec(
+                    dimensionMode = ThemeDimensionMode.GLOWING,
+                    keyGlowSpread = 0.88f,
+                    keyShimmerSpeed = 1.1f,
+                    reactiveShockwaveStrength = 0.75f,
+                    codeSummary = "Glowing cyber synthwave grid + hex mesh pulse",
+                    layers = listOf(
+                        ProceduralLayerSpec(
+                            kind = ProceduralLayerKind.HEX_MESH,
+                            primaryHex = 0xFF00E5FF.toInt(),
+                            secondaryHex = 0xFFFF2BD6.toInt(),
+                            alpha = 0.45f,
+                            speed = 0.9f,
+                            density = 0.55f,
+                            touchReactive = true,
+                        ),
+                    ),
                 ),
             ).normalized(),
         ),
@@ -309,10 +378,25 @@ object GeminiThemeDesigner {
         memoryNotes: List<AiThemeMemoryNote>,
         includeLayout: Boolean,
         pairedEmoForm: EmoForm?,
+        attachedMedia: AttachedAiMedia? = null,
         transport: GeminiCommandInterpreter.Transport? = null,
+        onStage: ((AiBuildStage) -> Unit)? = null,
         onResult: (ChatOutcome) -> Unit,
     ) {
         val appCtx = ctx.applicationContext
+        val doneFlag = java.util.concurrent.atomic.AtomicBoolean(false)
+        val highestOrdinal = java.util.concurrent.atomic.AtomicInteger(-1)
+        fun emitStage(stage: AiBuildStage) {
+            if (doneFlag.get()) return
+            val prev = highestOrdinal.get()
+            if (stage.ordinal > prev && highestOrdinal.compareAndSet(prev, stage.ordinal)) {
+                onStage?.invoke(stage)
+            }
+        }
+        mainHandler.post { emitStage(AiBuildStage.READING_MEMORY) }
+        mainHandler.postDelayed({ emitStage(AiBuildStage.DESIGNING_SYSTEM) }, 450L)
+        mainHandler.postDelayed({ emitStage(AiBuildStage.CODING_LAYERS) }, 1150L)
+
         worker.execute {
             val outcome = chatStepSync(
                 ctx = appCtx,
@@ -322,8 +406,13 @@ object GeminiThemeDesigner {
                 memoryNotes = memoryNotes,
                 includeLayout = includeLayout,
                 pairedEmoForm = pairedEmoForm,
+                attachedMedia = attachedMedia,
                 transport = transport,
+                onStage = { stage ->
+                    mainHandler.post { emitStage(stage) }
+                },
             )
+            doneFlag.set(true)
             mainHandler.post { onResult(outcome) }
         }
     }
@@ -336,17 +425,31 @@ object GeminiThemeDesigner {
         memoryNotes: List<AiThemeMemoryNote>,
         includeLayout: Boolean,
         pairedEmoForm: EmoForm?,
+        attachedMedia: AttachedAiMedia? = null,
         transport: GeminiCommandInterpreter.Transport? = null,
+        onStage: ((AiBuildStage) -> Unit)? = null,
     ): ChatOutcome {
-        val cleanMsg = userMessage.trim()
+        val rawTrimmed = userMessage.trim()
         val isBn = AppLocale.isBangla(ctx)
-        if (cleanMsg.isEmpty()) {
+        if (rawTrimmed.isEmpty() && attachedMedia == null) {
             return ChatOutcome(
                 ok = false,
-                errorMessage = if (isBn) "AI-কে আপনার পছন্দের ডিজাইন বা পরিবর্তন লিখে বলুন।" else "Write a message to design or tweak your theme.",
+                errorMessage = if (isBn) "AI-কে আপনার পছন্দের ডিজাইন বা পরিবর্তন লিখে বলুন বা ছবি/ভিডিও দিন।" else "Write a message or attach a photo/video for AI.",
             )
         }
+        val cleanMsg = rawTrimmed.ifBlank {
+            if (attachedMedia?.applyAsBackdrop == true) {
+                if (attachedMedia.isVideo) {
+                    "Set up this attached video as a custom looping keyboard wallpaper with harmonious translucent keys, matching colors, glow, and procedural animations."
+                } else {
+                    "Set up this attached photo as a custom keyboard wallpaper with harmonious translucent keys, matching colors, glow, and procedural animations."
+                }
+            } else {
+                "Inspect the attached visual media carefully and craft a custom theme (colors, key style, lighting, procedural animation layers) matching its exact look and mood."
+            }
+        }
 
+        onStage?.invoke(AiBuildStage.READING_MEMORY)
         val primaryJson = buildChatRequestBody(
             userMessage = cleanMsg,
             history = history,
@@ -354,6 +457,7 @@ object GeminiThemeDesigner {
             memoryNotes = memoryNotes,
             includeLayout = includeLayout,
             pairedEmoForm = pairedEmoForm,
+            attachedMedia = attachedMedia,
             useSchema = true,
             disableThinking = true,
         )
@@ -364,10 +468,12 @@ object GeminiThemeDesigner {
             memoryNotes = memoryNotes,
             includeLayout = includeLayout,
             pairedEmoForm = pairedEmoForm,
+            attachedMedia = attachedMedia,
             useSchema = false,
             disableThinking = false,
         )
 
+        onStage?.invoke(AiBuildStage.DESIGNING_SYSTEM)
         val res = GeminiCommandInterpreter.executeWithAutoRoutingSync(
             ctx = ctx,
             primaryBodyJson = primaryJson,
@@ -375,13 +481,17 @@ object GeminiThemeDesigner {
             fallbackBodyJson = fallbackJson,
             preferFastLite = false,
         )
-        return parseChatOutcome(
+        onStage?.invoke(AiBuildStage.CODING_LAYERS)
+        val parsed = parseChatOutcome(
             isBn = isBn,
             res = res,
             currentDraft = currentDraft,
             explicitEmoForm = pairedEmoForm,
             includeLayout = includeLayout,
+            attachedMedia = attachedMedia,
         )
+        onStage?.invoke(AiBuildStage.COMPILING_PREVIEW)
+        return parsed
     }
 
     // ---------------- Direct One-Shot Generate & Refine (Backwards Compatible) ----------------
@@ -514,6 +624,7 @@ object GeminiThemeDesigner {
         currentDraft: AiGeneratedTheme,
         explicitEmoForm: EmoForm?,
         includeLayout: Boolean,
+        attachedMedia: AttachedAiMedia? = null,
     ): ChatOutcome {
         if (!res.ok || res.text.isNullOrBlank()) {
             val msg = if (isBn) {
@@ -527,7 +638,6 @@ object GeminiThemeDesigner {
         val rawText = res.text.trim()
         val obj = runCatching { extractFirstJsonObject(rawText) }.getOrNull()
         if (obj == null) {
-            // Even if model answered with plain conversational prose (rare), surface it cleanly instead of failing!
             val prose = GeminiCommandInterpreter.stripJsonFences(rawText)
             if (prose.isNotBlank() && !prose.startsWith("{")) {
                 return ChatOutcome(
@@ -587,6 +697,12 @@ object GeminiThemeDesigner {
             (themeNode.has("bg") || themeNode.has("key") || themeNode.has("accent") || themeNode.has("wallpaper"))
 
         val allowApply = hasValidThemeFields && (shouldApplyFlag || !hasExplicitFlag)
+        val useAttachedAsWallpaper = attachedMedia != null && if (obj.has("useAttachedMediaAsWallpaper")) {
+            obj.optBoolean("useAttachedMediaAsWallpaper", attachedMedia.applyAsBackdrop)
+        } else {
+            attachedMedia.applyAsBackdrop
+        }
+        val clearWallpaperMedia = obj.optBoolean("clearWallpaperMedia", false)
 
         val parsedTheme = if (allowApply && themeNode != null) {
             runCatching {
@@ -600,14 +716,48 @@ object GeminiThemeDesigner {
                 if (explicitEmoForm != null && merged.pairedEmoForm == null) {
                     merged = merged.copy(pairedEmoForm = explicitEmoForm)
                 }
-                if (!includeLayout && merged.layout.applyLayout) {
+                if (!includeLayout && merged.layout.applyLayout && !themeNode.has("layout")) {
                     merged = merged.copy(layout = merged.layout.copy(applyLayout = false))
+                }
+                if (useAttachedAsWallpaper && attachedMedia != null) {
+                    val translucentAlpha = if (merged.style == KeyStyle.GLASS || merged.style == KeyStyle.TRANSPARENT) {
+                        merged.keyAlphaPct.coerceIn(22, 64)
+                    } else {
+                        merged.keyAlphaPct.coerceIn(26, 72)
+                    }
+                    merged = merged.copy(
+                        keyAlphaPct = translucentAlpha,
+                        wallpaper = merged.wallpaper.copy(
+                            mediaKind = if (attachedMedia.isVideo) AiWallpaperMediaKind.VIDEO else AiWallpaperMediaKind.IMAGE,
+                            mediaPath = attachedMedia.filePath,
+                            mediaPosterPath = attachedMedia.posterPath.ifBlank { attachedMedia.filePath },
+                            mediaOpacity = merged.wallpaper.mediaOpacity.coerceIn(0.45f, 1.0f),
+                        ),
+                    )
+                } else if (!clearWallpaperMedia && attachedMedia == null && currentDraft.wallpaper.hasCustomMedia()) {
+                    // Preserve user's existing custom photo/video wallpaper across follow-up style edits
+                    merged = merged.copy(
+                        wallpaper = merged.wallpaper.copy(
+                            mediaKind = currentDraft.wallpaper.mediaKind,
+                            mediaPath = currentDraft.wallpaper.mediaPath,
+                            mediaPosterPath = currentDraft.wallpaper.mediaPosterPath,
+                            mediaOpacity = if (themeNode.optJSONObject("wallpaper")?.has("mediaOpacity") == true) {
+                                merged.wallpaper.mediaOpacity
+                            } else {
+                                currentDraft.wallpaper.mediaOpacity
+                            },
+                        ),
+                    )
                 }
                 merged.normalized()
             }.getOrNull()
         } else {
             null
         }
+
+        val codeSnippet = if (parsedTheme != null && allowApply) {
+            parsedTheme.procedural.formatCodeListing()
+        } else null
 
         return ChatOutcome(
             ok = true,
@@ -616,6 +766,7 @@ object GeminiThemeDesigner {
             shouldUpdateTheme = parsedTheme != null && allowApply,
             quickSuggestions = suggestions,
             newMemoryNote = memoryNote,
+            designCodeSnippet = codeSnippet,
             modelUsed = res.modelUsed,
             keyLabelUsed = res.keyLabelUsed,
             rotatedFromLabel = res.rotatedFromLabel,
@@ -803,6 +954,7 @@ object GeminiThemeDesigner {
         pairedEmoForm: EmoForm?,
         useSchema: Boolean,
         disableThinking: Boolean,
+        attachedMedia: AttachedAiMedia? = null,
     ): String {
         val systemText = buildChatSystemSpecification()
         val contents = JSONArray()
@@ -835,15 +987,50 @@ object GeminiThemeDesigner {
             }
             appendLine("[CURRENT_LIVE_THEME_JSON]:")
             appendLine(currentDraft.toJson().toString())
-            appendLine("[SETTINGS]: includeLayout=$includeLayout, pairedEmoForm=${pairedEmoForm?.name ?: ""}")
+            appendLine("[FULL_MODIFY_ACCESS]: You have full control over all colors, key shapes, glass/3D/neon transparency, typography (boldLabels, monoFont), press FX, 2D/3D/4D/Classic/Glowing physics, procedural shader layers, EMO pets, wallpaper media blending, and layout sizing (includeLayout=$includeLayout, pairedEmoForm=${pairedEmoForm?.name ?: ""}).")
+            if (attachedMedia != null) {
+                val modeStr = if (attachedMedia.applyAsBackdrop) {
+                    "APPLY_AS_CUSTOM_WALLPAPER_AND_STYLE"
+                } else {
+                    "VISUAL_STYLE_REFERENCE_ONLY"
+                }
+                appendLine(
+                    "[ATTACHED_VISUAL_MEDIA]: type=${if (attachedMedia.isVideo) "video_keyframes" else "photo"}, name=\"${attachedMedia.displayName}\", frames=${attachedMedia.inlineBase64Frames.size}, requestedMode=$modeStr",
+                )
+                appendLine(
+                    "- Visually inspect the attached frame(s): match its exact palette, highlights, darkness/lightness mood, and energy.",
+                )
+                appendLine(
+                    "- If requestedMode=APPLY_AS_CUSTOM_WALLPAPER_AND_STYLE (unless the user text explicitly says reference-only / don't use background), set \"useAttachedMediaAsWallpaper\": true, use GLASS or TRANSPARENT keys with harmonious translucency (keyAlphaPct 26..58) & subtle bgDimPct (10..34) + wallpaper.mediaOpacity (0.75..1.0), and pair delicate procedural glow/particle layers over it.",
+                )
+                appendLine(
+                    "- If requestedMode=VISUAL_STYLE_REFERENCE_ONLY (or user asks to recreate its aesthetic without the photo/video itself), set \"useAttachedMediaAsWallpaper\": false and synthesize custom procedural gradients, glow orbs, animations, key styles, and colors matching the visual reference.",
+                )
+            }
             appendLine("[USER_MESSAGE]:")
             appendLine(userMessage)
+        }
+
+        val userParts = JSONArray().put(JSONObject().put("text", currentContextPrompt))
+        if (attachedMedia != null) {
+            attachedMedia.inlineBase64Frames.take(3).forEach { frameB64 ->
+                if (frameB64.isNotBlank()) {
+                    userParts.put(
+                        JSONObject().put(
+                            "inlineData",
+                            JSONObject()
+                                .put("mimeType", "image/jpeg")
+                                .put("data", frameB64),
+                        ),
+                    )
+                }
+            }
         }
 
         contents.put(
             JSONObject()
                 .put("role", "user")
-                .put("parts", JSONArray().put(JSONObject().put("text", currentContextPrompt))),
+                .put("parts", userParts),
         )
 
         val genCfg = JSONObject().apply {
@@ -966,21 +1153,50 @@ object GeminiThemeDesigner {
            - "animSpeed": float 0.0 (static) to 2.0 (lively)
            - "density": float 0.25 to 1.0
            - "glowIntensity": float 0.0 to 1.0
-        5. GEOMETRY:
-           - "keyAlphaPct": int 22..100 (recommend 25..42 for TRANSPARENT, 52..78 for GLASS, 88..100 for FLAT/THREED/PIXEL/BLOCK)
-           - "borderDp": float 0.0..2.8
-           - "radiusDp": float 2.0..16.0 (PIXEL looks best 2..5, rounded modern 9..14)
-           - "shadowDp": float 0.0..4.8
-           - "bgDimPct": int 0..55
-           - "monoFont": boolean
+        5. GEOMETRY & TYPOGRAPHY RULES (FULL AI CONTROL):
+           - "keyAlphaPct": int 22..100 (recommend 24..42 for TRANSPARENT or photo/video backdrops, 46..78 for GLASS, 88..100 for FLAT/THREED/PIXEL/BLOCK)
+           - "borderDp": float 0.0..3.2
+           - "radiusDp": float 1.0..18.0 (PIXEL looks crisp 2..5, rounded pill 12..17)
+           - "shadowDp": float 0.0..5.5 (3D tactile keycaps pop at 2.8..5.0)
+           - "bgDimPct": int 0..65 (contrast scrim over image/video/bright shaders)
+           - "wallpaper.mediaOpacity": float 0.15..1.0 (visibility blend of custom photo/video wallpaper under shaders)
+           - "monoFont": boolean (crisp arcade/hacker monospace typography)
+           - "boldLabels": boolean (bold expressive key lettering across all letters & controls)
         6. OPTIONAL PAIRED EMO CHARACTER ("pairedEmoForm"):
            - Either "" (none) or one of: "PURPLE_BODY", "BLUE_BODY", "OLD_FACE", "SLIME_V4", "NUMI_ORB", "EVE_PEARL", "ZUKI_FOX", "GHOSTIE_PUFF", "CLOUDIE_SKY"
-        7. OPTIONAL LAYOUT SIZING ("layout" object):
-           - "applyLayout": boolean (set true ONLY if includeLayout=true or user asked about size/compactness/spacing)
+        7. LAYOUT & ERGONOMIC SIZING ("layout" object — modify freely whenever user mentions size, height, compact/spacious, big/small icons or font!):
+           - "applyLayout": boolean (set true whenever adjusting height/spacing/scales or when includeLayout=true)
            - "heightPct": int 85..125
            - "spacingMode": "compact", "balanced", or "spacious"
            - "keyIconScalePct": int 85..125
            - "keyLabelScalePct": int 85..125
+        8. CUSTOM PROCEDURAL 2D/3D/4D & SHADER LAYER ENGINE ("procedural" object — USE THIS TO GO BEYOND PRESETS!):
+           - You are NOT limited to built-in wallpaper enums! Always craft rich custom stacked Canvas draw & shader layers in "procedural" whenever designing or elevating a theme so every design feels master-level, bespoke, and alive!
+           - "dimensionMode": exact enum "2d" | "3d" | "4d" | "classic" | "glowing"
+             * "2d": crisp modern flat layer aesthetic
+             * "3d": raised extruded keycap depth + top specular lip
+             * "4d": 3D extruded keys + continuous diagonal row shimmer + typing-reactive shockwave ripples radiating from every tapped key!
+             * "classic": warm sculpted embossed key bevel + refined highlights
+             * "glowing": multi-pass breathing neon aura + intense luminous borders
+           - "keyGlowSpread": float 0.0..1.0
+           - "keyShimmerSpeed": float 0.0..2.5
+           - "reactiveShockwaveStrength": float 0.0..1.0
+           - "codeSummary": 1 concise sentence explaining the custom layered code you authored
+           - "layers": array of 1..6 procedural Canvas layers drawn bottom-to-top! Mix primitives creatively:
+             * "gradient_field": sweeping animated mesh shader field
+             * "radial_orb": pulsing multi-stop radial glow orb at (x, y)
+             * "wave_ribbon": multi-band oscillating neon wave crests
+             * "star_particles": twinkling multi-layer starfield
+             * "bokeh_drift": floating glassy light orbs
+             * "spark_embers": rising glowing embers / fire sparks
+             * "matrix_streams": digital cascade rain
+             * "lightning_filament": branching plasma lightning bolts
+             * "neon_lattice": 3D perspective synth grid
+             * "hex_mesh": glowing geometric honeycomb lattice
+             * "orbit_halo": rotating orbital concentric rings
+             * "petal_drift": spinning drifting petals
+             * "custom_spline": bespoke quadratic Bezier energy curve using normalized control points "points": [{"x":0..1,"y":0..1}, ...]
+           - Per-layer properties: kind, primaryHex, secondaryHex, x (0..1), y (0..1), scale (0.25..2.5), alpha (0.08..1.0), speed (0..2.8), density (0.2..1.0), strokeDp (0.6..6.0), touchReactive (boolean — brightens & pulses dynamically when typing!), optional points[].
     """.trimIndent()
 
     private fun buildChatResponseSchema(): JSONObject = JSONObject().apply {
@@ -990,6 +1206,8 @@ object GeminiThemeDesigner {
             JSONObject().apply {
                 put("reply", strProp())
                 put("shouldUpdateTheme", JSONObject().put("type", "BOOLEAN"))
+                put("useAttachedMediaAsWallpaper", JSONObject().put("type", "BOOLEAN"))
+                put("clearWallpaperMedia", JSONObject().put("type", "BOOLEAN"))
                 put("memoryNote", strProp())
                 put(
                     "suggestions",
@@ -1044,6 +1262,7 @@ object GeminiThemeDesigner {
                 put("shadowDp", JSONObject().put("type", "NUMBER"))
                 put("bgDimPct", JSONObject().put("type", "INTEGER"))
                 put("monoFont", JSONObject().put("type", "BOOLEAN"))
+                put("boldLabels", JSONObject().put("type", "BOOLEAN"))
                 put("pairedEmoForm", strProp())
                 put(
                     "wallpaper",
@@ -1062,6 +1281,7 @@ object GeminiThemeDesigner {
                             put("animSpeed", JSONObject().put("type", "NUMBER"))
                             put("density", JSONObject().put("type", "NUMBER"))
                             put("glowIntensity", JSONObject().put("type", "NUMBER"))
+                            put("mediaOpacity", JSONObject().put("type", "NUMBER"))
                         },
                     ).put("required", JSONArray(listOf("pattern", "primaryHex", "secondaryHex", "animSpeed", "density", "glowIntensity"))),
                 )
@@ -1083,6 +1303,66 @@ object GeminiThemeDesigner {
                             put("keyLabelScalePct", JSONObject().put("type", "INTEGER"))
                         },
                     ),
+                )
+                put(
+                    "procedural",
+                    JSONObject().put("type", "OBJECT").put(
+                        "properties",
+                        JSONObject().apply {
+                            put(
+                                "dimensionMode",
+                                JSONObject().put("type", "STRING").put(
+                                    "enum",
+                                    JSONArray(ThemeDimensionMode.entries.map { it.id }),
+                                ),
+                            )
+                            put("keyGlowSpread", JSONObject().put("type", "NUMBER"))
+                            put("keyShimmerSpeed", JSONObject().put("type", "NUMBER"))
+                            put("reactiveShockwaveStrength", JSONObject().put("type", "NUMBER"))
+                            put("codeSummary", strProp())
+                            put(
+                                "layers",
+                                JSONObject().put("type", "ARRAY").put(
+                                    "items",
+                                    JSONObject().put("type", "OBJECT").put(
+                                        "properties",
+                                        JSONObject().apply {
+                                            put(
+                                                "kind",
+                                                JSONObject().put("type", "STRING").put(
+                                                    "enum",
+                                                    JSONArray(ProceduralLayerKind.entries.map { it.id }),
+                                                ),
+                                            )
+                                            put("primaryHex", strProp())
+                                            put("secondaryHex", strProp())
+                                            put("x", JSONObject().put("type", "NUMBER"))
+                                            put("y", JSONObject().put("type", "NUMBER"))
+                                            put("scale", JSONObject().put("type", "NUMBER"))
+                                            put("alpha", JSONObject().put("type", "NUMBER"))
+                                            put("speed", JSONObject().put("type", "NUMBER"))
+                                            put("density", JSONObject().put("type", "NUMBER"))
+                                            put("strokeDp", JSONObject().put("type", "NUMBER"))
+                                            put("touchReactive", JSONObject().put("type", "BOOLEAN"))
+                                            put(
+                                                "points",
+                                                JSONObject().put("type", "ARRAY").put(
+                                                    "items",
+                                                    JSONObject().put("type", "OBJECT").put(
+                                                        "properties",
+                                                        JSONObject().apply {
+                                                            put("x", JSONObject().put("type", "NUMBER"))
+                                                            put("y", JSONObject().put("type", "NUMBER"))
+                                                        },
+                                                    ),
+                                                ),
+                                            )
+                                        },
+                                    ).put("required", JSONArray(listOf("kind", "primaryHex", "secondaryHex", "alpha", "speed"))),
+                                ),
+                            )
+                        },
+                    ).put("required", JSONArray(listOf("dimensionMode", "keyGlowSpread", "keyShimmerSpeed", "layers"))),
                 )
             },
         )

@@ -74,10 +74,12 @@ fun ThemesTabContent(
 
   var showAiStudio by remember { mutableStateOf(false) }
   var editingAiTheme by remember { mutableStateOf<AiGeneratedTheme?>(null) }
+  var pendingStudioMedia by remember { mutableStateOf<AttachedAiMedia?>(null) }
 
   LaunchedEffect(openAiThemeStudio) {
     if (openAiThemeStudio) {
       editingAiTheme = null
+      pendingStudioMedia = null
       showAiStudio = true
       onAiThemeStudioConsumed()
     }
@@ -132,6 +134,7 @@ fun ThemesTabContent(
         Button(
           onClick = {
             editingAiTheme = null
+            pendingStudioMedia = null
             showAiStudio = true
           },
           shape = RoundedCornerShape(14.dp),
@@ -152,6 +155,7 @@ fun ThemesTabContent(
       onChanged = onChanged,
       onOpenAiStudio = { existing ->
         editingAiTheme = existing
+        pendingStudioMedia = null
         showAiStudio = true
       },
     )
@@ -161,6 +165,11 @@ fun ThemesTabContent(
       refreshKey = effectiveRefreshKey,
       onChanged = onChanged,
       onShowMessage = onShowMessage,
+      onDesignAiWithPhoto = { media ->
+        editingAiTheme = null
+        pendingStudioMedia = media
+        showAiStudio = true
+      },
     )
 
     ElevatedCard(
@@ -396,11 +405,16 @@ fun ThemesTabContent(
   if (showAiStudio) {
     AiThemeStudioDialog(
       initialTheme = editingAiTheme,
+      initialAttachedMedia = pendingStudioMedia,
       isBn = isBn,
       sizing = appearance.sizing,
-      onDismiss = { showAiStudio = false },
+      onDismiss = {
+        showAiStudio = false
+        pendingStudioMedia = null
+      },
       onSavedAndApplied = { saved ->
         showAiStudio = false
+        pendingStudioMedia = null
         localRefresh++
         onChanged()
         onShowMessage(

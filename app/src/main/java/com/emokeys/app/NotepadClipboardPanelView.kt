@@ -64,16 +64,32 @@ class KeyboardHostLayout(
         reloadTheme()
     }
 
-    fun reloadTheme() {
-        val theme = ThemeStore.resolve(context)
-        if (theme.usesLiveVideo) {
-            val videoFile = LiveWallpaperRepository.activeVideoFile(context)
-            val poster = LiveWallpaperRepository.activePosterBitmap(context)
-            videoBackdrop.setVideoSource(videoFile, poster)
+    fun reloadTheme(previewAiOverride: AiGeneratedTheme? = null) {
+        val aiSpec = previewAiOverride ?: ThemeStore.resolveAiSpec(context)
+        val aiVideoFile = aiSpec?.wallpaper
+            ?.takeIf { it.mediaKind == AiWallpaperMediaKind.VIDEO && it.mediaPath.isNotBlank() }
+            ?.mediaPath
+            ?.let { java.io.File(it) }
+            ?.takeIf { it.exists() && it.length() > 0L }
+
+        if (aiVideoFile != null) {
+            val poster = aiSpec.wallpaper.mediaPosterPath
+                .takeIf { it.isNotBlank() }
+                ?.let { AiWallpaperMediaManager.loadBitmapScaled(it, 540) }
+            videoBackdrop.setVideoSource(aiVideoFile, poster)
             videoBackdrop.setPrivacyMode(livePrivacyMode)
         } else {
-            videoBackdrop.clearVideo()
+            val theme = ThemeStore.resolve(context)
+            if (theme.usesLiveVideo) {
+                val videoFile = LiveWallpaperRepository.activeVideoFile(context)
+                val poster = LiveWallpaperRepository.activePosterBitmap(context)
+                videoBackdrop.setVideoSource(videoFile, poster)
+                videoBackdrop.setPrivacyMode(livePrivacyMode)
+            } else {
+                videoBackdrop.clearVideo()
+            }
         }
+        keyboardView.setPreviewAiTheme(previewAiOverride)
         keyboardView.reloadTheme()
         panelView.reloadTheme()
         emojiPanelView.reloadTheme()

@@ -17,6 +17,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.EditText
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -24,12 +25,9 @@ import android.widget.TextView
 import android.widget.Toast
 
 /**
- * Dedicated API Vault Modal Dialog for managing multiple Gemini API keys:
- *  - Summary strip (Ready / Cooldown countdown / Invalid) + "Test All" & "Reset Cooldowns"
- *  - Single key entry with optional nickname, show/hide Eye toggle, and Paste shortcut
- *  - Collapsible Bulk Paste Import panel (newline, comma, or space separated)
- *  - Individual Key Cards with Active selector, status pills, model tag, usage counters,
- *    per-key Test, Reset Cooldown, and Delete actions.
+ * Multi-Provider API Vault Modal Dialog for managing Gemini (`AIza...`) and
+ * BluesMinds (`sk-...`) API keys, active provider routing, live BluesMinds `/v1/models`
+ * discovery, and manual model ID entry.
  */
 object GeminiVaultDialog {
 
@@ -40,6 +38,8 @@ object GeminiVaultDialog {
         val border: Int = 0xFF203246.toInt(),
         val primary: Int = 0xFF36D1FF.toInt(),
         val primarySoft: Int = 0xFF0D2838.toInt(),
+        val bmAccent: Int = 0xFFA88BFF.toInt(),
+        val bmSoft: Int = 0xFF221A40.toInt(),
         val text: Int = 0xFFF1F7FF.toInt(),
         val subText: Int = 0xFF8CA8C2.toInt(),
         val ok: Int = 0xFF22E58A.toInt(),
@@ -104,6 +104,23 @@ object GeminiVaultDialog {
             })
         }
 
+        fun pillTab(
+            label: String,
+            tagStr: String,
+            onClick: () -> Unit
+        ): TextView = TextView(ctx).apply {
+            text = label
+            tag = tagStr
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            minimumHeight = dp(48)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            setOnClickListener { onClick() }
+        }
+
         val dialog = Dialog(ctx, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
         dialog.window?.apply {
             setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
@@ -136,7 +153,7 @@ object GeminiVaultDialog {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(12) }
+            ).apply { bottomMargin = dp(10) }
         }
         header.addView(LinearLayout(ctx).apply {
             gravity = Gravity.CENTER
@@ -150,17 +167,17 @@ object GeminiVaultDialog {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             addView(TextView(ctx).apply {
-                text = tr("Gemini API Key Vault", "Gemini API Key ভল্ট")
-                textSize = 18.5f
+                text = tr("API Key & Provider Vault", "API Key ও প্রোভাইডার ভল্ট")
+                textSize = 18f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(pal.text)
             })
             addView(TextView(ctx).apply {
                 text = tr(
-                    "Add multiple keys · Auto-rotates on token or quota limit",
-                    "একাধিক key রাখুন · লিমিট শেষ হলে নিজেই পরের key-তে যাবে"
+                    "Gemini + BluesMinds · Auto-fallback & live model picker",
+                    "Gemini + BluesMinds · অটো-ফলব্যাক ও লাইভ মডেল বাছাই"
                 )
-                textSize = 12f
+                textSize = 11.5f
                 setTextColor(pal.subText)
             })
         })
@@ -181,7 +198,7 @@ object GeminiVaultDialog {
         // ---- Summary & Quick Batch Actions Card
         val summaryBanner = TextView(ctx).apply {
             tag = "vault_summary_banner"
-            textSize = 12.5f
+            textSize = 12f
             setTypeface(null, Typeface.BOLD)
             setTextColor(pal.primary)
             background = roundedBg(pal.primarySoft, 12, pal.border)
@@ -189,16 +206,68 @@ object GeminiVaultDialog {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(10) }
+            ).apply { bottomMargin = dp(8) }
         }
         root.addView(summaryBanner)
+
+        // ---- Preferred Provider Selector Strip
+        val prefRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        }
+        lateinit var prefAutoBtn: TextView
+        lateinit var prefGeminiBtn: TextView
+        lateinit var prefBluesMindsBtn: TextView
+
+        fun styleProviderPrefPills() {
+            val pref = GeminiConfig.getProviderPreference(ctx)
+            val entries = listOf(
+                Triple(prefAutoBtn, GeminiConfig.ProviderPreference.AUTO_ACTIVE_SLOT, pal.primary),
+                Triple(prefGeminiBtn, GeminiConfig.ProviderPreference.PREFER_GEMINI, pal.primary),
+                Triple(prefBluesMindsBtn, GeminiConfig.ProviderPreference.PREFER_BLUESMINDS, pal.bmAccent)
+            )
+            entries.forEach { (btn, value, accent) ->
+                val active = pref == value
+                val soft = if (accent == pal.bmAccent) pal.bmSoft else pal.primarySoft
+                btn.setTextColor(if (active) accent else pal.subText)
+                ripple(btn, if (active) soft else pal.card, 10, if (active) accent else pal.border, if (active) 2 else 1)
+            }
+        }
+
+        prefAutoBtn = pillTab(tr("Auto (Active)", "অটো"), "vault_pref_auto_btn") {
+            GeminiConfig.setProviderPreference(ctx, GeminiConfig.ProviderPreference.AUTO_ACTIVE_SLOT)
+            styleProviderPrefPills()
+            renderCardsRef?.invoke()
+            onVaultChanged()
+        }
+        prefGeminiBtn = pillTab(tr("Prefer Gemini", "Gemini আগে"), "vault_pref_gemini_btn") {
+            GeminiConfig.setProviderPreference(ctx, GeminiConfig.ProviderPreference.PREFER_GEMINI)
+            styleProviderPrefPills()
+            renderCardsRef?.invoke()
+            onVaultChanged()
+        }
+        prefBluesMindsBtn = pillTab(tr("Prefer BluesMinds", "BluesMinds আগে"), "vault_pref_bluesminds_btn") {
+            GeminiConfig.setProviderPreference(ctx, GeminiConfig.ProviderPreference.PREFER_BLUESMINDS)
+            styleProviderPrefPills()
+            renderCardsRef?.invoke()
+            onVaultChanged()
+        }
+        prefRow.addView(prefAutoBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) })
+        prefRow.addView(prefGeminiBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) })
+        prefRow.addView(prefBluesMindsBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.15f))
+        styleProviderPrefPills()
+        root.addView(prefRow)
 
         val actionStrip = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(12) }
+            ).apply { bottomMargin = dp(10) }
         }
         val testAllBtn = iconBtn(
             AssistantIcons.Kind.SPARKLE,
@@ -263,7 +332,8 @@ object GeminiVaultDialog {
         scroller.addView(body)
         root.addView(scroller)
 
-        // ---- Card 1: Add Single Key
+        // ---- Card 1: Add Single Key (Gemini or BluesMinds)
+        var selectedAddProvider = GeminiConfig.AiProvider.GEMINI
         val addCard = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             background = roundedBg(pal.card, 16, pal.border)
@@ -271,7 +341,7 @@ object GeminiVaultDialog {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(12) }
+            ).apply { bottomMargin = dp(10) }
         }
         addCard.addView(LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -285,16 +355,66 @@ object GeminiVaultDialog {
                 layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginEnd = dp(8) }
             })
             addView(TextView(ctx).apply {
-                text = tr("Add Single Gemini API Key", "নতুন Gemini API Key যোগ করুন")
+                text = tr("Add Single API Key", "নতুন API Key যোগ করুন")
                 textSize = 14f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(pal.text)
             })
         })
 
+        // Provider Type Toggle (Gemini vs BluesMinds)
+        val providerToggleRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        }
+        var keyInputRef: EditText? = null
+        lateinit var keyInput: EditText
+        lateinit var geminiProviderBtn: TextView
+        lateinit var bmProviderBtn: TextView
+
+        fun refreshAddProviderToggle() {
+            val isGem = selectedAddProvider == GeminiConfig.AiProvider.GEMINI
+            geminiProviderBtn.setTextColor(if (isGem) pal.primary else pal.subText)
+            ripple(
+                geminiProviderBtn,
+                if (isGem) pal.primarySoft else pal.cardAlt,
+                10,
+                if (isGem) pal.primary else pal.border,
+                if (isGem) 2 else 1
+            )
+            bmProviderBtn.setTextColor(if (!isGem) pal.bmAccent else pal.subText)
+            ripple(
+                bmProviderBtn,
+                if (!isGem) pal.bmSoft else pal.cardAlt,
+                10,
+                if (!isGem) pal.bmAccent else pal.border,
+                if (!isGem) 2 else 1
+            )
+            keyInputRef?.hint = if (isGem) {
+                tr("Paste Gemini API Key (AIza...)", "Gemini API Key পেস্ট করুন (AIza...)")
+            } else {
+                tr("Paste BluesMinds API Key (sk-...)", "BluesMinds API Key পেস্ট করুন (sk-...)")
+            }
+        }
+
+        geminiProviderBtn = pillTab("Gemini (AIza...)", "vault_provider_gemini_btn") {
+            selectedAddProvider = GeminiConfig.AiProvider.GEMINI
+            refreshAddProviderToggle()
+        }
+        bmProviderBtn = pillTab("BluesMinds (sk-...)", "vault_provider_bluesminds_btn") {
+            selectedAddProvider = GeminiConfig.AiProvider.BLUESMINDS
+            refreshAddProviderToggle()
+        }
+        providerToggleRow.addView(geminiProviderBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
+        providerToggleRow.addView(bmProviderBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        addCard.addView(providerToggleRow)
+
         val labelInput = EditText(ctx).apply {
             tag = "vault_key_label_input"
-            hint = tr("Nickname (optional, e.g. Personal 1)", "নাম (ঐচ্ছিক, যেমন: Personal 1)")
+            hint = tr("Nickname (optional, e.g. Work or BluesMinds)", "নাম (ঐচ্ছিক, যেমন: Work বা BluesMinds)")
             setTextColor(pal.text)
             setHintTextColor(pal.subText)
             textSize = 13f
@@ -320,9 +440,9 @@ object GeminiVaultDialog {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = dp(8) }
         }
-        val keyInput = EditText(ctx).apply {
+        keyInput = EditText(ctx).apply {
             tag = "vault_key_input"
-            hint = tr("Paste Gemini API Key (AIza...)", "Gemini API Key পেস্ট করুন (AIza...)")
+            hint = tr("Paste Gemini (AIza...) or BluesMinds (sk-...)", "Gemini (AIza...) বা BluesMinds (sk-...) পেস্ট করুন")
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             setTextColor(pal.text)
             setHintTextColor(pal.subText)
@@ -332,7 +452,26 @@ object GeminiVaultDialog {
             background = null
             setPadding(dp(4), dp(8), dp(4), dp(8))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(s: Editable?) {
+                    val txt = s?.toString()?.trim().orEmpty()
+                    when {
+                        txt.startsWith("sk-", ignoreCase = true) && selectedAddProvider != GeminiConfig.AiProvider.BLUESMINDS -> {
+                            selectedAddProvider = GeminiConfig.AiProvider.BLUESMINDS
+                            refreshAddProviderToggle()
+                        }
+                        txt.startsWith("AIza") && selectedAddProvider != GeminiConfig.AiProvider.GEMINI -> {
+                            selectedAddProvider = GeminiConfig.AiProvider.GEMINI
+                            refreshAddProviderToggle()
+                        }
+                    }
+                }
+            })
         }
+        keyInputRef = keyInput
+        refreshAddProviderToggle()
         keyRow.addView(keyInput)
 
         val eyeIcon = ImageView(ctx).apply {
@@ -406,9 +545,13 @@ object GeminiVaultDialog {
         ) {
             val rawKey = keyInput.text.toString().trim()
             val lbl = labelInput.text.toString().trim()
-            val res = GeminiConfig.addKey(ctx, rawKey, lbl)
+            val res = GeminiConfig.addKey(ctx, rawKey, lbl, provider = selectedAddProvider)
             when {
-                res.invalidFormat -> Toast.makeText(ctx, tr("Enter a valid Gemini API key", "সঠিক Gemini API key দিন"), Toast.LENGTH_SHORT).show()
+                res.invalidFormat -> Toast.makeText(
+                    ctx,
+                    tr("Enter a valid Gemini (AIza...) or BluesMinds (sk-...) API key", "সঠিক Gemini বা BluesMinds API key দিন"),
+                    Toast.LENGTH_SHORT
+                ).show()
                 res.duplicate -> Toast.makeText(ctx, tr("This key is already in your vault", "এই key-টি আগেই যোগ করা আছে"), Toast.LENGTH_SHORT).show()
                 res.added -> {
                     keyInput.setText("")
@@ -433,9 +576,13 @@ object GeminiVaultDialog {
         ) {
             val rawKey = keyInput.text.toString().trim()
             val lbl = labelInput.text.toString().trim()
-            val res = GeminiConfig.addKey(ctx, rawKey, lbl, makeActive = true)
+            val res = GeminiConfig.addKey(ctx, rawKey, lbl, makeActive = true, provider = selectedAddProvider)
             when {
-                res.invalidFormat -> Toast.makeText(ctx, tr("Enter a valid Gemini API key", "সঠিক Gemini API key দিন"), Toast.LENGTH_SHORT).show()
+                res.invalidFormat -> Toast.makeText(
+                    ctx,
+                    tr("Enter a valid Gemini (AIza...) or BluesMinds (sk-...) API key", "সঠিক Gemini বা BluesMinds API key দিন"),
+                    Toast.LENGTH_SHORT
+                ).show()
                 else -> {
                     keyInput.setText("")
                     labelInput.setText("")
@@ -443,7 +590,7 @@ object GeminiVaultDialog {
                     onVaultChanged()
                     val targetSlot = res.slot ?: return@iconBtn
                     summaryBanner.text = tr("Testing ${targetSlot.label}…", "${targetSlot.label} টেস্ট হচ্ছে…")
-                    GeminiCommandInterpreter.testKeyHealth(ctx, targetSlot.apiKey) { health ->
+                    GeminiCommandInterpreter.testKeyHealth(ctx, targetSlot.apiKey, targetSlot.provider) { health ->
                         if (dialog.isShowing) renderCardsRef?.invoke()
                         onVaultChanged()
                         Toast.makeText(
@@ -461,7 +608,255 @@ object GeminiVaultDialog {
         addCard.addView(addBtnRow)
         body.addView(addCard)
 
-        // ---- Card 2: Collapsible Bulk Paste Import
+        // ---- Card 2: BluesMinds Model Hub (Live Fetch + Clickable Chips + Manual Input)
+        val bmCard = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundedBg(pal.card, 16, pal.border)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) }
+        }
+        val bmHeader = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        }
+        val bmActivePill = TextView(ctx).apply {
+            tag = "vault_bm_active_model_badge"
+            textSize = 11f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(pal.bmAccent)
+            background = roundedBg(pal.bmSoft, 99, pal.bmAccent)
+            setPadding(dp(9), dp(4), dp(9), dp(4))
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.MIDDLE
+        }
+        bmHeader.addView(ImageView(ctx).apply {
+            setImageDrawable(AssistantIcons.drawable(ctx, AssistantIcons.Kind.SPARKLE, pal.bmAccent, 18))
+            layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginEnd = dp(8) }
+        })
+        bmHeader.addView(TextView(ctx).apply {
+            text = tr("BluesMinds Model", "BluesMinds মডেল")
+            textSize = 14f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(pal.text)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        bmHeader.addView(bmActivePill)
+        bmCard.addView(bmHeader)
+
+        val bmFetchStatus = TextView(ctx).apply {
+            tag = "vault_bm_fetch_status"
+            textSize = 11.5f
+            setTextColor(pal.subText)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        }
+        bmCard.addView(bmFetchStatus)
+
+        var bmFilterQuery = ""
+        val bmFilterInput = EditText(ctx).apply {
+            tag = "vault_bm_filter_input"
+            hint = tr("Filter fetched models… (e.g. glm, kimi, qwen, gpt)", "মডেল খুঁজুন… (যেমন: glm, kimi, qwen)")
+            setTextColor(pal.text)
+            setHintTextColor(pal.subText)
+            textSize = 12f
+            isSingleLine = true
+            minimumHeight = dp(44)
+            visibility = View.GONE
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            background = roundedBg(pal.cardAlt, 10, pal.border)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        }
+
+        val bmChipsScroller = HorizontalScrollView(ctx).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        }
+        val bmChipsRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            tag = "vault_bm_chips_row"
+        }
+        bmChipsScroller.addView(bmChipsRow)
+
+        fun renderBmModelSection() {
+            val selected = GeminiConfig.getSelectedBluesMindsModel(ctx)
+            val fetched = GeminiConfig.getFetchedBluesMindsModels(ctx)
+            bmActivePill.text = selected
+
+            val displayPool = LinkedHashSet<String>()
+            displayPool.add(selected)
+            if (fetched.isNotEmpty()) {
+                displayPool.addAll(fetched)
+                bmFilterInput.visibility = if (fetched.size >= 6) View.VISIBLE else View.GONE
+                bmFetchStatus.text = tr(
+                    "Showing ${fetched.size} live BluesMinds models · Tap any chip or type below",
+                    "BluesMinds থেকে ${fetched.size} টি লাইভ মডেল লোড হয়েছে · ট্যাপ বা নিচে টাইপ করুন"
+                )
+            } else {
+                displayPool.addAll(GeminiConfig.BLUESMINDS_FALLBACK_MODELS)
+                bmFilterInput.visibility = View.GONE
+                bmFetchStatus.text = tr(
+                    "Fetch live catalog from api.bluesminds.com or enter any model ID manually",
+                    "api.bluesminds.com থেকে লাইভ মডেল আনুন অথবা নিচে ম্যানুয়ালি লিখুন"
+                )
+            }
+
+            val q = bmFilterQuery.trim().lowercase()
+            val filtered = displayPool.filter { q.isEmpty() || it.lowercase().contains(q) }.take(40)
+
+            bmChipsRow.removeAllViews()
+            if (filtered.isEmpty()) {
+                bmChipsRow.addView(TextView(ctx).apply {
+                    text = tr("No models match \"$bmFilterQuery\"", "\"$bmFilterQuery\" মিলে এমন মডেল নেই")
+                    textSize = 12f
+                    setTextColor(pal.warn)
+                    setPadding(dp(8), dp(10), dp(8), dp(10))
+                })
+                return
+            }
+            filtered.forEachIndexed { i, modelId ->
+                val isSelected = modelId == selected
+                val chip = TextView(ctx).apply {
+                    text = modelId
+                    tag = "vault_bm_model_chip_$i"
+                    textSize = 12f
+                    setTypeface(null, if (isSelected) Typeface.BOLD else Typeface.NORMAL)
+                    setTextColor(if (isSelected) pal.bmAccent else pal.text)
+                    gravity = Gravity.CENTER_VERTICAL
+                    minimumHeight = dp(48)
+                    setPadding(dp(12), dp(8), dp(12), dp(8))
+                    ripple(
+                        this,
+                        if (isSelected) pal.bmSoft else pal.cardAlt,
+                        99,
+                        if (isSelected) pal.bmAccent else pal.border,
+                        if (isSelected) 2 else 1
+                    )
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { marginEnd = dp(6) }
+                    setOnClickListener {
+                        if (GeminiConfig.setSelectedBluesMindsModel(ctx, modelId)) {
+                            renderBmModelSection()
+                            renderCardsRef?.invoke()
+                            onVaultChanged()
+                            Toast.makeText(
+                                ctx,
+                                tr("BluesMinds model set to $modelId", "BluesMinds মডেল সেট: $modelId"),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                }
+                bmChipsRow.addView(chip)
+            }
+        }
+
+        bmFilterInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                bmFilterQuery = s?.toString().orEmpty()
+                renderBmModelSection()
+            }
+        })
+
+        val fetchBmBtn = iconBtn(
+            AssistantIcons.Kind.SWAP,
+            tr("Fetch Live Models from BluesMinds", "BluesMinds থেকে লাইভ মডেল আনুন"),
+            pal.bmAccent,
+            pal.bmSoft,
+            pal.bmAccent,
+            "vault_fetch_bm_models_btn"
+        ) {
+            val typedCandidate = keyInput.text.toString().trim()
+                .takeIf { GeminiConfig.looksLikeBluesMindsKey(it) }
+            bmFetchStatus.text = tr("Fetching models from api.bluesminds.com…", "api.bluesminds.com থেকে মডেল আনা হচ্ছে…")
+            bmFetchStatus.setTextColor(pal.warn)
+            GeminiCommandInterpreter.fetchBluesMindsModels(ctx, typedCandidate) { res ->
+                if (!dialog.isShowing) return@fetchBluesMindsModels
+                if (res.ok) {
+                    bmFetchStatus.setTextColor(pal.ok)
+                    renderBmModelSection()
+                    Toast.makeText(ctx, tr(res.messageEn, res.messageBn), Toast.LENGTH_SHORT).show()
+                } else {
+                    bmFetchStatus.setTextColor(pal.danger)
+                    bmFetchStatus.text = tr(res.messageEn, res.messageBn)
+                    Toast.makeText(ctx, tr(res.messageEn, res.messageBn), Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        bmCard.addView(fetchBmBtn, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(8) })
+        bmCard.addView(bmFilterInput)
+        bmCard.addView(bmChipsScroller)
+
+        // Manual Model ID Input + Save Button
+        val manualRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        val manualModelInput = EditText(ctx).apply {
+            tag = "vault_bm_manual_model_input"
+            hint = tr("Or type model ID (e.g. z-ai/glm4.7)", "অথবা মডেল ID লিখুন (যেমন: z-ai/glm4.7)")
+            setTextColor(pal.text)
+            setHintTextColor(pal.subText)
+            textSize = 12.5f
+            isSingleLine = true
+            minimumHeight = dp(48)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = roundedBg(pal.cardAlt, 12, pal.border)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(6)
+            }
+        }
+        val manualSaveBtn = iconBtn(
+            AssistantIcons.Kind.CHECK_CIRCLE,
+            tr("Set", "সেট"),
+            0xFF0E081C.toInt(),
+            pal.bmAccent,
+            tagStr = "vault_bm_manual_model_save_btn"
+        ) {
+            val raw = manualModelInput.text.toString()
+            if (GeminiConfig.setSelectedBluesMindsModel(ctx, raw)) {
+                manualModelInput.setText("")
+                renderBmModelSection()
+                renderCardsRef?.invoke()
+                onVaultChanged()
+                val saved = GeminiConfig.getSelectedBluesMindsModel(ctx)
+                Toast.makeText(ctx, tr("BluesMinds model: $saved", "BluesMinds মডেল: $saved"), Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(ctx, tr("Enter a valid model ID without spaces", "স্পেস ছাড়া সঠিক মডেল ID দিন"), Toast.LENGTH_SHORT).show()
+            }
+        }
+        manualRow.addView(manualModelInput)
+        manualRow.addView(manualSaveBtn)
+        bmCard.addView(manualRow)
+        renderBmModelSection()
+        body.addView(bmCard)
+
+        // ---- Card 3: Collapsible Bulk Paste Import
         val bulkCard = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             background = roundedBg(pal.card, 16, pal.border)
@@ -469,7 +864,7 @@ object GeminiVaultDialog {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(12) }
+            ).apply { bottomMargin = dp(10) }
         }
         val bulkContent = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -502,8 +897,8 @@ object GeminiVaultDialog {
                 layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginEnd = dp(8) }
             })
             addView(TextView(ctx).apply {
-                text = tr("Bulk Paste Multiple Keys", "একসাথে অনেকগুলো Key পেস্ট করুন")
-                textSize = 13.5f
+                text = tr("Bulk Paste Multiple Keys (Gemini & BluesMinds)", "একসাথে অনেকগুলো Key পেস্ট করুন")
+                textSize = 13f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(pal.text)
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -514,7 +909,10 @@ object GeminiVaultDialog {
 
         val bulkPreview = TextView(ctx).apply {
             tag = "vault_bulk_preview_text"
-            text = tr("Paste keys separated by new lines, commas, or spaces.", "প্রতি লাইনে একটি করে বা কমা দিয়ে একাধিক key দিন।")
+            text = tr(
+                "Paste AIza... or sk-... keys separated by new lines, commas, or spaces.",
+                "প্রতি লাইনে বা কমা দিয়ে AIza... অথবা sk-... key পেস্ট করুন।"
+            )
             textSize = 11.5f
             setTextColor(pal.subText)
             layoutParams = LinearLayout.LayoutParams(
@@ -524,7 +922,7 @@ object GeminiVaultDialog {
         }
         val bulkInput = EditText(ctx).apply {
             tag = "vault_bulk_input"
-            hint = "AIzaSy...\nAIzaSy...\nAIzaSy..."
+            hint = "AIzaSy...\nsk-..."
             minLines = 3
             maxLines = 6
             gravity = Gravity.TOP or Gravity.START
@@ -543,13 +941,18 @@ object GeminiVaultDialog {
                 override fun afterTextChanged(s: Editable?) {
                     val txt = s?.toString().orEmpty()
                     if (txt.isBlank()) {
-                        bulkPreview.text = tr("Paste keys separated by new lines, commas, or spaces.", "প্রতি লাইনে একটি করে বা কমা দিয়ে একাধিক key দিন।")
+                        bulkPreview.text = tr(
+                            "Paste AIza... or sk-... keys separated by new lines, commas, or spaces.",
+                            "প্রতি লাইনে বা কমা দিয়ে AIza... অথবা sk-... key পেস্ট করুন।"
+                        )
                         bulkPreview.setTextColor(pal.subText)
                     } else {
                         val (valid, bad) = GeminiConfig.parseBulkCandidates(txt)
+                        val bmCount = valid.count { GeminiConfig.looksLikeBluesMindsKey(it) }
+                        val gemCount = valid.size - bmCount
                         bulkPreview.text = tr(
-                            "Detected ${valid.size} valid key(s)" + if (bad > 0) " · $bad skipped" else "",
-                            "${valid.size} টি সঠিক key পাওয়া গেছে" + if (bad > 0) " · $bad টি অকার্যকর" else ""
+                            "Detected ${valid.size} key(s) ($gemCount Gemini · $bmCount BluesMinds)" + if (bad > 0) " · $bad skipped" else "",
+                            "${valid.size} টি key পাওয়া গেছে ($gemCount Gemini · $bmCount BluesMinds)" + if (bad > 0) " · $bad টি বাদ" else ""
                         )
                         bulkPreview.setTextColor(if (valid.isNotEmpty()) pal.ok else pal.warn)
                     }
@@ -569,7 +972,7 @@ object GeminiVaultDialog {
                 val msg = if (res.duplicateCount > 0) {
                     tr("All keys were duplicates", "সবগুলো key আগেই সেভ করা আছে")
                 } else {
-                    tr("No valid Gemini API keys found", "কোনো সঠিক Gemini API key পাওয়া যায়নি")
+                    tr("No valid Gemini or BluesMinds API keys found", "কোনো সঠিক API key পাওয়া যায়নি")
                 }
                 Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
             } else {
@@ -607,7 +1010,7 @@ object GeminiVaultDialog {
                 layoutParams = LinearLayout.LayoutParams(dp(17), dp(17)).apply { marginEnd = dp(8) }
             })
             addView(TextView(ctx).apply {
-                text = tr("Saved API Keys (Auto-Route Pool)", "সেভ করা API Keys (অটো-রাউট পুল)")
+                text = tr("Saved API Keys (Multi-Provider Pool)", "সেভ করা API Keys (মাল্টি-প্রোভাইডার পুল)")
                 textSize = 14f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(pal.text)
@@ -626,17 +1029,32 @@ object GeminiVaultDialog {
             val now = System.currentTimeMillis()
             val summary = GeminiConfig.poolSummary(ctx, now)
             val slots = GeminiConfig.getKeySlots(ctx)
-            val activeId = GeminiConfig.getActiveSlotId(ctx)
+            val activeSlot = summary.activeSlot
+            val activeModel = GeminiConfig.activeDisplayModel(ctx, activeSlot)
+
+            styleProviderPrefPills()
 
             summaryBanner.text = when {
                 slots.isEmpty() && summary.hasEnvFallback ->
-                    tr("Built-in Secrets Key active · Add more keys below for auto-rotation backup", "বিল্ট-ইন Secrets Key চালু · ব্যাকআপের জন্য নিচে আরও key যোগ করুন")
+                    tr(
+                        "Built-in Secrets Key active · Add Gemini or BluesMinds keys below for failover",
+                        "বিল্ট-ইন Secrets Key চালু · ব্যাকআপের জন্য নিচে Gemini বা BluesMinds key যোগ করুন"
+                    )
                 slots.isEmpty() ->
-                    tr("No keys in vault yet · Add 2+ keys to unlock instant token-limit auto-routing", "ভল্টে কোনো key নেই · অটো-সুইচিং পেতে ২+ টি key যোগ করুন")
-                else -> tr(
-                    "${summary.readyCount}/${slots.size} Ready · ${summary.cooldownCount} Cooldown · Auto-Route ${if (summary.autoRouteEnabled) "ON" else "Standby"}",
-                    "${slots.size} টির মধ্যে ${summary.readyCount} টি সচল · ${summary.cooldownCount} টি কুলডাউন · অটো-রাউট ${if (summary.autoRouteEnabled) "চালু" else "১টি Key"}"
-                )
+                    tr(
+                        "No keys in vault yet · Add Gemini (AIza...) or BluesMinds (sk-...) keys",
+                        "ভল্টে কোনো key নেই · Gemini (AIza...) বা BluesMinds (sk-...) key যোগ করুন"
+                    )
+                else -> {
+                    val activeProviderName = activeSlot?.provider?.displayName ?: "AI"
+                    val fallbackNote = if (summary.hasCrossProviderFallback) {
+                        tr(" · Cross-Fallback ON", " · ক্রস-ফলব্যাক চালু")
+                    } else ""
+                    tr(
+                        "$activeProviderName ($activeModel) · ${summary.readyCount}/${slots.size} Ready (${summary.geminiCount} Gem / ${summary.bluesMindsCount} BM)$fallbackNote",
+                        "$activeProviderName ($activeModel) · ${slots.size} টির ${summary.readyCount} টি সচল (${summary.geminiCount} Gem / ${summary.bluesMindsCount} BM)$fallbackNote"
+                    )
+                }
             }
             summaryBanner.setTextColor(if (summary.readyCount > 0 || summary.hasEnvFallback) pal.primary else pal.warn)
             summaryBanner.background = roundedBg(
@@ -665,8 +1083,8 @@ object GeminiVaultDialog {
                     })
                     addView(TextView(ctx).apply {
                         text = tr(
-                            "Paste 2 or more Google AI Studio free-tier keys above. When one hits its token or rate limit, EMO automatically switches to the next key.",
-                            "উপরে ২ বা ততোধিক free-tier Gemini API key যোগ করুন। একটার লিমিট শেষ হলেই EMO স্বয়ংক্রিয়ভাবে পরের key-তে চলে যাবে।"
+                            "Add Google Gemini keys and/or BluesMinds (sk-...) keys above. EMO auto-rotates on limits and falls back across providers seamlessly.",
+                            "উপরে Google Gemini বা BluesMinds (sk-...) key যোগ করুন। কোনো একটির লিমিট শেষ হলে EMO নিজেই পরের key বা প্রোভাইডারে সুইচ করবে।"
                         )
                         textSize = 12f
                         setTextColor(pal.subText)
@@ -681,15 +1099,18 @@ object GeminiVaultDialog {
             }
 
             slots.forEachIndexed { idx, slot ->
-                val isActive = slot.id == activeId || (activeId == null && idx == 0)
+                val isActive = slot.id == activeSlot?.id
                 val status = slot.effectiveStatus(now)
                 val cooldownSec = slot.cooldownRemainingSec(now)
+                val isBm = slot.provider == GeminiConfig.AiProvider.BLUESMINDS
+                val provColor = if (isBm) pal.bmAccent else pal.primary
+                val provBg = if (isBm) pal.bmSoft else pal.primarySoft
 
                 val (statusIcon, statusColor, statusBg, statusText) = when (status) {
                     GeminiConfig.KeyHealthStatus.READY -> if (isActive) {
                         listOf(AssistantIcons.Kind.CHECK_CIRCLE, pal.ok, pal.okSoft, tr("Active", "সক্রিয়"))
                     } else {
-                        listOf(AssistantIcons.Kind.BOLT, pal.primary, pal.primarySoft, tr("Standby", "প্রস্তুত"))
+                        listOf(AssistantIcons.Kind.BOLT, provColor, provBg, tr("Standby", "প্রস্তুত"))
                     }
                     GeminiConfig.KeyHealthStatus.COOLDOWN ->
                         listOf(AssistantIcons.Kind.CLOCK, pal.warn, pal.warnSoft, tr("Cooldown ${cooldownSec}s", "কুলডাউন ${cooldownSec}s"))
@@ -697,7 +1118,7 @@ object GeminiVaultDialog {
                         listOf(AssistantIcons.Kind.ALERT_CIRCLE, pal.danger, pal.dangerSoft, tr("Invalid", "অকার্যকর"))
                 }
 
-                val cardStroke = if (isActive && status == GeminiConfig.KeyHealthStatus.READY) pal.primary else when (status) {
+                val cardStroke = if (isActive && status == GeminiConfig.KeyHealthStatus.READY) provColor else when (status) {
                     GeminiConfig.KeyHealthStatus.COOLDOWN -> pal.warn
                     GeminiConfig.KeyHealthStatus.INVALID -> pal.danger
                     else -> pal.border
@@ -714,7 +1135,7 @@ object GeminiVaultDialog {
                     ).apply { bottomMargin = dp(10) }
                 }
 
-                // Top Row: Status Icon + Label/Masked + Status Pill
+                // Top Row: Status Icon + Label/Provider Badge/Masked + Status Pill
                 val topRow = LinearLayout(ctx).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
@@ -730,16 +1151,37 @@ object GeminiVaultDialog {
                 topRow.addView(LinearLayout(ctx).apply {
                     orientation = LinearLayout.VERTICAL
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                    addView(TextView(ctx).apply {
-                        text = slot.label
-                        textSize = 14f
-                        setTypeface(null, Typeface.BOLD)
-                        setTextColor(pal.text)
+                    addView(LinearLayout(ctx).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        addView(TextView(ctx).apply {
+                            text = slot.label
+                            textSize = 14f
+                            setTypeface(null, Typeface.BOLD)
+                            setTextColor(pal.text)
+                            maxLines = 1
+                            ellipsize = TextUtils.TruncateAt.END
+                        })
+                        addView(TextView(ctx).apply {
+                            text = slot.provider.shortBadge
+                            textSize = 10f
+                            setTypeface(null, Typeface.BOLD)
+                            setTextColor(provColor)
+                            background = roundedBg(provBg, 6)
+                            setPadding(dp(6), dp(2), dp(6), dp(2))
+                            layoutParams = LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.WRAP_CONTENT,
+                                LinearLayout.LayoutParams.WRAP_CONTENT
+                            ).apply { marginStart = dp(6) }
+                        })
                     })
+                    val displayModel = GeminiConfig.activeDisplayModel(ctx, slot)
                     addView(TextView(ctx).apply {
-                        text = slot.maskedKey() + (if (slot.cachedModel.isNotBlank()) " · ${slot.cachedModel}" else "")
+                        text = "${slot.maskedKey()} · $displayModel"
                         textSize = 12f
                         setTextColor(pal.subText)
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.MIDDLE
                     })
                 })
                 topRow.addView(TextView(ctx).apply {
@@ -759,7 +1201,7 @@ object GeminiVaultDialog {
                     metaParts.add(tr("${slot.quotaHitCount} limit switches", "${slot.quotaHitCount} বার লিমিট সুইচ"))
                 }
                 if (slot.lastError.isNotBlank() && status != GeminiConfig.KeyHealthStatus.READY) {
-                    metaParts.add(slot.lastError.take(50))
+                    metaParts.add(slot.lastError.take(60))
                 }
                 slotCard.addView(TextView(ctx).apply {
                     text = metaParts.joinToString(" · ")
@@ -789,11 +1231,22 @@ object GeminiVaultDialog {
                                 tr("Use Key", "ব্যবহার করুন")
                             },
                             0xFF031721.toInt(),
-                            pal.primary,
+                            provColor,
                             tagStr = "vault_slot_use_$idx"
                         ) {
                             GeminiConfig.resetCooldown(ctx, slot.id)
                             GeminiConfig.setActiveSlot(ctx, slot.id)
+                            val currentPref = GeminiConfig.getProviderPreference(ctx)
+                            if (currentPref != GeminiConfig.ProviderPreference.AUTO_ACTIVE_SLOT) {
+                                GeminiConfig.setProviderPreference(
+                                    ctx,
+                                    if (slot.provider == GeminiConfig.AiProvider.BLUESMINDS) {
+                                        GeminiConfig.ProviderPreference.PREFER_BLUESMINDS
+                                    } else {
+                                        GeminiConfig.ProviderPreference.PREFER_GEMINI
+                                    }
+                                )
+                            }
                             renderVault()
                             onVaultChanged()
                         },
@@ -807,13 +1260,13 @@ object GeminiVaultDialog {
                     iconBtn(
                         AssistantIcons.Kind.SPARKLE,
                         tr("Test", "টেস্ট"),
-                        pal.primary,
-                        pal.primarySoft,
+                        provColor,
+                        provBg,
                         pal.border,
                         tagStr = "vault_slot_test_$idx"
                     ) {
                         summaryBanner.text = tr("Testing ${slot.label}…", "${slot.label} টেস্ট হচ্ছে…")
-                        GeminiCommandInterpreter.testKeyHealth(ctx, slot.apiKey) { health ->
+                        GeminiCommandInterpreter.testKeyHealth(ctx, slot.apiKey, slot.provider) { health ->
                             if (dialog.isShowing) renderVault()
                             onVaultChanged()
                             Toast.makeText(

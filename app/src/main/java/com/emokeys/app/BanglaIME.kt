@@ -1704,8 +1704,8 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
                 this,
                 AppLocale.pick(
                     this,
-                    "Add a Gemini API key in Control Center to use ✨AI",
-                    "✨AI চালাতে Control Center-এ Gemini API key যোগ করুন"
+                    "Add a Gemini or BluesMinds API key in Control Center to use ✨AI",
+                    "✨AI চালাতে Control Center-এ Gemini বা BluesMinds API key যোগ করুন"
                 ),
                 Toast.LENGTH_SHORT
             ).show()

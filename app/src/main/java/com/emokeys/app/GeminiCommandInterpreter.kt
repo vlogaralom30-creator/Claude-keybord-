@@ -43,6 +43,11 @@ object GeminiCommandInterpreter {
 
     fun currentJarvisTurnToken(): Long = activeJarvisTurnSeq.get()
 
+    enum class StreamParserMode {
+        GEMINI_SSE,
+        OPENAI_SSE
+    }
+
     data class HttpResponse(
         val code: Int,
         val body: String,
@@ -52,6 +57,25 @@ object GeminiCommandInterpreter {
     interface Transport {
         fun postJson(url: String, jsonBody: String): HttpResponse
         fun get(url: String): HttpResponse
+
+        /**
+         * Header-aware POST helper used for Bearer-authenticated providers like BluesMinds.
+         * Default delegates to [postJson] so simple unit-test mocks remain compatible.
+         */
+        fun postJsonWithHeaders(
+            url: String,
+            jsonBody: String,
+            headers: Map<String, String> = emptyMap()
+        ): HttpResponse = postJson(url, jsonBody)
+
+        /**
+         * Header-aware GET helper used for Bearer-authenticated endpoints like `/v1/models`.
+         * Default delegates to [get] so simple unit-test mocks remain compatible.
+         */
+        fun getWithHeaders(
+            url: String,
+            headers: Map<String, String> = emptyMap()
+        ): HttpResponse = get(url)
 
         /**
          * Optional SSE streaming transport. Default implementation delegates to [postJson] so test
@@ -64,17 +88,39 @@ object GeminiCommandInterpreter {
             isCancelled: () -> Boolean,
             onAccumulatedText: (String) -> Unit
         ): HttpResponse = postJson(fallbackUrl, jsonBody)
+
+        fun postStreamWithHeaders(
+            streamUrl: String,
+            fallbackUrl: String,
+            jsonBody: String,
+            headers: Map<String, String> = emptyMap(),
+            parserMode: StreamParserMode = StreamParserMode.GEMINI_SSE,
+            isCancelled: () -> Boolean,
+            onAccumulatedText: (String) -> Unit
+        ): HttpResponse = if (headers.isEmpty() && parserMode == StreamParserMode.GEMINI_SSE) {
+            postStream(streamUrl, fallbackUrl, jsonBody, isCancelled, onAccumulatedText)
+        } else {
+            postJsonWithHeaders(fallbackUrl, jsonBody, headers)
+        }
     }
 
     private val defaultTransport = object : Transport {
-        override fun postJson(url: String, jsonBody: String): HttpResponse {
+        override fun postJson(url: String, jsonBody: String): HttpResponse =
+            postJsonWithHeaders(url, jsonBody, emptyMap())
+
+        override fun postJsonWithHeaders(
+            url: String,
+            jsonBody: String,
+            headers: Map<String, String>
+        ): HttpResponse {
             val conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=UTF-8")
                 setRequestProperty("Connection", "Keep-Alive")
-                connectTimeout = 6_500
-                readTimeout = 10_500
+                headers.forEach { (k, v) -> setRequestProperty(k, v) }
+                connectTimeout = 8_500
+                readTimeout = 20_000
             }
             activeJarvisConn.set(conn)
             return try {
@@ -99,6 +145,24 @@ object GeminiCommandInterpreter {
             jsonBody: String,
             isCancelled: () -> Boolean,
             onAccumulatedText: (String) -> Unit
+        ): HttpResponse = postStreamWithHeaders(
+            streamUrl = streamUrl,
+            fallbackUrl = fallbackUrl,
+            jsonBody = jsonBody,
+            headers = emptyMap(),
+            parserMode = StreamParserMode.GEMINI_SSE,
+            isCancelled = isCancelled,
+            onAccumulatedText = onAccumulatedText
+        )
+
+        override fun postStreamWithHeaders(
+            streamUrl: String,
+            fallbackUrl: String,
+            jsonBody: String,
+            headers: Map<String, String>,
+            parserMode: StreamParserMode,
+            isCancelled: () -> Boolean,
+            onAccumulatedText: (String) -> Unit
         ): HttpResponse {
             val conn = (URL(streamUrl).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
@@ -106,8 +170,9 @@ object GeminiCommandInterpreter {
                 setRequestProperty("Content-Type", "application/json; charset=UTF-8")
                 setRequestProperty("Accept", "text/event-stream")
                 setRequestProperty("Connection", "Keep-Alive")
-                connectTimeout = 6_500
-                readTimeout = 11_000
+                headers.forEach { (k, v) -> setRequestProperty(k, v) }
+                connectTimeout = 8_500
+                readTimeout = 20_000
             }
             activeJarvisConn.set(conn)
             return try {
@@ -127,7 +192,10 @@ object GeminiCommandInterpreter {
                         if (!trimmed.startsWith("data:")) continue
                         val jsonChunk = trimmed.removePrefix("data:").trim()
                         if (jsonChunk.isEmpty() || jsonChunk == "[DONE]") continue
-                        val partText = extractCandidateText(jsonChunk)
+                        val partText = when (parserMode) {
+                            StreamParserMode.GEMINI_SSE -> extractCandidateText(jsonChunk)
+                            StreamParserMode.OPENAI_SSE -> BluesMindsAdapter.extractOpenAiDeltaText(jsonChunk)
+                        }
                         if (!partText.isNullOrEmpty()) {
                             accumulated.append(partText)
                             onAccumulatedText(accumulated.toString())
@@ -135,13 +203,23 @@ object GeminiCommandInterpreter {
                     }
                 }
                 val assembled = accumulated.toString()
-                val syntheticBody = JSONObject().apply {
-                    put("candidates", JSONArray().put(JSONObject().apply {
-                        put("content", JSONObject().apply {
-                            put("parts", JSONArray().put(JSONObject().put("text", assembled)))
-                        })
-                    }))
-                }.toString()
+                val syntheticBody = when (parserMode) {
+                    StreamParserMode.GEMINI_SSE -> JSONObject().apply {
+                        put("candidates", JSONArray().put(JSONObject().apply {
+                            put("content", JSONObject().apply {
+                                put("parts", JSONArray().put(JSONObject().put("text", assembled)))
+                            })
+                        }))
+                    }.toString()
+                    StreamParserMode.OPENAI_SSE -> JSONObject().apply {
+                        put("choices", JSONArray().put(JSONObject().apply {
+                            put("message", JSONObject().apply {
+                                put("role", "assistant")
+                                put("content", assembled)
+                            })
+                        }))
+                    }.toString()
+                }
                 HttpResponse(code, syntheticBody, "")
             } finally {
                 activeJarvisConn.compareAndSet(conn, null)
@@ -149,9 +227,12 @@ object GeminiCommandInterpreter {
             }
         }
 
-        override fun get(url: String): HttpResponse {
+        override fun get(url: String): HttpResponse = getWithHeaders(url, emptyMap())
+
+        override fun getWithHeaders(url: String, headers: Map<String, String>): HttpResponse {
             val conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
+                headers.forEach { (k, v) -> setRequestProperty(k, v) }
                 connectTimeout = 12_000
                 readTimeout = 12_000
             }
@@ -275,6 +356,14 @@ object GeminiCommandInterpreter {
         val isError: Boolean = false
     )
 
+    data class FetchModelsResult(
+        val ok: Boolean,
+        val models: List<String> = emptyList(),
+        val messageEn: String = "",
+        val messageBn: String = "",
+        val httpCode: Int = 0
+    )
+
     data class ChatResult(
         val ok: Boolean,
         val replyText: String? = null,
@@ -284,7 +373,8 @@ object GeminiCommandInterpreter {
         val errorBn: String? = null,
         val httpCode: Int = 0,
         val keyLabelUsed: String? = null,
-        val rotatedFromLabel: String? = null
+        val rotatedFromLabel: String? = null,
+        val providerUsed: GeminiConfig.AiProvider? = null
     )
 
     private val COMMAND_TYPES = listOf(
@@ -440,7 +530,7 @@ object GeminiCommandInterpreter {
         val summary = GeminiConfig.poolSummary(ctx)
         val hasAnySource = GeminiConfig.hasKey(ctx) || summary.totalUserKeys > 0
         if (!hasAnySource || spokenText.isBlank()) {
-            postMain { onResult(PlanOutcome.Unavailable("No Gemini API key configured")) }
+            postMain { onResult(PlanOutcome.Unavailable("No AI API key configured")) }
             return
         }
         Thread {
@@ -452,6 +542,7 @@ object GeminiCommandInterpreter {
     fun testKeyHealth(
         ctx: Context,
         rawKeyOverride: String? = null,
+        providerOverride: GeminiConfig.AiProvider? = null,
         onResult: (HealthResult) -> Unit
     ) {
         val key = rawKeyOverride?.trim()?.takeIf { it.isNotEmpty() } ?: GeminiConfig.getKey(ctx)
@@ -461,14 +552,14 @@ object GeminiCommandInterpreter {
                     HealthResult(
                         ok = false,
                         messageEn = "No API key entered or saved.",
-                        messageBn = "কোনো Gemini API key দেওয়া বা সেভ করা নেই।"
+                        messageBn = "কোনো AI API key দেওয়া বা সেভ করা নেই।"
                     )
                 )
             }
             return
         }
         Thread {
-            val res = testKeyHealthSync(ctx, key, defaultTransport)
+            val res = testKeyHealthSync(ctx, key, defaultTransport, providerOverride)
             postMain { onResult(res) }
         }.start()
     }
@@ -486,11 +577,42 @@ object GeminiCommandInterpreter {
         Thread {
             var okCount = 0
             for (slot in slots) {
-                val res = testKeyHealthSync(ctx, slot.apiKey, defaultTransport)
+                val res = testKeyHealthSync(ctx, slot.apiKey, defaultTransport, slot.provider)
                 if (res.ok) okCount++
                 postMain { onSlotTested(slot, res) }
             }
             postMain { onFinished(okCount, slots.size) }
+        }.start()
+    }
+
+    fun fetchBluesMindsModels(
+        ctx: Context,
+        rawKeyOverride: String? = null,
+        onResult: (FetchModelsResult) -> Unit
+    ) {
+        val key = rawKeyOverride?.trim()?.takeIf { it.isNotEmpty() }
+            ?: GeminiConfig.getKeySlots(ctx)
+                .firstOrNull { it.provider == GeminiConfig.AiProvider.BLUESMINDS && it.isReady() }
+                ?.apiKey
+            ?: GeminiConfig.getKeySlots(ctx)
+                .firstOrNull { it.provider == GeminiConfig.AiProvider.BLUESMINDS }
+                ?.apiKey
+            ?: ""
+        if (key.isBlank()) {
+            postMain {
+                onResult(
+                    FetchModelsResult(
+                        ok = false,
+                        messageEn = "Add or paste a BluesMinds (sk-...) API key first to fetch live models.",
+                        messageBn = "লাইভ মডেল আনতে আগে একটি BluesMinds (sk-...) API key দিন।"
+                    )
+                )
+            }
+            return
+        }
+        Thread {
+            val res = fetchBluesMindsModelsSync(ctx, key, defaultTransport)
+            postMain { onResult(res) }
         }.start()
     }
 
@@ -508,8 +630,8 @@ object GeminiCommandInterpreter {
                 onResult(
                     ChatResult(
                         ok = false,
-                        errorEn = "Add or save at least one Gemini API key in the API Vault first.",
-                        errorBn = "আগে API Vault-এ অন্তত একটি Gemini API key যোগ করুন।"
+                        errorEn = "Add or save at least one Gemini or BluesMinds API key in the API Vault first.",
+                        errorBn = "আগে API Vault-এ অন্তত একটি Gemini বা BluesMinds API key যোগ করুন।"
                     )
                 )
             }
@@ -561,6 +683,74 @@ object GeminiCommandInterpreter {
             list.addAll(discoverModelsSync(key, transport))
         }
         return list.toList()
+    }
+
+    internal fun candidateBluesMindsModels(
+        ctx: Context?,
+        key: String,
+        slot: GeminiConfig.GeminiKeySlot? = null
+    ): List<String> {
+        val list = LinkedHashSet<String>()
+        slot?.customModel?.trim()?.takeIf { it.isNotEmpty() }?.let { list.add(it) }
+        if (ctx != null) {
+            val selected = GeminiConfig.getSelectedBluesMindsModel(ctx)
+            if (selected.isNotBlank()) list.add(selected)
+        }
+        slot?.cachedModel?.trim()?.takeIf { it.isNotEmpty() }?.let { list.add(it) }
+        val cached = if (ctx != null) GeminiConfig.getCachedWorkingModel(ctx, key) else null
+        if (!cached.isNullOrBlank()) list.add(cached)
+        if (ctx != null) {
+            GeminiConfig.getFetchedBluesMindsModels(ctx).take(4).forEach { list.add(it) }
+        }
+        list.addAll(GeminiConfig.BLUESMINDS_FALLBACK_MODELS)
+        return list.toList()
+    }
+
+    internal fun fetchBluesMindsModelsSync(
+        ctx: Context?,
+        key: String,
+        transport: Transport = defaultTransport
+    ): FetchModelsResult {
+        val cleanKey = key.trim()
+        if (cleanKey.isBlank()) {
+            return FetchModelsResult(
+                ok = false,
+                messageEn = "No BluesMinds API key supplied.",
+                messageBn = "কোনো BluesMinds API key পাওয়া যায়নি।"
+            )
+        }
+        return try {
+            val headers = mapOf("Authorization" to "Bearer $cleanKey")
+            val resp = transport.getWithHeaders(GeminiConfig.BLUESMINDS_MODELS_ENDPOINT, headers)
+            if (resp.code in 200..299) {
+                val models = BluesMindsAdapter.parseModelsList(resp.body)
+                if (models.isNotEmpty()) {
+                    if (ctx != null) {
+                        GeminiConfig.setFetchedBluesMindsModels(ctx, models)
+                    }
+                    FetchModelsResult(
+                        ok = true,
+                        models = models,
+                        messageEn = "Loaded ${models.size} live models from BluesMinds.",
+                        messageBn = "BluesMinds থেকে ${models.size} টি লাইভ মডেল লোড হয়েছে।",
+                        httpCode = resp.code
+                    )
+                } else {
+                    FetchModelsResult(
+                        ok = false,
+                        messageEn = "Connected, but no models were listed. You can still enter a model ID manually.",
+                        messageBn = "কানেক্ট হয়েছে কিন্তু কোনো মডেল তালিকা পাওয়া যায়নি। ম্যানুয়ালি মডেল দিন।",
+                        httpCode = resp.code
+                    )
+                }
+            } else {
+                val (en, bn) = formatError(resp.code, resp.errorBody, null, GeminiConfig.AiProvider.BLUESMINDS)
+                FetchModelsResult(ok = false, messageEn = en, messageBn = bn, httpCode = resp.code)
+            }
+        } catch (e: Exception) {
+            val (en, bn) = formatError(0, "", e, GeminiConfig.AiProvider.BLUESMINDS)
+            FetchModelsResult(ok = false, messageEn = en, messageBn = bn)
+        }
     }
 
     internal fun discoverModelsSync(key: String, transport: Transport): List<String> {
@@ -682,7 +872,8 @@ object GeminiCommandInterpreter {
     internal fun testKeyHealthSync(
         ctx: Context?,
         key: String,
-        transport: Transport
+        transport: Transport,
+        providerOverride: GeminiConfig.AiProvider? = null
     ): HealthResult {
         val started = SystemClock.elapsedRealtime()
         val body = JSONObject().apply {
@@ -690,12 +881,24 @@ object GeminiCommandInterpreter {
                 put("parts", JSONArray().put(JSONObject().put("text", "Reply with OK")))
             }))
             put("generationConfig", JSONObject().apply {
-                put("maxOutputTokens", 12)
+                put("maxOutputTokens", 16)
                 put("temperature", 0.0)
             })
         }
 
-        val res = executeAcrossModels(ctx, key, body.toString(), transport, stopImmediatelyOnQuota = false)
+        val slotMatch = if (ctx != null) GeminiConfig.getKeySlots(ctx).firstOrNull { it.apiKey == key.trim() } else null
+        val slotForTest = slotMatch ?: providerOverride?.let { p ->
+            GeminiConfig.GeminiKeySlot(id = "__probe__", label = p.displayName, apiKey = key.trim(), provider = p)
+        }
+
+        val res = executeAcrossModels(
+            ctx = ctx,
+            key = key,
+            primaryBodyJson = body.toString(),
+            transport = transport,
+            stopImmediatelyOnQuota = false,
+            slot = slotForTest
+        )
         val latency = (SystemClock.elapsedRealtime() - started).coerceAtLeast(1L)
         return if (res.ok && !res.modelUsed.isNullOrBlank()) {
             if (ctx != null) {
@@ -705,8 +908,8 @@ object GeminiCommandInterpreter {
                 ok = true,
                 workingModel = res.modelUsed,
                 latencyMs = latency,
-                messageEn = "Working ✓ · ${res.modelUsed} · ${latency}ms",
-                messageBn = "কাজ করছে ✓ · ${res.modelUsed} · ${latency}ms",
+                messageEn = "Working ✓ · ${res.providerUsed.displayName} · ${res.modelUsed} · ${latency}ms",
+                messageBn = "কাজ করছে ✓ · ${res.providerUsed.displayName} · ${res.modelUsed} · ${latency}ms",
                 httpCode = res.httpCode
             )
         } else {
@@ -754,14 +957,15 @@ object GeminiCommandInterpreter {
                 replyText = res.text.trim(),
                 modelUsed = res.modelUsed,
                 latencyMs = latency,
-                httpCode = res.httpCode
+                httpCode = res.httpCode,
+                providerUsed = res.providerUsed
             )
         } else {
             ChatResult(
                 ok = false,
                 latencyMs = latency,
-                errorEn = res.errorEn ?: "No reply received from Gemini.",
-                errorBn = res.errorBn ?: "Gemini থেকে কোনো উত্তর আসেনি।",
+                errorEn = res.errorEn ?: "No reply received from AI.",
+                errorBn = res.errorBn ?: "AI থেকে কোনো উত্তর আসেনি।",
                 httpCode = res.httpCode
             )
         }
@@ -785,14 +989,15 @@ object GeminiCommandInterpreter {
                 latencyMs = latency,
                 httpCode = res.httpCode,
                 keyLabelUsed = res.keyLabelUsed,
-                rotatedFromLabel = res.rotatedFromLabel
+                rotatedFromLabel = res.rotatedFromLabel,
+                providerUsed = res.providerUsed
             )
         } else {
             ChatResult(
                 ok = false,
                 latencyMs = latency,
-                errorEn = res.errorEn ?: "No reply received from Gemini.",
-                errorBn = res.errorBn ?: "Gemini থেকে কোনো উত্তর আসেনি।",
+                errorEn = res.errorEn ?: "No reply received from AI.",
+                errorBn = res.errorBn ?: "AI থেকে কোনো উত্তর আসেনি।",
                 httpCode = res.httpCode
             )
         }
@@ -837,20 +1042,24 @@ object GeminiCommandInterpreter {
         val invalidKey: Boolean = false,
         val retryDelayMs: Long = GeminiConfig.DEFAULT_COOLDOWN_MS,
         val keyLabelUsed: String? = null,
-        val rotatedFromLabel: String? = null
+        val rotatedFromLabel: String? = null,
+        val providerUsed: GeminiConfig.AiProvider = GeminiConfig.AiProvider.GEMINI
     )
 
     internal fun isQuotaOrTokenLimitError(httpCode: Int, errBody: String): Boolean {
         if (httpCode == 429) return true
         val lower = errBody.lowercase()
         return lower.contains("resource_exhausted") ||
+            lower.contains("insufficient_quota") ||
+            lower.contains("rate_limit_exceeded") ||
             lower.contains("quota") ||
             lower.contains("rate limit") ||
             lower.contains("rate_limit") ||
             lower.contains("token limit") ||
             lower.contains("tokens per") ||
             lower.contains("too many requests") ||
-            lower.contains("limit exceeded")
+            lower.contains("limit exceeded") ||
+            lower.contains("credit balance")
     }
 
     internal fun isInvalidKeyError(httpCode: Int, errBody: String): Boolean {
@@ -858,7 +1067,9 @@ object GeminiCommandInterpreter {
         if (httpCode == 400) {
             return errBody.contains("API_KEY_INVALID", true) ||
                 errBody.contains("API key not valid", true) ||
-                errBody.contains("API key expired", true)
+                errBody.contains("API key expired", true) ||
+                errBody.contains("invalid_api_key", true) ||
+                errBody.contains("incorrect api key", true)
         }
         return false
     }
@@ -905,8 +1116,8 @@ object GeminiCommandInterpreter {
             }
             return ExecutionOutcome(
                 ok = false,
-                errorEn = "No healthy Gemini API key available. Open API Vault to add or reset keys.",
-                errorBn = "কোনো সচল Gemini API key নেই। API Vault থেকে নতুন key যোগ বা রিসেট করুন।"
+                errorEn = "No healthy Gemini or BluesMinds API key available. Open API Vault to add or reset keys.",
+                errorBn = "কোনো সচল Gemini বা BluesMinds API key নেই। API Vault থেকে নতুন key যোগ বা রিসেট করুন।"
             )
         }
 
@@ -932,7 +1143,8 @@ object GeminiCommandInterpreter {
                 preferFastLite = preferFastLite,
                 useStreaming = useStreaming,
                 isCancelled = isCancelled,
-                onStreamText = onStreamText
+                onStreamText = onStreamText,
+                slot = slot
             )
             if (isCancelled?.invoke() == true) {
                 return ExecutionOutcome(ok = false, errorEn = "Interrupted by user", errorBn = "ব্যবহারকারী থামিয়েছেন")
@@ -953,7 +1165,8 @@ object GeminiCommandInterpreter {
                 }
                 return res.copy(
                     keyLabelUsed = slot.label,
-                    rotatedFromLabel = firstRotatedFromLabel
+                    rotatedFromLabel = firstRotatedFromLabel,
+                    providerUsed = slot.provider
                 )
             }
 
@@ -969,7 +1182,7 @@ object GeminiCommandInterpreter {
                 lastRotationReasonEn = "Token/quota limit reached"
                 lastRotationReasonBn = "টোকেন/কোটা লিমিট শেষ"
                 lastRotationCooldownSec = ((res.retryDelayMs + 999L) / 1000L).toInt()
-                AssistantLog.w("Auto-router: ${slot.label} hit quota/token limit -> routing to next key")
+                AssistantLog.w("Auto-router: ${slot.label} (${slot.provider}) hit quota/token limit -> routing to next key")
                 continue
             }
 
@@ -979,7 +1192,7 @@ object GeminiCommandInterpreter {
                 lastRotationReasonEn = "Invalid or blocked key"
                 lastRotationReasonBn = "ভুল বা ব্লক করা key"
                 lastRotationCooldownSec = 0
-                AssistantLog.w("Auto-router: ${slot.label} invalid (${res.httpCode}) -> routing to next key")
+                AssistantLog.w("Auto-router: ${slot.label} (${slot.provider}) invalid (${res.httpCode}) -> routing to next key")
                 continue
             }
 
@@ -992,13 +1205,13 @@ object GeminiCommandInterpreter {
             val sec = summary.soonestCooldownSec.takeIf { it > 0 } ?: 60
             "All ${candidates.size} API keys hit quota/token limits. Next key cools down in ${sec}s."
         } else {
-            lastFailure.errorEn ?: "Gemini request failed"
+            lastFailure.errorEn ?: "AI request failed"
         }
         val exhaustedSummaryBn = if (candidates.size >= 2 && lastFailure.quotaExhausted) {
             val sec = summary.soonestCooldownSec.takeIf { it > 0 } ?: 60
             "সবগুলো (${candidates.size}টি) API key-র লিমিট শেষ। ${sec} সেকেন্ড পর আবার চেষ্টা করুন।"
         } else {
-            lastFailure.errorBn ?: "Gemini-র সাথে কাজ করা যায়নি।"
+            lastFailure.errorBn ?: "AI-র সাথে কাজ করা যায়নি।"
         }
         if (AssistantPrefs.emoKeyboardCoachEnabled(ctx)) {
             if (lastFailure.quotaExhausted) {
@@ -1024,9 +1237,26 @@ object GeminiCommandInterpreter {
         preferFastLite: Boolean = false,
         useStreaming: Boolean = false,
         isCancelled: (() -> Boolean)? = null,
-        onStreamText: ((String) -> Unit)? = null
+        onStreamText: ((String) -> Unit)? = null,
+        slot: GeminiConfig.GeminiKeySlot? = null
     ): ExecutionOutcome {
         val cleanKey = key.trim()
+        val provider = slot?.provider ?: GeminiConfig.detectProvider(cleanKey)
+        if (provider == GeminiConfig.AiProvider.BLUESMINDS) {
+            return executeAcrossBluesMindsModels(
+                ctx = ctx,
+                cleanKey = cleanKey,
+                primaryBodyJson = primaryBodyJson,
+                transport = transport,
+                fallbackBodyJson = fallbackBodyJson,
+                stopImmediatelyOnQuota = stopImmediatelyOnQuota,
+                useStreaming = useStreaming,
+                isCancelled = isCancelled,
+                onStreamText = onStreamText,
+                slot = slot
+            )
+        }
+
         val encodedKey = runCatching { URLEncoder.encode(cleanKey, "UTF-8") }.getOrDefault(cleanKey)
         val tried = LinkedHashSet<String>()
         val queue = ArrayDeque(candidateModels(ctx, cleanKey, null, preferFastLite = preferFastLite))
@@ -1081,7 +1311,8 @@ object GeminiCommandInterpreter {
                                 ok = true,
                                 text = candidateText,
                                 modelUsed = model,
-                                httpCode = resp.code
+                                httpCode = resp.code,
+                                providerUsed = GeminiConfig.AiProvider.GEMINI
                             )
                         }
                         break
@@ -1126,7 +1357,7 @@ object GeminiCommandInterpreter {
             if (stopAllAttempts) break
         }
 
-        val (en, bn) = formatError(lastCode, lastErrBody, lastException)
+        val (en, bn) = formatError(lastCode, lastErrBody, lastException, GeminiConfig.AiProvider.GEMINI)
         return ExecutionOutcome(
             ok = false,
             httpCode = lastCode,
@@ -1134,7 +1365,145 @@ object GeminiCommandInterpreter {
             errorBn = bn,
             quotaExhausted = sawQuota,
             invalidKey = sawInvalidKey,
-            retryDelayMs = retryDelayMs
+            retryDelayMs = retryDelayMs,
+            providerUsed = GeminiConfig.AiProvider.GEMINI
+        )
+    }
+
+    private fun executeAcrossBluesMindsModels(
+        ctx: Context?,
+        cleanKey: String,
+        primaryBodyJson: String,
+        transport: Transport,
+        fallbackBodyJson: String? = null,
+        stopImmediatelyOnQuota: Boolean = false,
+        useStreaming: Boolean = false,
+        isCancelled: (() -> Boolean)? = null,
+        onStreamText: ((String) -> Unit)? = null,
+        slot: GeminiConfig.GeminiKeySlot? = null
+    ): ExecutionOutcome {
+        val headers = mapOf("Authorization" to "Bearer $cleanKey")
+        val tried = LinkedHashSet<String>()
+        val queue = ArrayDeque(candidateBluesMindsModels(ctx, cleanKey, slot))
+        var discoveredOnce = false
+
+        var lastCode = 0
+        var lastErrBody = ""
+        var lastException: Exception? = null
+        var sawQuota = false
+        var sawInvalidKey = false
+        var retryDelayMs = GeminiConfig.DEFAULT_COOLDOWN_MS
+
+        val sourceJson = fallbackBodyJson ?: primaryBodyJson
+        val wantsJson = BluesMindsAdapter.wantsJsonResponse(sourceJson)
+
+        while (queue.isNotEmpty()) {
+            if (isCancelled?.invoke() == true) break
+            val model = queue.removeFirst()
+            if (!tried.add(model)) continue
+
+            val formatFlags = if (wantsJson) listOf(true, false) else listOf(false)
+            var stopAllAttempts = false
+
+            for ((idx, includeRespFormat) in formatFlags.withIndex()) {
+                if (isCancelled?.invoke() == true) {
+                    stopAllAttempts = true
+                    break
+                }
+                try {
+                    val payload = BluesMindsAdapter.translateGeminiPayloadToOpenAi(
+                        geminiJson = sourceJson,
+                        model = model,
+                        stream = useStreaming,
+                        includeResponseFormat = includeRespFormat
+                    )
+                    val resp = if (useStreaming) {
+                        transport.postStreamWithHeaders(
+                            streamUrl = GeminiConfig.BLUESMINDS_CHAT_ENDPOINT,
+                            fallbackUrl = GeminiConfig.BLUESMINDS_CHAT_ENDPOINT,
+                            jsonBody = payload,
+                            headers = headers,
+                            parserMode = StreamParserMode.OPENAI_SSE,
+                            isCancelled = { isCancelled?.invoke() == true },
+                            onAccumulatedText = { acc -> onStreamText?.invoke(acc) }
+                        )
+                    } else {
+                        transport.postJsonWithHeaders(
+                            url = GeminiConfig.BLUESMINDS_CHAT_ENDPOINT,
+                            jsonBody = payload,
+                            headers = headers
+                        )
+                    }
+                    lastCode = resp.code
+                    lastErrBody = resp.errorBody
+
+                    if (resp.code in 200..299) {
+                        val replyText = BluesMindsAdapter.extractOpenAiText(resp.body)
+                            ?: extractCandidateText(resp.body)
+                        if (!replyText.isNullOrBlank()) {
+                            if (ctx != null) GeminiConfig.setCachedWorkingModel(ctx, cleanKey, model)
+                            return ExecutionOutcome(
+                                ok = true,
+                                text = replyText,
+                                modelUsed = model,
+                                httpCode = resp.code,
+                                providerUsed = GeminiConfig.AiProvider.BLUESMINDS
+                            )
+                        }
+                        break
+                    }
+
+                    AssistantLog.w("BluesMinds ($model) HTTP ${resp.code}: ${resp.errorBody.take(200)}")
+
+                    if (isInvalidKeyError(resp.code, resp.errorBody)) {
+                        sawInvalidKey = true
+                        stopAllAttempts = true
+                        break
+                    }
+
+                    // If response_format=json_object isn't supported by this model, retry without it
+                    if ((resp.code == 400 || resp.code == 422) && idx == 0 && includeRespFormat) {
+                        continue
+                    }
+
+                    if (isQuotaOrTokenLimitError(resp.code, resp.errorBody)) {
+                        sawQuota = true
+                        retryDelayMs = parseRetryDelayMs(resp.errorBody)
+                        if (stopImmediatelyOnQuota) {
+                            stopAllAttempts = true
+                        }
+                        break
+                    }
+
+                    if ((resp.code == 404 || resp.errorBody.contains("model", true)) && !discoveredOnce) {
+                        discoveredOnce = true
+                        val live = fetchBluesMindsModelsSync(ctx, cleanKey, transport)
+                        if (live.ok) {
+                            live.models.take(5).forEach { m ->
+                                if (m !in tried && !queue.contains(m)) queue.addLast(m)
+                            }
+                        }
+                    }
+                    break
+                } catch (e: Exception) {
+                    lastException = e
+                    AssistantLog.w("BluesMinds ($model) request exception", e)
+                    break
+                }
+            }
+            if (stopAllAttempts) break
+        }
+
+        val (en, bn) = formatError(lastCode, lastErrBody, lastException, GeminiConfig.AiProvider.BLUESMINDS)
+        return ExecutionOutcome(
+            ok = false,
+            httpCode = lastCode,
+            errorEn = en,
+            errorBn = bn,
+            quotaExhausted = sawQuota,
+            invalidKey = sawInvalidKey,
+            retryDelayMs = retryDelayMs,
+            providerUsed = GeminiConfig.AiProvider.BLUESMINDS
         )
     }
 
@@ -1153,7 +1522,13 @@ object GeminiCommandInterpreter {
         sb.toString().trim().takeIf { it.isNotEmpty() }
     }.getOrNull()
 
-    internal fun formatError(code: Int, errBody: String, ex: Exception?): Pair<String, String> {
+    internal fun formatError(
+        code: Int,
+        errBody: String,
+        ex: Exception?,
+        provider: GeminiConfig.AiProvider = GeminiConfig.AiProvider.GEMINI
+    ): Pair<String, String> {
+        val providerLabel = provider.displayName
         val apiMsg = runCatching {
             JSONObject(errBody).optJSONObject("error")?.optString("message").orEmpty()
         }.getOrDefault("").trim()
@@ -1161,28 +1536,33 @@ object GeminiCommandInterpreter {
 
         return when {
             code == 400 && isInvalidKeyError(code, errBody) ->
-                "Invalid Gemini API Key. Check and paste a valid AI Studio key." to
-                    "Gemini API Key টি সঠিক নয়। Google AI Studio থেকে সঠিক key দিন।"
+                if (provider == GeminiConfig.AiProvider.BLUESMINDS) {
+                    "Invalid BluesMinds API Key. Check and paste a valid sk-... key." to
+                        "BluesMinds API Key টি সঠিক নয়। সঠিক sk-... key দিন।"
+                } else {
+                    "Invalid Gemini API Key. Check and paste a valid AI Studio key." to
+                        "Gemini API Key টি সঠিক নয়। Google AI Studio থেকে সঠিক key দিন।"
+                }
             code == 401 || code == 403 ->
-                "API Key unauthorized or blocked (HTTP $code)${if (detail.isNotEmpty()) ": $detail" else ""}" to
-                    "API Key অনুমোদিত নয় বা ব্লক করা আছে (HTTP $code)${if (detail.isNotEmpty()) ": $detail" else ""}"
+                "$providerLabel API Key unauthorized or blocked (HTTP $code)${if (detail.isNotEmpty()) ": $detail" else ""}" to
+                    "$providerLabel API Key অনুমোদিত নয় বা ব্লক করা আছে (HTTP $code)${if (detail.isNotEmpty()) ": $detail" else ""}"
             code == 404 ->
-                "No compatible Gemini model found for this key (HTTP 404)." to
-                    "এই API Key-এর জন্য উপযুক্ত Gemini মডেল পাওয়া যায়নি (HTTP 404)।"
+                "No compatible $providerLabel model found for this key (HTTP 404)." to
+                    "এই API Key-এর জন্য উপযুক্ত $providerLabel মডেল পাওয়া যায়নি (HTTP 404)।"
             code == 429 || isQuotaOrTokenLimitError(code, errBody) ->
-                "Token/quota limit reached (HTTP 429). Wait or add another API key." to
-                    "টোকেন/কোটা লিমিট শেষ (HTTP 429)। অপেক্ষা করুন অথবা আরেকটি API key যোগ করুন।"
+                "$providerLabel token/quota limit reached (HTTP 429). Wait or add another API key." to
+                    "$providerLabel টোকেন/কোটা লিমিট শেষ (HTTP 429)। অপেক্ষা করুন অথবা আরেকটি API key যোগ করুন।"
             code >= 500 ->
-                "Gemini server temporarily busy (HTTP $code). Retry shortly." to
-                    "Gemini সার্ভার এখন ব্যস্ত (HTTP $code)। কিছুক্ষণ পর চেষ্টা করুন।"
+                "$providerLabel server temporarily busy (HTTP $code). Retry shortly." to
+                    "$providerLabel সার্ভার এখন ব্যস্ত (HTTP $code)। কিছুক্ষণ পর চেষ্টা করুন।"
             code != 0 ->
-                "Gemini error HTTP $code${if (detail.isNotEmpty()) ": $detail" else ""}" to
-                    "Gemini ত্রুটি HTTP $code${if (detail.isNotEmpty()) ": $detail" else ""}"
+                "$providerLabel error HTTP $code${if (detail.isNotEmpty()) ": $detail" else ""}" to
+                    "$providerLabel ত্রুটি HTTP $code${if (detail.isNotEmpty()) ": $detail" else ""}"
             ex != null ->
                 "Network error: ${ex.javaClass.simpleName} (${ex.message ?: "offline"})" to
                     "নেটওয়ার্ক সমস্যা: ইন্টারনেট সংযোগ পরীক্ষা করুন (${ex.message ?: "offline"})"
             else ->
-                "Could not connect to Gemini." to "Gemini-র সাথে সংযোগ স্থাপন করা যায়নি।"
+                "Could not connect to $providerLabel." to "$providerLabel-র সাথে সংযোগ স্থাপন করা যায়নি।"
         }
     }
 
@@ -1509,8 +1889,8 @@ object GeminiCommandInterpreter {
                 onResult(
                     SmartReplyResult(
                         ok = false,
-                        errorEn = "Add a Gemini API key in Control Center to use AI Reply.",
-                        errorBn = "AI Reply চালাতে Control Center-এ Gemini API key যোগ করুন।"
+                        errorEn = "Add a Gemini or BluesMinds API key in Control Center to use AI Reply.",
+                        errorBn = "AI Reply চালাতে Control Center-এ Gemini বা BluesMinds API key যোগ করুন।"
                     )
                 )
             }
@@ -1681,8 +2061,8 @@ object GeminiCommandInterpreter {
                 onResult(
                     SmartConvertResult(
                         ok = false,
-                        errorEn = "Add a Gemini API key in Control Center to use Smart Convert.",
-                        errorBn = "স্মার্ট রূপান্তর চালাতে Control Center-এ Gemini API key যোগ করুন।"
+                        errorEn = "Add a Gemini or BluesMinds API key in Control Center to use Smart Convert.",
+                        errorBn = "স্মার্ট রূপান্তর চালাতে Control Center-এ Gemini বা BluesMinds API key যোগ করুন।"
                     )
                 )
             }
@@ -1847,8 +2227,8 @@ object GeminiCommandInterpreter {
                 onResult(
                     AfkReplyResult(
                         ok = false,
-                        errorEn = "No Gemini API key available for AFK Auto-Chat.",
-                        errorBn = "AFK অটো-চ্যাটের জন্য Gemini API key নেই।"
+                        errorEn = "No Gemini or BluesMinds API key available for AFK Auto-Chat.",
+                        errorBn = "AFK অটো-চ্যাটের জন্য কোনো Gemini বা BluesMinds API key নেই।"
                     )
                 )
             }
@@ -2050,7 +2430,7 @@ object GeminiCommandInterpreter {
         val summary = GeminiConfig.poolSummary(ctx)
         val hasAnySource = GeminiConfig.hasKey(ctx) || summary.totalUserKeys > 0
         if (!hasAnySource || spokenText.isBlank()) {
-            postMain { onResult(JarvisTurnOutcome.Unavailable("No Gemini API key configured")) }
+            postMain { onResult(JarvisTurnOutcome.Unavailable("No Gemini or BluesMinds API key configured")) }
             return
         }
         val myTurnToken = cancelActiveJarvisTurn()

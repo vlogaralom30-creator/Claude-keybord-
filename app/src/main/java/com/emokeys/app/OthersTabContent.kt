@@ -294,9 +294,10 @@ fun OthersTabContent(
         ) {
           Icon(Icons.Filled.VpnKey, contentDescription = null, modifier = Modifier.size(20.dp))
           Spacer(modifier = Modifier.width(8.dp))
+          val activeProv = poolSummary.activeSlot?.provider?.displayName ?: "AI"
           Text(
-            if (isBn) "🔑 Gemini API ভল্ট ও চ্যাট (${poolSummary.totalUserKeys}টি Key)"
-            else "Gemini API Vault & Chat (${poolSummary.totalUserKeys} Keys)"
+            if (isBn) "🔑 AI API ভল্ট (Gemini/BluesMinds · ${poolSummary.totalUserKeys})"
+            else "AI API Vault & Chat (${poolSummary.totalUserKeys} Keys · $activeProv)"
           )
         }
         OutlinedButton(
