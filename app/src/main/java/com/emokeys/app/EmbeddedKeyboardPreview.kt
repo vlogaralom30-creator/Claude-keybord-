@@ -292,6 +292,7 @@ fun EmbeddedKeyboardPreview(
   val bannerEvent by SecretBannerStateHolder.events.collectAsState()
   val tiktokBanner by TikTokDownloadCoordinator.activeBanner.collectAsState()
   val tiktokStates by TikTokDownloadCoordinator.states.collectAsState()
+  val afkState by AfkAutoChatAgent.state.collectAsState()
 
   AndroidView(
     modifier = Modifier.fillMaxWidth().testTag("embedded_keyboard_view"),
@@ -322,6 +323,12 @@ fun EmbeddedKeyboardPreview(
       val kv = host.keyboardView
       val pv = host.panelView
       val ev = host.emojiPanelView
+      val isBnUi = AppLocale.isBangla(context)
+      kv.setAfkStatus(
+        active = afkState.enabled,
+        presetLabel = afkState.statusPillLabel(isBnUi),
+        hasError = afkState.lastError.isNotBlank(),
+      )
 
       banner.listener =
         object : SecretDecodeBannerView.Listener {
@@ -480,6 +487,45 @@ fun EmbeddedKeyboardPreview(
             ).show()
           }
           override fun onAiThemeStudio() = onAiThemeStudio()
+          override fun onAfkToggle() {
+            val cur = AfkAutoChatAgent.state.value
+            val isBn = AppLocale.isBangla(context)
+            if (cur.enabled && cur.lastError.isNotBlank()) {
+              if (cur.lastErrorStep == "Accessibility") {
+                SetupGuidance.assistantGuide(context)?.let { onShowGuide(it) }
+                return
+              }
+              AfkAutoChatAgent.retryNow(context)
+            } else {
+              val turningOn = !AfkAutoChatAgent.isEnabled()
+              val ok = AfkAutoChatAgent.toggle(context)
+              if (turningOn && ok && !AssistantSetup.isAccessibilityOn(context)) {
+                SetupGuidance.assistantGuide(context)?.let { onShowGuide(it) }
+              }
+            }
+            val next = AfkAutoChatAgent.state.value
+            kv.setAfkStatus(
+              active = next.enabled,
+              presetLabel = next.statusPillLabel(isBn),
+              hasError = next.lastError.isNotBlank(),
+            )
+          }
+          override fun onAfkLongPress() {
+            AfkAutoChatAgent.cyclePreset(context)
+            val next = AfkAutoChatAgent.state.value
+            val isBn = AppLocale.isBangla(context)
+            kv.setAfkStatus(
+              active = next.enabled,
+              presetLabel = next.statusPillLabel(isBn),
+              hasError = next.lastError.isNotBlank(),
+            )
+            Toast.makeText(
+              context,
+              if (isBn) "🤖 অটো-রিপ্লাই মোড: ${next.reasonDisplay(true)}"
+              else "🤖 Auto-Reply reason: ${next.reasonDisplay(false)}",
+              Toast.LENGTH_SHORT,
+            ).show()
+          }
         }
 
       pv.listener =

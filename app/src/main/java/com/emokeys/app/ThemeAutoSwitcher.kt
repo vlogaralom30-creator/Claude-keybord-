@@ -89,10 +89,10 @@ object ThemeAutoSwitcher {
         Themes.EMO_GHOSTIE_ID, Themes.EMO_CLOUDIE_ID, Themes.EMO_NUMI_ID, "glass_frost", "manga_ink", "warm_clay", "aurora_light", "violet_ink", "teal_noir",
     )
     private val EVENING_ORDER = listOf(
-        Themes.EMO_ZUKI_ID, Themes.EMO_NUMI_ID, Themes.EMO_PURPLE_ID, Themes.EMO_SLIME_ID, Themes.EMO_EVE_ID, "sunset_glass", "ocean_glass", "violet_ink", "teal_noir", "forest_night", "grass_blocks", "sticker_night",
+        Themes.WINTER_FROST_ID, Themes.NOVA_2027_ID, Themes.BANGLADESH_16DEC_ID, Themes.BD_BOISHAKH_ID, Themes.BD_EID_ID, Themes.BD_PUJA_ID, Themes.BD_NOBANNO_ID, Themes.EMO_ZUKI_ID, Themes.EMO_NUMI_ID, Themes.EMO_PURPLE_ID, Themes.EMO_SLIME_ID, Themes.EMO_EVE_ID, "sunset_glass", "ocean_glass", "violet_ink", "teal_noir", "forest_night", "grass_blocks", "sticker_night",
     )
     private val NIGHT_ORDER = listOf(
-        Themes.EMO_EVE_ID, Themes.EMO_ZUKI_ID, Themes.EMO_BLUE_ID, Themes.EMO_ROBO_ID, Themes.EMO_PURPLE_ID, Themes.EMO_SLIME_ID, Themes.EMO_NUMI_ID, "amoled", "neon_cyber", "mint_dark", "graphite", "teal_noir", "pixel_arcade", "forest_night", "ocean_glass",
+        Themes.WINTER_FROST_ID, Themes.NOVA_2027_ID, Themes.BANGLADESH_16DEC_ID, Themes.BD_EID_ID, Themes.BD_26MAR_ID, Themes.BD_21FEB_ID, Themes.EMO_EVE_ID, Themes.EMO_ZUKI_ID, Themes.EMO_BLUE_ID, Themes.EMO_ROBO_ID, Themes.EMO_PURPLE_ID, Themes.EMO_SLIME_ID, Themes.EMO_NUMI_ID, "amoled", "neon_cyber", "mint_dark", "graphite", "teal_noir", "pixel_arcade", "forest_night", "ocean_glass",
     )
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

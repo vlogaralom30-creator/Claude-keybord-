@@ -733,6 +733,82 @@ class RobotBrain(
                     ForegroundAppCategory.UNKNOWN -> Unit
                 }
             }
+            RobotEvent.StepStride -> {
+                needs.funLevel += 1
+                curiosity = (curiosity + 1).coerceIn(0, 100)
+                if (!isCrying && !isFreeFalling && activePropInternal == EmoProp.NONE) {
+                    val face = if (mood == FaceId.BEAMING) FaceId.SMILE else FaceId.BEAMING
+                    setMood(face, null, now)
+                }
+            }
+            RobotEvent.GyroTwist -> {
+                sleeping = false; forcedSleep = false; isFreeFalling = false
+                needs.funLevel += 2
+                setMoodForceSpeech(
+                    FaceId.SWIRL,
+                    AppLocale.pickCurrent("Whoa, quick spin! 🌀", "ওরে! দ্রুত ঘুরে গেলে! 🌀"),
+                    now,
+                )
+            }
+            RobotEvent.LinearBump -> {
+                sleeping = false; forcedSleep = false
+                if (!isCrying) {
+                    setMood(
+                        FaceId.SHOCKED,
+                        AppLocale.pickCurrent("Oof! Felt a bump! ⚡", "আরে! ধাক্কা লাগলো! ⚡"),
+                        now,
+                    )
+                }
+            }
+            is RobotEvent.BodyZoneTouch -> {
+                if (isCrying) {
+                    soothe(now, AppLocale.pickCurrent("That gentle touch helps ❤️", "আদরে ব্যথা কমে যাচ্ছে ❤️"))
+                } else {
+                    restlessness = (restlessness - 7).coerceIn(0, 100)
+                    when (event.zone) {
+                        BodyTouchZone.HEAD -> {
+                            needs.bond += 4
+                            setMoodForceSpeech(
+                                FaceId.JOY,
+                                AppLocale.pickCurrent("Head pats feel cozy! 👑🥰", "মাথায় হাত বুলানো দারুণ লাগে! 👑🥰"),
+                                now,
+                            )
+                        }
+                        BodyTouchZone.CHEEK -> {
+                            needs.bond += 3; needs.funLevel += 2
+                            setMoodForceSpeech(
+                                FaceId.UWU,
+                                AppLocale.pickCurrent("Hehe, soft cheeks! 🌸", "হিহি, গালে টোকা দিলে লজ্জা লাগে! 🌸"),
+                                now,
+                            )
+                        }
+                        BodyTouchZone.BELLY -> {
+                            needs.funLevel += 4; needs.bond += 2
+                            setMoodForceSpeech(
+                                FaceId.GIGGLE,
+                                AppLocale.pickCurrent("Belly tickles! 😂🤗", "পেটে সুড়সুড়ি লাগে! 😂🤗"),
+                                now,
+                            )
+                        }
+                        BodyTouchZone.FEET -> {
+                            needs.funLevel += 3
+                            setMoodForceSpeech(
+                                FaceId.PIE_WINK,
+                                AppLocale.pickCurrent("Bouncy feet ready! 🐾✨", "পায়ে সুড়সুড়ি দিলে নাচব! 🐾✨"),
+                                now,
+                            )
+                        }
+                        BodyTouchZone.VISOR, BodyTouchZone.NONE -> {
+                            needs.bond += 2
+                            setMood(
+                                FaceId.WINK,
+                                AppLocale.pickCurrent("Boop! 👀✨", "চোখে টোকা! 👀✨"),
+                                now,
+                            )
+                        }
+                    }
+                }
+            }
         }
         needs.clamp()
     }

@@ -283,22 +283,99 @@ fun OthersTabContent(
           modifier = Modifier.padding(horizontal = 4.dp).testTag("assistant_setup_status_hint"),
         )
         val poolSummary = GeminiConfig.poolSummary(context)
-        OutlinedButton(
+        val activeSlot = poolSummary.activeSlot
+        val activeProv = activeSlot?.provider?.displayName ?: "AI"
+        val activeModel = GeminiConfig.activeDisplayModel(context, activeSlot)
+        Surface(
           onClick = {
             context.startActivity(
               Intent(context, AssistantActivity::class.java).putExtra(AssistantActivity.EXTRA_OPEN_API_VAULT, true)
             )
           },
           modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("open_api_vault_button"),
-          shape = RoundedCornerShape(14.dp),
+          shape = RoundedCornerShape(16.dp),
+          color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.52f),
+          tonalElevation = 2.dp,
         ) {
-          Icon(Icons.Filled.VpnKey, contentDescription = null, modifier = Modifier.size(20.dp))
-          Spacer(modifier = Modifier.width(8.dp))
-          val activeProv = poolSummary.activeSlot?.provider?.displayName ?: "AI"
-          Text(
-            if (isBn) "🔑 AI API ভল্ট (Gemini/BluesMinds · ${poolSummary.totalUserKeys})"
-            else "AI API Vault & Chat (${poolSummary.totalUserKeys} Keys · $activeProv)"
-          )
+          Column(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              Box(
+                modifier = Modifier
+                  .size(38.dp)
+                  .clip(RoundedCornerShape(12.dp))
+                  .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center,
+              ) {
+                Icon(
+                  Icons.Filled.VpnKey,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.primary,
+                  modifier = Modifier.size(20.dp),
+                )
+              }
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = if (isBn) "AI API ভল্ট ও মডেল" else "AI API Vault & Models",
+                  style = MaterialTheme.typography.titleSmall,
+                  fontWeight = FontWeight.Bold,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                  text = if (isBn) "$activeProv · $activeModel" else "$activeProv · $activeModel",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              Surface(
+                shape = CircleShape,
+                color = if (poolSummary.readyCount > 0 || poolSummary.hasEnvFallback) {
+                  MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                } else {
+                  MaterialTheme.colorScheme.errorContainer
+                },
+              ) {
+                Text(
+                  text = if (poolSummary.totalUserKeys > 0) {
+                    "${poolSummary.readyCount}/${poolSummary.totalUserKeys} Ready"
+                  } else if (poolSummary.hasEnvFallback) {
+                    if (isBn) "বিল্ট-ইন" else "Built-in"
+                  } else {
+                    if (isBn) "সেটআপ" else "Setup"
+                  },
+                  style = MaterialTheme.typography.labelSmall,
+                  fontWeight = FontWeight.Bold,
+                  color = if (poolSummary.readyCount > 0 || poolSummary.hasEnvFallback) {
+                    MaterialTheme.colorScheme.primary
+                  } else {
+                    MaterialTheme.colorScheme.onErrorContainer
+                  },
+                  modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                )
+              }
+            }
+            Text(
+              text = when {
+                poolSummary.hasCrossProviderFallback ->
+                  if (isBn) "✓ Gemini ও BluesMinds ক্রস-ফলব্যাক চালু — Key বা মডেল পরিবর্তন করতে ট্যাপ করুন"
+                  else "✓ Gemini + BluesMinds cross-fallback active — tap to manage keys & models"
+                poolSummary.totalUserKeys > 0 ->
+                  if (isBn) "নতুন API key যোগ করতে বা লাইভ মডেল বাছাই করতে ট্যাপ করুন →"
+                  else "Tap to add keys, switch providers, or pick live models →"
+                else ->
+                  if (isBn) "Gemini (AIza...) অথবা BluesMinds (sk-...) API key যোগ করতে ট্যাপ করুন →"
+                  else "Tap to add Gemini (AIza...) or BluesMinds (sk-...) API keys →"
+              },
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
         }
         OutlinedButton(
           onClick = { context.startActivity(Intent(context, EmoLearningActivity::class.java)) },

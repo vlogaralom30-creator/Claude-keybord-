@@ -28,6 +28,7 @@ internal class KeyboardToolDrawerRenderer(
         NUMPAD,
         TRANSLATE,
         ASSISTANT,
+        AUTO_REPLY,
         SECRET,
         AI_THEME,
         STYLE_SWITCH,
@@ -65,6 +66,7 @@ internal class KeyboardToolDrawerRenderer(
         val emoActive: Boolean,
         val hasClipboardOrNotes: Boolean,
         val isBanglaUi: Boolean,
+        val afkActive: Boolean = false,
     )
 
     var expanded: Boolean = false
@@ -298,7 +300,7 @@ internal class KeyboardToolDrawerRenderer(
 
         val gridTop = headerBottom + 7f * d
         val gridBottom = (rect.bottom - 8f * d).coerceAtLeast(gridTop + 40f * d)
-        val cols = 3
+        val cols = 4
         val rows = 3
         val gapX = 6f * d
         val gapY = 5f * d
@@ -649,6 +651,7 @@ internal class KeyboardToolDrawerRenderer(
         ToolItemId.NUMPAD -> flags.panelMode == KeyboardView.PanelMode.NUMBER_PAD
         ToolItemId.SECRET -> flags.secretMode || flags.secretReady
         ToolItemId.ASSISTANT -> flags.emoActive
+        ToolItemId.AUTO_REPLY -> flags.afkActive
         ToolItemId.NOTEPAD -> flags.hasClipboardOrNotes
         else -> false
     }
@@ -660,6 +663,7 @@ internal class KeyboardToolDrawerRenderer(
         ToolItemId.NUMPAD -> if (isBanglaUi) "১২৩ প্যাড" else "123 Pad"
         ToolItemId.TRANSLATE -> if (isBanglaUi) "অনুবাদ" else "Translate"
         ToolItemId.ASSISTANT -> if (isBanglaUi) "ইমো AI" else "EMO AI"
+        ToolItemId.AUTO_REPLY -> if (isBanglaUi) "অটো রিপ্লাই" else "Auto Reply"
         ToolItemId.SECRET -> if (isBanglaUi) "গোপন" else "Secret"
         ToolItemId.AI_THEME -> if (isBanglaUi) "AI থিম" else "AI Theme"
         ToolItemId.STYLE_SWITCH -> style.shortTag(isBanglaUi)

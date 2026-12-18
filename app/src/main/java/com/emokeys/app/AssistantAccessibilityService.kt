@@ -71,7 +71,7 @@ class AssistantAccessibilityService : AccessibilityService() {
             if (AfkAutoChatAgent.isEnabled()) {
                 AfkAutoChatAgent.onAccessibilityScreenChanged(this@AssistantAccessibilityService)
             }
-            handler.postDelayed(this, 1200L)
+            handler.postDelayed(this, 900L)
         }
     }
 
@@ -351,7 +351,7 @@ class AssistantAccessibilityService : AccessibilityService() {
             val ownPkg = packageName.lowercase()
             val appRoot = winList
                 .filter { w -> w.type == AccessibilityWindowInfo.TYPE_APPLICATION }
-                .sortedByDescending { it.layer }
+                .sortedWith(compareByDescending<AccessibilityWindowInfo> { it.isActive }.thenByDescending { it.layer })
                 .mapNotNull { w ->
                     runCatching { w.root }.getOrNull()?.takeIf { r ->
                         val pkg = r.packageName?.toString()?.trim()?.lowercase().orEmpty()

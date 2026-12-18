@@ -205,6 +205,7 @@ fun ThemePickerCard(
         colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         shape = RoundedCornerShape(20.dp),
     ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -246,7 +247,180 @@ fun ThemePickerCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            var themeFilter by remember { mutableIntStateOf(0) } // 0 = All, 1 = EMO, 2 = Classic, 3 = AI
+            val nova2027Theme = remember { Themes.byId(Themes.NOVA_2027_ID) }
+            if (nova2027Theme != null) {
+                val is2027Active = resolvedNow.id == nova2027Theme.id
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (is2027Active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("theme_featured_2027_banner"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Box(modifier = Modifier.width(86.dp)) {
+                            ThemePreview(
+                                t = nova2027Theme,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(54.dp)
+                                    .clip(RoundedCornerShape(9.dp)),
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = if (isBn) "🚀 ২০২৭ হাইপারনোভা" else "🚀 2027 HyperNova",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = if (isBn) "৩ডি অরবিট ও প্রিজম কী-ইফেক্ট" else "3D Orbit & Prism Key Effects",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        FilledTonalButton(
+                            onClick = {
+                                if (autoMode != ThemeAutoSwitcher.Mode.OFF) {
+                                    ThemeAutoSwitcher.setMode(ctx, ThemeAutoSwitcher.Mode.OFF)
+                                }
+                                ThemeStore.setSelectedId(ctx, nova2027Theme.id)
+                                EmoBrainHub.triggerFestivalCheer(
+                                    themeId = nova2027Theme.id,
+                                    isBn = isBn,
+                                    playChime = AssistantPrefs.emoVoiceSfxEnabled(ctx),
+                                )
+                                selected = nova2027Theme.id
+                                emoForm = ThemeStore.resolveActiveEmoForm(ctx)
+                                refreshAutoStatus()
+                                onChanged()
+                            },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("theme_featured_2027_apply"),
+                        ) {
+                            Text(
+                                text = when {
+                                    is2027Active && isBn -> "সক্রিয়"
+                                    is2027Active -> "Active"
+                                    isBn -> "সেট করুন"
+                                    else -> "Apply"
+                                },
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+
+            val winterFrostTheme = remember { Themes.byId(Themes.WINTER_FROST_ID) }
+            if (winterFrostTheme != null) {
+                val isFrostActive = resolvedNow.id == winterFrostTheme.id
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.56f),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (isFrostActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("theme_featured_frost_banner"),
+                ) {
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Box(modifier = Modifier.width(86.dp)) {
+                                ThemePreview(
+                                    t = winterFrostTheme,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(54.dp)
+                                        .clip(RoundedCornerShape(9.dp)),
+                                )
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = if (isBn) "❄️ উইন্টার ফ্রস্ট" else "❄️ Frost Wonderland",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = if (isBn) "বরফে হকি, ঘুড়ি, ক্যাম্প ও স্কেটিং" else "Ice Hockey, Kites, Camp & Skating",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            FilledTonalButton(
+                                onClick = {
+                                    if (autoMode != ThemeAutoSwitcher.Mode.OFF) {
+                                        ThemeAutoSwitcher.setMode(ctx, ThemeAutoSwitcher.Mode.OFF)
+                                    }
+                                    ThemeStore.setSelectedId(ctx, winterFrostTheme.id)
+                                    EmoBrainHub.triggerFestivalCheer(
+                                        themeId = winterFrostTheme.id,
+                                        isBn = isBn,
+                                        playChime = AssistantPrefs.emoVoiceSfxEnabled(ctx),
+                                    )
+                                    selected = winterFrostTheme.id
+                                    emoForm = ThemeStore.resolveActiveEmoForm(ctx)
+                                    refreshAutoStatus()
+                                    onChanged()
+                                },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("theme_featured_frost_apply"),
+                            ) {
+                                Text(
+                                    text = when {
+                                        isFrostActive && isBn -> "সক্রিয়"
+                                        isFrostActive -> "Active"
+                                        isBn -> "সেট করুন"
+                                        else -> "Apply"
+                                    },
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                        if (isFrostActive) {
+                            WinterFrostCardOverlay(
+                                darkCard = false,
+                                cornerRadius = 14.dp,
+                                modifier = Modifier.matchParentSize(),
+                            )
+                        }
+                    }
+                }
+            }
+
+            var themeFilter by remember { mutableIntStateOf(0) } // 0 = All, 1 = EMO, 2 = Classic, 3 = AI, 4 = BD Festivals
             val aiThemeCards = remember(savedAiThemes) { savedAiThemes.map { it.toKeyboardTheme() } }
             val aiById = remember(savedAiThemes) { savedAiThemes.associateBy { it.id } }
             val visibleThemes = remember(themeFilter, aiThemeCards) {
@@ -254,6 +428,7 @@ fun ThemePickerCard(
                     1 -> Themes.all.filter { Themes.isEmoThemeId(it.id) }
                     2 -> Themes.all.filter { !Themes.isEmoThemeId(it.id) }
                     3 -> aiThemeCards
+                    4 -> Themes.all.filter { Themes.isBangladeshFestivalThemeId(it.id) }
                     else -> Themes.all + aiThemeCards
                 }
             }
@@ -263,13 +438,18 @@ fun ThemePickerCard(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 val totalCount = Themes.all.size + aiThemeCards.size
+                val bdCount = Themes.BD_FESTIVAL_IDS.size
                 val labels = if (isBn) {
-                    listOf("সবগুলো ($totalCount)", "🤖 ইমো (৯)", "🎨 ক্লাসিক", "✨ AI (${aiThemeCards.size})")
+                    listOf("সবগুলো ($totalCount)", "🤖 ইমো (৯)", "🎨 ক্লাসিক", "✨ AI (${aiThemeCards.size})", "🇧🇩 উৎসব ($bdCount)")
                 } else {
-                    listOf("All ($totalCount)", "🤖 EMO (9)", "🎨 Classic", "✨ AI (${aiThemeCards.size})")
+                    listOf("All ($totalCount)", "🤖 EMO (9)", "🎨 Classic", "✨ AI (${aiThemeCards.size})", "🇧🇩 BD Festivals ($bdCount)")
                 }
                 labels.forEachIndexed { idx, label ->
-                    val tag = if (idx == 3) "theme_filter_ai" else "theme_filter_$idx"
+                    val tag = when (idx) {
+                        3 -> "theme_filter_ai"
+                        4 -> "theme_filter_bd_festivals"
+                        else -> "theme_filter_$idx"
+                    }
                     FilterChip(
                         selected = themeFilter == idx,
                         onClick = { themeFilter = idx },
@@ -364,6 +544,16 @@ fun ThemePickerCard(
                                                 ThemeStore.applyAiTheme(ctx, aiSpec)
                                             } else {
                                                 ThemeStore.setSelectedId(ctx, t.id)
+                                            }
+                                            if (Themes.isBangladeshFestivalThemeId(t.id) ||
+                                                Themes.isNova2027ThemeId(t.id) ||
+                                                Themes.isWinterFrostThemeId(t.id)
+                                            ) {
+                                                EmoBrainHub.triggerFestivalCheer(
+                                                    themeId = t.id,
+                                                    isBn = isBn,
+                                                    playChime = AssistantPrefs.emoVoiceSfxEnabled(ctx),
+                                                )
                                             }
                                             selected = t.id
                                             emoForm = ThemeStore.resolveActiveEmoForm(ctx)
@@ -1173,6 +1363,14 @@ fun ThemePickerCard(
                 }
             }
         }
+        if (Themes.isWinterFrostThemeId(resolvedNow.id)) {
+            WinterFrostCardOverlay(
+                darkCard = false,
+                cornerRadius = 20.dp,
+                modifier = Modifier.matchParentSize(),
+            )
+        }
+        }
     }
 }
 
@@ -1282,8 +1480,20 @@ private fun ThemeGridCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
+                    val cardTitle = when (theme.id) {
+                        Themes.WINTER_FROST_ID -> if (isBn) "উইন্টার ফ্রস্ট" else theme.name
+                        Themes.NOVA_2027_ID -> if (isBn) "২০২৭ হাইপারনোভা" else theme.name
+                        Themes.BANGLADESH_16DEC_ID -> if (isBn) "বিজয় ১৬ ডিসেম্বর" else theme.name
+                        Themes.BD_21FEB_ID -> if (isBn) "অমর একুশে ২১ ফেব্রুয়ারি" else theme.name
+                        Themes.BD_26MAR_ID -> if (isBn) "স্বাধীনতা ২৬ মার্চ" else theme.name
+                        Themes.BD_BOISHAKH_ID -> if (isBn) "পহেলা বৈশাখ" else theme.name
+                        Themes.BD_EID_ID -> if (isBn) "ঈদ মোবারক" else theme.name
+                        Themes.BD_PUJA_ID -> if (isBn) "শারদীয় দুর্গাপূজা" else theme.name
+                        Themes.BD_NOBANNO_ID -> if (isBn) "নবান্ন উৎসব" else theme.name
+                        else -> theme.name
+                    }
                     Text(
-                        text = "${theme.emoji} ${theme.name}",
+                        text = "${theme.emoji} $cardTitle",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                         color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
@@ -1364,6 +1574,15 @@ private fun ThemeGridCard(
 
 private fun themeStyleLabel(theme: KeyboardTheme, isBn: Boolean): String = when {
     theme.id == Themes.AUTO_ID -> if (isBn) "সিস্টেম অটো" else "System Auto"
+    theme.id == Themes.WINTER_FROST_ID -> if (isBn) "ফ্রস্ট রোলপ্লে • ৪ মোড" else "Frost Roleplay • 4 Modes"
+    theme.id == Themes.NOVA_2027_ID -> if (isBn) "২০২৭ প্রিজম ৩ডি" else "2027 Quantum Prism"
+    theme.id == Themes.BANGLADESH_16DEC_ID -> if (isBn) "১৬ ডিসেম্বর" else "16 Dec Bijoy"
+    theme.id == Themes.BD_21FEB_ID -> if (isBn) "২১শে ফেব্রুয়ারি" else "21 Feb Ekushey"
+    theme.id == Themes.BD_26MAR_ID -> if (isBn) "২৬শে মার্চ" else "26 Mar Freedom"
+    theme.id == Themes.BD_BOISHAKH_ID -> if (isBn) "বাংলা নববর্ষ" else "Bengali New Year"
+    theme.id == Themes.BD_EID_ID -> if (isBn) "ঈদ উৎসব" else "Eid Festival"
+    theme.id == Themes.BD_PUJA_ID -> if (isBn) "শারদীয় উৎসব" else "Sharodiyo Puja"
+    theme.id == Themes.BD_NOBANNO_ID -> if (isBn) "হেমন্ত উৎসব" else "Harvest Festival"
     Themes.isEmoThemeId(theme.id) -> if (isBn) "ইমো রোবট" else "EMO Pet"
     theme.usesLiveVideo -> if (isBn) "লাইভ ভিডিও" else "Live Video"
     theme.usesImage -> if (isBn) "নিজের ছবি" else "Custom Photo"
@@ -1437,6 +1656,14 @@ private fun ThemePreview(
 
         if (aiSpec != null) {
             AiWallpaperRenderer.drawMiniPattern(this, aiSpec)
+        } else if (Themes.isWinterFrostThemeId(t.id)) {
+            WinterFrostBackdropRenderer.drawMiniPreview(this)
+        } else if (Themes.isNova2027ThemeId(t.id)) {
+            Nova2027BackdropRenderer.drawMiniPreview(this)
+        } else if (Themes.isBangladeshVictoryThemeId(t.id)) {
+            VictoryDayBackdropRenderer.drawMiniPreview(this)
+        } else if (Themes.isBangladeshFestivalThemeId(t.id)) {
+            FestivalBackdropRenderer.drawMiniPreview(this, t.id)
         }
 
         if (previewEmoForm != null) {

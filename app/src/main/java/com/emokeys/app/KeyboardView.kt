@@ -54,6 +54,7 @@ class KeyboardView(context: Context) : View(context) {
         ASSISTANT,
         SECRET,
         AI_THEME,
+        AUTO_REPLY,
     }
 
     enum class PanelMode {
@@ -103,6 +104,7 @@ class KeyboardView(context: Context) : View(context) {
         fun onAiReplySelect(reply: String) {}
         fun onAiReplyDismiss() {}
         fun onAfkToggle() {}
+        fun onAfkLongPress() {}
         fun onKeyInteractionForAfk() {}
         fun onCoachFixAction(action: EmoKeyboardCoachHub.FixAction) {}
         fun onCoachDismiss() {}
@@ -247,7 +249,11 @@ class KeyboardView(context: Context) : View(context) {
     private var lastSeenRoamingOutside: Boolean = EmoBrainHub.isRoamingOutside
     private val imeScreenLoc = IntArray(2)
     private val emoHubListener: () -> Unit = {
-        if (Themes.isEmoThemeId(theme.id) && isAttachedToWindow) {
+        if ((Themes.isEmoThemeId(theme.id) ||
+                Themes.isBangladeshFestivalThemeId(theme.id) ||
+                Themes.isNova2027ThemeId(theme.id) ||
+                Themes.isWinterFrostThemeId(theme.id)) && isAttachedToWindow
+        ) {
             val curOutside = EmoBrainHub.isRoamingOutside
             if (curOutside != lastSeenRoamingOutside) {
                 lastSeenRoamingOutside = curOutside
@@ -301,6 +307,11 @@ class KeyboardView(context: Context) : View(context) {
     private var activeAiSpec: AiGeneratedTheme? = null
     private var previewAiOverride: AiGeneratedTheme? = null
     private val aiWallpaperRenderer = AiWallpaperRenderer(d)
+    private val victoryBackdropRenderer = VictoryDayBackdropRenderer(d)
+    private val festivalBackdropRenderer = FestivalBackdropRenderer(d)
+    private val nova2027BackdropRenderer = Nova2027BackdropRenderer(d)
+    private val winterFrostBackdropRenderer = WinterFrostBackdropRenderer(d)
+    private val victoryCheerBadgeRect = RectF()
 
     // Zero-allocation 4D typing-reactive shockwave ring buffer
     private val waveX = FloatArray(MAX_WAVES)
@@ -311,14 +322,19 @@ class KeyboardView(context: Context) : View(context) {
     private var frameTouchEnergy = 0f
 
     private fun recordTouchWave(x: Float, y: Float, nowMs: Long) {
-        val ai = activeAiSpec ?: return
-        val proc = ai.procedural
-        if (proc.dimensionMode != ThemeDimensionMode.DIM_4D &&
-            proc.dimensionMode != ThemeDimensionMode.GLOWING &&
-            proc.reactiveShockwaveStrength <= 0.05f &&
-            proc.layers.none { it.touchReactive }
-        ) {
-            return
+        val isCustomBackdropReactive = Themes.isNova2027ThemeId(theme.id) ||
+            Themes.isWinterFrostThemeId(theme.id) ||
+            Themes.isBangladeshFestivalThemeId(theme.id)
+        if (!isCustomBackdropReactive) {
+            val ai = activeAiSpec ?: return
+            val proc = ai.procedural
+            if (proc.dimensionMode != ThemeDimensionMode.DIM_4D &&
+                proc.dimensionMode != ThemeDimensionMode.GLOWING &&
+                proc.reactiveShockwaveStrength <= 0.05f &&
+                proc.layers.none { it.touchReactive }
+            ) {
+                return
+            }
         }
         waveX[waveSlot] = x
         waveY[waveSlot] = y
@@ -493,6 +509,8 @@ class KeyboardView(context: Context) : View(context) {
 
     fun stripExpandToggleRect(): RectF = RectF(expandToggleRect)
 
+    fun stripAfkToggleRect(): RectF = RectF(afkToggleRect)
+
     fun stripQuickActionRects(): Map<QuickAction, RectF> {
         val out = LinkedHashMap<QuickAction, RectF>(quickActionRects.size + 8)
         for ((k, v) in quickActionRects) out[k] = RectF(v)
@@ -564,6 +582,17 @@ class KeyboardView(context: Context) : View(context) {
         if (Themes.isEmoThemeId(theme.id)) {
             if (!isPassword) EmoBrainHub.clearPlayOverrides()
             emoAnimator.onMessageSent(isPassword)
+        } else if (!isPassword && (Themes.isBangladeshFestivalThemeId(theme.id) ||
+                Themes.isNova2027ThemeId(theme.id) ||
+                Themes.isWinterFrostThemeId(theme.id))
+        ) {
+            EmoBrainHub.triggerFestivalCheer(
+                themeId = theme.id,
+                isBn = AppLocale.isBangla(context),
+                playChime = false,
+                durationMs = 3_600L,
+            )
+            postInvalidateOnAnimation()
         }
     }
 
@@ -1134,23 +1163,31 @@ class KeyboardView(context: Context) : View(context) {
             expandToggleRect.setEmpty()
             composingRect.setEmpty()
             suggestionRects = emptyList()
+
+            var leftStart = outerPad
+            if (afkActive || afkErrorActive) {
+                val afkW = (if (totalW < 368f * d) 64f else 74f) * d
+                afkToggleRect.set(leftStart, top, leftStart + afkW, bottom)
+                leftStart += afkW + 4f * d
+            }
+
             val dismissW = 30f * d
-            val dismissLeft = (rightEdge - dismissW).coerceAtLeast(outerPad + 60f * d)
+            val dismissLeft = (rightEdge - dismissW).coerceAtLeast(leftStart + 52f * d)
             coachDismissRect.set(dismissLeft, top, rightEdge, bottom)
 
             val fixLabel = activeCoach.resolvedFixLabel(isBn)
-            var bannerRight = (dismissLeft - 4f * d).coerceAtLeast(outerPad + 48f * d)
+            var bannerRight = (dismissLeft - 4f * d).coerceAtLeast(leftStart + 44f * d)
             if (activeCoach.fixAction != EmoKeyboardCoachHub.FixAction.NONE && !fixLabel.isNullOrBlank()) {
                 stripTextPaint.textSize = 11.5f * fontD
                 stripTextPaint.typeface = Typeface.DEFAULT_BOLD
                 val fixW = (stripTextPaint.measureText(fixLabel) + 18f * d).coerceIn(54f * d, 92f * d)
-                val fixLeft = (bannerRight - fixW).coerceAtLeast(outerPad + 90f * d)
+                val fixLeft = (bannerRight - fixW).coerceAtLeast(leftStart + 82f * d)
                 coachFixRect.set(fixLeft, top, bannerRight, bottom)
-                bannerRight = (fixLeft - 4f * d).coerceAtLeast(outerPad + 48f * d)
+                bannerRight = (fixLeft - 4f * d).coerceAtLeast(leftStart + 44f * d)
             }
-            coachBannerRect.set(outerPad, top, bannerRight, bottom)
+            coachBannerRect.set(leftStart, top, bannerRight, bottom)
         } else {
-            // Clean Idle Strip: [^ / v Expand] + [Mic] + [✨AI] + [AFK] + প্রশস্ত Word Suggestion Pills
+            // Clean Idle Strip: [^ / v Expand] + [Mic] + [✨AI] + [🤖 ON/OFF Auto-Reply] + Suggestion Pills
             composingRect.setEmpty()
             val compact = totalW < 368f * d || showRecall
             var curX = afterToggleX
@@ -1160,19 +1197,20 @@ class KeyboardView(context: Context) : View(context) {
             curX += voiceW + 4f * d
 
             // ✨ AI Reply quick pill
-            val aiPillW = (if (compact) 40f else 46f) * d
+            val aiPillW = (if (compact) 40f else 44f) * d
             aiReplyBtnRect.set(curX, top, curX + aiPillW, bottom)
             curX += aiPillW + 4f * d
 
-            // One-tap AFK Auto-Reply pill (live phase or red retry state)
-            val afkText = formatAfkPillLabel(isBn)
+            // Prominent Auto-Reply Icon + ON/OFF Toggle Pill
+            val afkText = formatAfkStatusText(isBn)
             stripTextPaint.textSize = 11f * fontD
-            stripTextPaint.typeface = if (afkActive || afkErrorActive) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            stripTextPaint.typeface = Typeface.DEFAULT_BOLD
+            val iconReserved = 20f * d
+            val measuredW = stripTextPaint.measureText(afkText) + iconReserved + 14f * d
             val afkPillW = if (afkActive || afkErrorActive) {
-                val maxW = (if (compact) 74f else 88f) * d
-                (stripTextPaint.measureText(afkText) + 14f * d).coerceIn(48f * d, maxW)
+                measuredW.coerceIn(if (compact) 62f * d else 68f * d, if (compact) 86f * d else 98f * d)
             } else {
-                (if (compact) 36f else 40f) * d
+                measuredW.coerceIn(if (compact) 54f * d else 60f * d, 74f * d)
             }
             afkToggleRect.set(curX, top, curX + afkPillW, bottom)
             curX += afkPillW + 5f * d
@@ -1229,6 +1267,7 @@ class KeyboardView(context: Context) : View(context) {
                     emoActive = Themes.isEmoThemeId(theme.id) || AssistantListenerService.running,
                     hasClipboardOrNotes = false,
                     isBanglaUi = AppLocale.isBangla(context),
+                    afkActive = afkActive,
                 ),
                 pressedHit = activeDrawerPressedHit(),
                 drawTileIcon = ::drawDrawerTileIcon,
@@ -1246,8 +1285,12 @@ class KeyboardView(context: Context) : View(context) {
         } == true
         val emoRenderActive = (Themes.isEmoThemeId(theme.id) || activeAiSpec?.pairedEmoForm != null) &&
             !EmoBrainHub.isRoamingOutside
+        val festivalAnimating = Themes.isBangladeshFestivalThemeId(theme.id) ||
+            Themes.isNova2027ThemeId(theme.id) ||
+            Themes.isWinterFrostThemeId(theme.id)
         if ((drawerAnimating ||
                 emoRenderActive ||
+                festivalAnimating ||
                 aiWallpaperAnimating ||
                 activeCoachMessageForStrip() != null) &&
             isAttachedToWindow &&
@@ -1328,6 +1371,65 @@ class KeyboardView(context: Context) : View(context) {
             }
             return
         }
+        if ((Themes.isBangladeshFestivalThemeId(theme.id) ||
+                Themes.isNova2027ThemeId(theme.id) ||
+                Themes.isWinterFrostThemeId(theme.id)) && w > 0 && h > 0
+        ) {
+            val keyTopY = stripTopY + stripH
+            when {
+                Themes.isWinterFrostThemeId(theme.id) -> {
+                    winterFrostBackdropRenderer.draw(
+                        c = c,
+                        w = w,
+                        h = h,
+                        stripBottomY = keyTopY,
+                        nowMs = frameAnimMs,
+                        touchEnergy = frameTouchEnergy,
+                    )
+                }
+                Themes.isNova2027ThemeId(theme.id) -> {
+                    nova2027BackdropRenderer.draw(
+                        c = c,
+                        w = w,
+                        h = h,
+                        stripBottomY = keyTopY,
+                        nowMs = frameAnimMs,
+                        touchEnergy = frameTouchEnergy,
+                        waveX = waveX,
+                        waveY = waveY,
+                        waveStartMs = waveStartMs,
+                    )
+                }
+                Themes.isBangladeshVictoryThemeId(theme.id) -> {
+                    victoryBackdropRenderer.draw(
+                        c = c,
+                        w = w,
+                        h = h,
+                        stripBottomY = keyTopY,
+                        nowMs = frameAnimMs,
+                        touchEnergy = frameTouchEnergy,
+                    )
+                }
+                else -> {
+                    festivalBackdropRenderer.draw(
+                        c = c,
+                        themeId = theme.id,
+                        w = w,
+                        h = h,
+                        stripBottomY = keyTopY,
+                        nowMs = frameAnimMs,
+                        touchEnergy = frameTouchEnergy,
+                    )
+                }
+            }
+            if (!emoAnimator.privacyMode &&
+                !EmoBrainHub.isRoamingOutside &&
+                EmoBrainHub.isVictoryCheerActive(frameAnimMs)
+            ) {
+                drawVictoryCheerOverlay(c, w.toFloat(), keyTopY)
+            }
+            return
+        }
         c.drawColor(bgC)
         if (w <= 0 || h <= 0) return
 
@@ -1395,6 +1497,64 @@ class KeyboardView(context: Context) : View(context) {
         }
     }
 
+    private fun drawVictoryCheerOverlay(c: Canvas, w: Float, keyTopY: Float) {
+        val remMs = (EmoBrainHub.victoryCheerUntilMs - frameAnimMs).coerceAtLeast(0L)
+        if (remMs <= 0L) return
+        val fadeAlpha = ((remMs.coerceAtMost(550L) / 550f) * 235f).toInt().coerceIn(20, 235)
+        val speech = EmoBrainHub.victoryCheerSpeech.ifBlank { "${theme.emoji} ${theme.name}" }
+
+        stripTextPaint.typeface = Typeface.DEFAULT_BOLD
+        stripTextPaint.textSize = 11f * fontD
+        stripTextPaint.textAlign = Paint.Align.LEFT
+        val txtW = stripTextPaint.measureText(speech)
+        val iconSlot = 18f * d
+        val pillW = (iconSlot + txtW + 18f * d).coerceIn(90f * d, w * 0.68f)
+        val pillH = 22f * d
+        val rightEdge = w - 10f * d
+        val topEdge = keyTopY + 6f * d
+        victoryCheerBadgeRect.set(rightEdge - pillW, topEdge, rightEdge, topEdge + pillH)
+
+        paint.style = Paint.Style.FILL
+        paint.color = withAlpha(theme.bg, (fadeAlpha * 0.92f).toInt())
+        c.drawRoundRect(victoryCheerBadgeRect, 11f * d, 11f * d, paint)
+
+        strokePaint.color = withAlpha(theme.accent, fadeAlpha)
+        strokePaint.strokeWidth = 1.15f * d
+        c.drawRoundRect(victoryCheerBadgeRect, 11f * d, 11f * d, strokePaint)
+
+        // Mini happy EMO visor emblem with festival-harmonized pulsing glow
+        val pulse = 0.6f + 0.4f * sin((frameAnimMs % 900L) / 900f * (Math.PI.toFloat() * 2f))
+        val emoCx = victoryCheerBadgeRect.left + 12f * d
+        val emoCy = victoryCheerBadgeRect.centerY()
+        paint.color = withAlpha(theme.hint, (fadeAlpha * 0.45f * pulse).toInt().coerceIn(20, 140))
+        c.drawCircle(emoCx, emoCy, 8.2f * d, paint)
+        paint.color = withAlpha(0x0A1518, fadeAlpha)
+        c.drawRoundRect(
+            emoCx - 6.2f * d,
+            emoCy - 4.8f * d,
+            emoCx + 6.2f * d,
+            emoCy + 4.8f * d,
+            3.2f * d,
+            3.2f * d,
+            paint,
+        )
+        // Joyful ^ ^ eyes
+        strokePaint.color = withAlpha(theme.hint, fadeAlpha)
+        strokePaint.strokeWidth = 1.3f * d
+        c.drawLine(emoCx - 3.6f * d, emoCy + 0.5f * d, emoCx - 2.1f * d, emoCy - 1.3f * d, strokePaint)
+        c.drawLine(emoCx - 2.1f * d, emoCy - 1.3f * d, emoCx - 0.8f * d, emoCy + 0.5f * d, strokePaint)
+        c.drawLine(emoCx + 0.8f * d, emoCy + 0.5f * d, emoCx + 2.1f * d, emoCy - 1.3f * d, strokePaint)
+        c.drawLine(emoCx + 2.1f * d, emoCy - 1.3f * d, emoCx + 3.6f * d, emoCy + 0.5f * d, strokePaint)
+
+        val fm = stripTextPaint.fontMetrics
+        val textY = victoryCheerBadgeRect.centerY() - (fm.ascent + fm.descent) / 2f
+        val textX = emoCx + 10.5f * d
+        val availTextW = (victoryCheerBadgeRect.right - 8f * d - textX).coerceAtLeast(16f * d)
+        val clipped = TextUtils.ellipsize(speech, stripTextPaint, availTextW, TextUtils.TruncateAt.END).toString()
+        stripTextPaint.color = withAlpha(theme.text, fadeAlpha)
+        c.drawText(clipped, textX, textY, stripTextPaint)
+    }
+
     private fun isStripPressed(hit: StripHit): Boolean {
         for (i in 0 until ptrs.size()) {
             val p = ptrs.valueAt(i)
@@ -1403,13 +1563,66 @@ class KeyboardView(context: Context) : View(context) {
         return false
     }
 
-    private fun formatAfkPillLabel(isBn: Boolean): String = when {
-        afkErrorActive && afkPresetLabel.isNotBlank() -> afkPresetLabel
-        afkErrorActive -> if (isBn) "! AFK·রিট্রাই" else "! AFK·Retry"
-        afkActive && afkPresetLabel.isNotBlank() ->
-            if (afkPresetLabel.startsWith("●") || afkPresetLabel.startsWith("!")) afkPresetLabel else "●$afkPresetLabel"
-        afkActive -> "●AFK"
-        else -> "AFK"
+    private fun formatAfkStatusText(isBn: Boolean): String = when {
+        afkErrorActive -> if (isBn) "রিট্রাই" else "Retry"
+        afkActive && afkPresetLabel.isNotBlank() -> {
+            val clean = afkPresetLabel.removePrefix("●").trim()
+            if (clean.startsWith("Read") || clean.startsWith("পড়") ||
+                clean.startsWith("Typ") || clean.startsWith("ভাব") ||
+                clean.startsWith("Send") || clean.startsWith("পাঠ") ||
+                clean.endsWith("s")
+            ) clean else "ON"
+        }
+        afkActive -> "ON"
+        else -> "OFF"
+    }
+
+    private fun drawAfkTogglePill(c: Canvas, isBn: Boolean) {
+        if (afkToggleRect.isEmpty) return
+        val pressed = isStripPressed(StripHit.AfkToggle)
+        val afkOnEmerald = 0xFF22E58A.toInt()
+        val afkErrorRed = 0xFFFF5252.toInt()
+        paint.style = Paint.Style.FILL
+        paint.color = when {
+            pressed -> pressC
+            afkErrorActive -> withAlpha(afkErrorRed, 58)
+            afkActive -> withAlpha(afkOnEmerald, 48)
+            else -> actionBgC
+        }
+        c.drawRoundRect(afkToggleRect, 11f * d, 11f * d, paint)
+
+        strokePaint.color = when {
+            afkErrorActive -> afkErrorRed
+            afkActive -> afkOnEmerald
+            else -> withAlpha(accentC, 130)
+        }
+        strokePaint.strokeWidth = if (afkActive || afkErrorActive) 1.35f * d else 1.0f * d
+        c.drawRoundRect(afkToggleRect, 11f * d, 11f * d, strokePaint)
+
+        val fgColor = when {
+            afkErrorActive -> afkErrorRed
+            afkActive -> afkOnEmerald
+            else -> textC
+        }
+        val iconCx = afkToggleRect.left + 12f * d
+        val iconCy = afkToggleRect.centerY()
+        drawAutoReplyIcon(c, iconCx, iconCy, fgColor, 0.72f, active = afkActive)
+
+        val label = formatAfkStatusText(isBn)
+        val textRect = RectF(
+            afkToggleRect.left + 19f * d,
+            afkToggleRect.top,
+            afkToggleRect.right - 2f * d,
+            afkToggleRect.bottom
+        )
+        drawFittedPillText(
+            c = c,
+            text = label,
+            rect = textRect,
+            color = fgColor,
+            bold = true,
+            preferredSp = 10.5f
+        )
     }
 
     internal fun activeCoachMessageForStrip(nowMs: Long = System.currentTimeMillis()): EmoKeyboardCoachHub.EmoCoachMessage? {
@@ -1629,6 +1842,7 @@ class KeyboardView(context: Context) : View(context) {
 
         // ১.৭) EMO Live Coach Subtitle Ticker + Tap-to-Fix Banner
         if (activeCoach != null && !coachBannerRect.isEmpty) {
+            drawAfkTogglePill(c, isBn)
             drawCoachStripBanner(c, activeCoach, coachNowMs, isBn)
             if (!emoRecallRect.isEmpty) {
                 val pressed = isStripPressed(StripHit.EmoRecall)
@@ -1647,7 +1861,8 @@ class KeyboardView(context: Context) : View(context) {
         for ((action, rect) in quickActionRects) {
             val pressed = isStripPressed(StripHit.Action(action))
             val isActiveMode = (action == QuickAction.TEXT_EDIT && panelMode == PanelMode.TEXT_EDIT) ||
-                (action == QuickAction.NUMPAD && panelMode == PanelMode.NUMBER_PAD)
+                (action == QuickAction.NUMPAD && panelMode == PanelMode.NUMBER_PAD) ||
+                (action == QuickAction.AUTO_REPLY && afkActive)
             paint.style = Paint.Style.FILL
             paint.color = when {
                 pressed -> pressC
@@ -1675,6 +1890,7 @@ class KeyboardView(context: Context) : View(context) {
                 QuickAction.ASSISTANT -> drawAssistantIcon(c, cx, cy, fg, stripScale)
                 QuickAction.SECRET -> drawLockIcon(c, cx, cy, fg, stripScale)
                 QuickAction.AI_THEME -> drawAiThemeIcon(c, cx, cy, fg, stripScale)
+                QuickAction.AUTO_REPLY -> drawAutoReplyIcon(c, cx, cy, fg, stripScale, active = afkActive)
             }
         }
 
@@ -1697,40 +1913,7 @@ class KeyboardView(context: Context) : View(context) {
             )
         }
 
-        if (!afkToggleRect.isEmpty) {
-            val pressed = isStripPressed(StripHit.AfkToggle)
-            val afkAmber = 0xFFFFC857.toInt()
-            val afkErrorRed = 0xFFFF5252.toInt()
-            paint.style = Paint.Style.FILL
-            paint.color = when {
-                pressed -> pressC
-                afkErrorActive -> withAlpha(afkErrorRed, 58)
-                afkActive -> withAlpha(afkAmber, 58)
-                else -> actionBgC
-            }
-            c.drawRoundRect(afkToggleRect, 11f * d, 11f * d, paint)
-            strokePaint.color = when {
-                afkErrorActive -> afkErrorRed
-                afkActive -> afkAmber
-                else -> pillStrokeC
-            }
-            strokePaint.strokeWidth = if (afkActive || afkErrorActive) 1.25f * d else 0.8f * d
-            c.drawRoundRect(afkToggleRect, 11f * d, 11f * d, strokePaint)
-            val afkText = formatAfkPillLabel(isBn)
-            val afkColor = when {
-                afkErrorActive -> afkErrorRed
-                afkActive -> afkAmber
-                else -> hintC
-            }
-            drawFittedPillText(
-                c = c,
-                text = afkText,
-                rect = afkToggleRect,
-                color = afkColor,
-                bold = afkActive || afkErrorActive,
-                preferredSp = 11f
-            )
-        }
+        drawAfkTogglePill(c, isBn)
 
         // ৩) Suggestion Word Pills
         for (i in suggestionRects.indices) {
@@ -2611,6 +2794,44 @@ class KeyboardView(context: Context) : View(context) {
         c.drawPath(path, iconPaint)
     }
 
+    /** স্ট্রিপ ও ড্রয়ারের Auto-Reply আইকন: রাউন্ডেড চ্যাট বাবল + ভেতরে ফাস্ট বোল্ট + অ্যাক্টিভ ডট। */
+    private fun drawAutoReplyIcon(
+        c: Canvas,
+        cx: Float,
+        cy: Float,
+        color: Int,
+        scale: Float = 1f,
+        active: Boolean = false,
+    ) {
+        val s = 8.4f * d * scale
+        iconPaint.color = color
+        iconPaint.strokeWidth = 1.6f * d
+        iconPaint.style = Paint.Style.STROKE
+        c.drawRoundRect(cx - s * 0.92f, cy - s * 0.78f, cx + s * 0.92f, cy + s * 0.56f, 2.8f * d, 2.8f * d, iconPaint)
+        // Speech tail
+        path.reset()
+        path.moveTo(cx - s * 0.42f, cy + s * 0.56f)
+        path.lineTo(cx - s * 0.64f, cy + s * 0.95f)
+        path.lineTo(cx - s * 0.08f, cy + s * 0.56f)
+        c.drawPath(path, iconPaint)
+        // Inner lightning bolt signifying instant auto-reply
+        path.reset()
+        path.moveTo(cx + s * 0.08f, cy - s * 0.46f)
+        path.lineTo(cx - s * 0.24f, cy - s * 0.02f)
+        path.lineTo(cx + s * 0.04f, cy - s * 0.02f)
+        path.lineTo(cx - s * 0.08f, cy + s * 0.34f)
+        path.lineTo(cx + s * 0.28f, cy - s * 0.14f)
+        path.lineTo(cx - s * 0.02f, cy - s * 0.14f)
+        path.close()
+        iconPaint.style = Paint.Style.FILL
+        c.drawPath(path, iconPaint)
+        if (active) {
+            paint.style = Paint.Style.FILL
+            paint.color = 0xFF22E58A.toInt()
+            c.drawCircle(cx + s * 0.85f, cy - s * 0.72f, 2.2f * d * scale, paint)
+        }
+    }
+
     /** স্ট্রিপের ডানে থাকা ছোট EMO Return আইকন: মিনি রোবট মাথা + ভেতরে ডাকের তীর। */
     private fun drawEmoRecallIcon(c: Canvas, cx: Float, cy: Float, color: Int) {
         val s = 7.8f * d
@@ -2981,6 +3202,8 @@ class KeyboardView(context: Context) : View(context) {
                 scheduleStripLong(p, hit.index)
             } else if (hit == StripHit.ExpandToggle) {
                 scheduleExpandLong(p)
+            } else if (hit == StripHit.AfkToggle) {
+                scheduleAfkLong(p)
             }
             invalidate()
             return
@@ -3199,6 +3422,7 @@ class KeyboardView(context: Context) : View(context) {
                                 setToolDrawerExpanded(false, animate = false)
                                 listener?.onAiThemeStudio()
                             }
+                            QuickAction.AUTO_REPLY -> listener?.onAfkToggle()
                         }
                     }
                 }
@@ -3225,6 +3449,18 @@ class KeyboardView(context: Context) : View(context) {
         }
         p.runnable = r
         handler.postDelayed(r, 420L)
+    }
+
+    private fun scheduleAfkLong(p: Ptr) {
+        val r = Runnable {
+            p.consumed = true
+            p.stripHit = null
+            listener?.onFeedback()
+            listener?.onAfkLongPress()
+            invalidate()
+        }
+        p.runnable = r
+        handler.postDelayed(r, 450L)
     }
 
     private fun scheduleStripLong(p: Ptr, wordIndex: Int) {
@@ -3437,6 +3673,7 @@ class KeyboardView(context: Context) : View(context) {
             KeyboardToolDrawerRenderer.ToolItemId.NUMPAD -> drawNumPadIcon(c, cx, cy, color, s)
             KeyboardToolDrawerRenderer.ToolItemId.TRANSLATE -> drawTranslateIcon(c, cx, cy, color, s)
             KeyboardToolDrawerRenderer.ToolItemId.ASSISTANT -> drawAssistantIcon(c, cx, cy, color, s)
+            KeyboardToolDrawerRenderer.ToolItemId.AUTO_REPLY -> drawAutoReplyIcon(c, cx, cy, color, s, active = afkActive)
             KeyboardToolDrawerRenderer.ToolItemId.SECRET -> drawLockIcon(c, cx, cy, color, s)
             KeyboardToolDrawerRenderer.ToolItemId.AI_THEME -> drawAiThemeIcon(c, cx, cy, color, s)
             KeyboardToolDrawerRenderer.ToolItemId.STYLE_SWITCH -> toolDrawer.drawStyleSwitchGlyph(c, cx, cy, color, s)
@@ -3476,6 +3713,10 @@ class KeyboardView(context: Context) : View(context) {
                         if (closeOverlay) setToolDrawerExpanded(false)
                         listener?.onAssistant()
                     }
+                    KeyboardToolDrawerRenderer.ToolItemId.AUTO_REPLY -> {
+                        if (closeOverlay) setToolDrawerExpanded(false)
+                        listener?.onAfkToggle()
+                    }
                     KeyboardToolDrawerRenderer.ToolItemId.SECRET -> {
                         if (closeOverlay) setToolDrawerExpanded(false)
                         listener?.onSecretToggle()
@@ -3497,6 +3738,7 @@ class KeyboardView(context: Context) : View(context) {
         KeyboardToolDrawerRenderer.ToolItemId.NUMPAD -> QuickAction.NUMPAD
         KeyboardToolDrawerRenderer.ToolItemId.TRANSLATE -> QuickAction.TRANSLATE
         KeyboardToolDrawerRenderer.ToolItemId.ASSISTANT -> QuickAction.ASSISTANT
+        KeyboardToolDrawerRenderer.ToolItemId.AUTO_REPLY -> QuickAction.AUTO_REPLY
         KeyboardToolDrawerRenderer.ToolItemId.SECRET -> QuickAction.SECRET
         KeyboardToolDrawerRenderer.ToolItemId.AI_THEME -> QuickAction.AI_THEME
         KeyboardToolDrawerRenderer.ToolItemId.STYLE_SWITCH -> null

@@ -22,6 +22,13 @@ class BodyTiltFilter {
     private var smoothX = 0f
     private var smoothY = 0f
     private var smoothZ = 9.8f
+    private var lastRawRoll = 0f
+    private var lastRawPitch = 35f
+
+    var pitchZeroOffsetDeg: Float = 35f
+        private set
+    var rollZeroOffsetDeg: Float = 0f
+        private set
 
     var pitchDeg: Float = 0f
         private set
@@ -48,17 +55,32 @@ class BodyTiltFilter {
         gravityZ = smoothZ
 
         // Portrait হাতে ধরা অবস্থায় বাম-ডান টিল্টে rollDeg এবং সামনে-পেছনে হেলে পড়লে pitchDeg
-        val rawRoll = (atan2(-smoothX.toDouble(), sqrt((smoothY * smoothY + smoothZ * smoothZ).toDouble())) * 180.0 / PI).toFloat()
-        val rawPitch = (atan2(smoothY.toDouble(), smoothZ.toDouble()) * 180.0 / PI).toFloat() - 35f
+        lastRawRoll = (atan2(-smoothX.toDouble(), sqrt((smoothY * smoothY + smoothZ * smoothZ).toDouble())) * 180.0 / PI).toFloat()
+        lastRawPitch = (atan2(smoothY.toDouble(), smoothZ.toDouble()) * 180.0 / PI).toFloat()
 
-        rollDeg = rawRoll.coerceIn(-24f, 24f)
-        pitchDeg = rawPitch.coerceIn(-24f, 24f)
+        rollDeg = (lastRawRoll - rollZeroOffsetDeg).coerceIn(-24f, 24f)
+        pitchDeg = (lastRawPitch - pitchZeroOffsetDeg).coerceIn(-24f, 24f)
         gazeX = (rollDeg / 20f).coerceIn(-1f, 1f)
         gazeY = (pitchDeg / 20f).coerceIn(-1f, 1f)
     }
 
+    fun calibrateNeutral() {
+        rollZeroOffsetDeg = lastRawRoll
+        pitchZeroOffsetDeg = lastRawPitch
+        rollDeg = 0f
+        pitchDeg = 0f
+        gazeX = 0f
+        gazeY = 0f
+    }
+
+    fun resetCalibration() {
+        rollZeroOffsetDeg = 0f
+        pitchZeroOffsetDeg = 35f
+    }
+
     fun reset() {
         smoothX = 0f; smoothY = 0f; smoothZ = 9.8f
+        lastRawRoll = 0f; lastRawPitch = pitchZeroOffsetDeg
         pitchDeg = 0f; rollDeg = 0f; gazeX = 0f; gazeY = 0f
     }
 }
@@ -88,12 +110,21 @@ class DropAndShakeDetector {
     private var isCurrentlyFaceDown = false
     private var lowPassZ = 9.8f
 
-    fun onAccelerometerSample(ax: Float, ay: Float, az: Float, nowMs: Long): List<Output> {
+    fun onAccelerometerSample(
+        ax: Float,
+        ay: Float,
+        az: Float,
+        nowMs: Long,
+        sensitivityScale: Float = 1f,
+    ): List<Output> {
         val out = ArrayList<Output>(2)
         val mag = sqrt(ax * ax + ay * ay + az * az)
+        val scale = sensitivityScale.coerceIn(0.6f, 1.6f)
+        val freeFallMag = (FREE_FALL_MAG * (0.85f + 0.15f * scale)).coerceAtMost(3.1f)
+        val shakeMag = SHAKE_MAG / scale
 
         // ১) ফ্রি-ফল (মুক্ত পতন): ওজনশূন্যতা < 2.4 m/s^2 কমপক্ষে 120ms ধরে থাকলে
-        if (mag < FREE_FALL_MAG) {
+        if (mag < freeFallMag) {
             if (freeFallStartedMs < 0L) freeFallStartedMs = nowMs
             if (!freeFallEmitted && nowMs - freeFallStartedMs >= FREE_FALL_MIN_MS) {
                 freeFallEmitted = true
@@ -124,8 +155,8 @@ class DropAndShakeDetector {
             return out
         }
 
-        // ৩) ঝাঁকি (Shake): 17.5..27.4 m/s^2 এবং ফ্রি-ফলে না থাকলে
-        if (mag >= SHAKE_MAG && !withinRecentFall(nowMs) && nowMs - lastShakeMs >= SHAKE_COOLDOWN_MS) {
+        // ৩) ঝাঁকি (Shake): 17.2..27.4 m/s^2 (scaled by sensitivity) এবং ফ্রি-ফলে না থাকলে
+        if (mag >= shakeMag && !withinRecentFall(nowMs) && nowMs - lastShakeMs >= SHAKE_COOLDOWN_MS) {
             lastShakeMs = nowMs
             shakeTimestamps.addLast(nowMs)
             while (shakeTimestamps.isNotEmpty() && nowMs - shakeTimestamps.first() > DIZZY_SHAKE_WINDOW_MS) {
@@ -230,8 +261,98 @@ class CompassSpinTracker {
 }
 
 /**
- * ফোনের ফিজিক্যাল হার্ডওয়্যার সেন্সর (Accelerometer, Magnetometer, Proximity, Light, Battery)
- * এবং EmoBrainHub-কে সংযুক্ত করে। শুধু ফোরগ্রাউন্ড স্ক্রিন খোলা থাকলেই চালু থাকে।
+ * জাইরোস্কোপ, লিনিয়ার অ্যাক্সেলেরেশন ও হাঁটার ছন্দ (Step/Stride) বিশুদ্ধভাবে ডিটেক্ট করে।
+ */
+class StrideAndGyroDetector {
+    sealed class Output {
+        data object GyroTwist : Output()
+        data object LinearBump : Output()
+        data object StepStride : Output()
+    }
+
+    var lastGyroRadSec: Float = 0f
+        private set
+    var lastLinearMag: Float = 0f
+        private set
+
+    private var lastGyroTwistMs = -10_000L
+    private var lastLinearBumpMs = -10_000L
+    private var lastStepEmitMs = -10_000L
+    private var lastCandidatePeakMs = -10_000L
+
+    fun onGyroSample(
+        gx: Float,
+        gy: Float,
+        gz: Float,
+        nowMs: Long,
+        sensitivityScale: Float = 1f,
+    ): List<Output> {
+        val omega = sqrt(gx * gx + gy * gy + gz * gz)
+        lastGyroRadSec = omega
+        val scale = sensitivityScale.coerceIn(0.6f, 1.6f)
+        val threshold = GYRO_TWIST_RAD_S / scale
+        if (omega >= threshold && nowMs - lastGyroTwistMs >= GYRO_COOLDOWN_MS) {
+            lastGyroTwistMs = nowMs
+            return listOf(Output.GyroTwist)
+        }
+        return emptyList()
+    }
+
+    fun onLinearAccelSample(
+        lx: Float,
+        ly: Float,
+        lz: Float,
+        nowMs: Long,
+        sensitivityScale: Float = 1f,
+    ): List<Output> {
+        val out = ArrayList<Output>(2)
+        val mag = sqrt(lx * lx + ly * ly + lz * lz)
+        lastLinearMag = mag
+        val scale = sensitivityScale.coerceIn(0.6f, 1.6f)
+
+        val bumpThreshold = LINEAR_BUMP_MAG / scale
+        if (mag >= bumpThreshold && nowMs - lastLinearBumpMs >= BUMP_COOLDOWN_MS) {
+            lastLinearBumpMs = nowMs
+            out.add(Output.LinearBump)
+        }
+
+        // Synthetic walking cadence peak detector (1.7..8.2 m/s^2, 280..950ms spacing)
+        val minStrideMag = 1.75f / scale
+        if (mag in minStrideMag..8.2f && nowMs - lastStepEmitMs >= STEP_COOLDOWN_MS) {
+            val delta = nowMs - lastCandidatePeakMs
+            lastCandidatePeakMs = nowMs
+            if (delta in 260L..950L) {
+                lastStepEmitMs = nowMs
+                out.add(Output.StepStride)
+            }
+        }
+        return out
+    }
+
+    fun onHardwareStepDetected(nowMs: Long): Output? {
+        if (nowMs - lastStepEmitMs < 240L) return null
+        lastStepEmitMs = nowMs
+        return Output.StepStride
+    }
+
+    fun reset() {
+        lastGyroRadSec = 0f
+        lastLinearMag = 0f
+        lastCandidatePeakMs = -10_000L
+    }
+
+    companion object {
+        private const val GYRO_TWIST_RAD_S = 5.4f
+        private const val GYRO_COOLDOWN_MS = 1800L
+        private const val LINEAR_BUMP_MAG = 9.5f
+        private const val BUMP_COOLDOWN_MS = 1600L
+        private const val STEP_COOLDOWN_MS = 320L
+    }
+}
+
+/**
+ * ফোনের ফিজিক্যাল হার্ডওয়্যার সেন্সর (Accelerometer, Magnetometer, Gyroscope, Linear Accel,
+ * Step Detector, Proximity, Light, Battery) এবং EmoBrainHub-কে সংযুক্ত করে।
  */
 class EmoBodySensorController(context: Context) : SensorEventListener {
 
@@ -240,11 +361,24 @@ class EmoBodySensorController(context: Context) : SensorEventListener {
 
     private val accelSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
     private val magSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD)
+    private val gyroSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
+    private val linearSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION)
+    private val stepSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR)
     private val proxSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_PROXIMITY)
     private val lightSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_LIGHT)
 
+    private val hardwareMask: Int =
+        (if (accelSensor != null) EmoBodyState.HW_ACCEL else 0) or
+            (if (magSensor != null) EmoBodyState.HW_MAG else 0) or
+            (if (gyroSensor != null) EmoBodyState.HW_GYRO else 0) or
+            (if (linearSensor != null) EmoBodyState.HW_LINEAR else 0) or
+            (if (stepSensor != null) EmoBodyState.HW_STEP else 0) or
+            (if (proxSensor != null) EmoBodyState.HW_PROX else 0) or
+            (if (lightSensor != null) EmoBodyState.HW_LIGHT else 0)
+
     private val tiltFilter = BodyTiltFilter()
     private val dropShake = DropAndShakeDetector()
+    private val strideGyro = StrideAndGyroDetector()
     private val compassSpin = CompassSpinTracker()
 
     private val accelVec = FloatArray(3)
@@ -254,6 +388,7 @@ class EmoBodySensorController(context: Context) : SensorEventListener {
     private var hasMag = false
 
     private var running = false
+    private var sensitivity: SensorSensitivity = SensorSensitivity.BALANCED
     private var lastUiSyncMs = 0L
     private var lastLightReactionMs = 0L
     private var isDarkState = false
@@ -290,13 +425,42 @@ class EmoBodySensorController(context: Context) : SensorEventListener {
         }
     }
 
+    fun calibrateNeutral() {
+        tiltFilter.calibrateNeutral()
+        EmoBrainHub.updateBody {
+            it.copy(
+                pitchDeg = 0f,
+                rollDeg = 0f,
+                tiltGazeX = 0f,
+                tiltGazeY = 0f,
+                pitchZeroOffsetDeg = tiltFilter.pitchZeroOffsetDeg,
+                rollZeroOffsetDeg = tiltFilter.rollZeroOffsetDeg,
+            )
+        }
+    }
+
+    fun setSensitivity(next: SensorSensitivity) {
+        sensitivity = next
+        EmoBrainHub.updateBody { it.copy(sensitivity = next) }
+    }
+
+    fun cycleSensitivity(): SensorSensitivity {
+        val next = sensitivity.next()
+        setSensitivity(next)
+        return next
+    }
+
     fun start() {
         if (running) return
         running = true
         tiltFilter.reset()
+        strideGyro.reset()
         compassSpin.reset()
         accelSensor?.let { sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
         magSensor?.let { sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
+        gyroSensor?.let { sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
+        linearSensor?.let { sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
+        stepSensor?.let { sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL) }
         proxSensor?.let { sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL) }
         lightSensor?.let { sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
 
@@ -305,7 +469,15 @@ class EmoBodySensorController(context: Context) : SensorEventListener {
             batteryRegistered = true
         }
 
-        EmoBrainHub.updateBody { it.copy(sensorsLive = true) }
+        EmoBrainHub.updateBody {
+            it.copy(
+                sensorsLive = true,
+                sensitivity = sensitivity,
+                activeHardwareMask = hardwareMask,
+                pitchZeroOffsetDeg = tiltFilter.pitchZeroOffsetDeg,
+                rollZeroOffsetDeg = tiltFilter.rollZeroOffsetDeg,
+            )
+        }
     }
 
     fun stop() {
@@ -317,13 +489,24 @@ class EmoBodySensorController(context: Context) : SensorEventListener {
             batteryRegistered = false
         }
         EmoBrainHub.updateBody {
-            it.copy(sensorsLive = false, isNearEar = false, pitchDeg = 0f, rollDeg = 0f, tiltGazeX = 0f, tiltGazeY = 0f)
+            it.copy(
+                sensorsLive = false,
+                isNearEar = false,
+                isWalking = false,
+                gyroRadSec = 0f,
+                linearAccelMag = 0f,
+                pitchDeg = 0f,
+                rollDeg = 0f,
+                tiltGazeX = 0f,
+                tiltGazeY = 0f,
+            )
         }
     }
 
     override fun onSensorChanged(event: SensorEvent) {
         if (!running) return
         val now = System.currentTimeMillis()
+        val scale = sensitivity.scale
         when (event.sensor.type) {
             Sensor.TYPE_ACCELEROMETER -> {
                 val ax = event.values[0]
@@ -332,7 +515,7 @@ class EmoBodySensorController(context: Context) : SensorEventListener {
                 accelVec[0] = ax; accelVec[1] = ay; accelVec[2] = az
                 tiltFilter.update(ax, ay, az)
 
-                val outputs = dropShake.onAccelerometerSample(ax, ay, az, now)
+                val outputs = dropShake.onAccelerometerSample(ax, ay, az, now, scale)
                 for (o in outputs) {
                     when (o) {
                         DropAndShakeDetector.Output.FreeFall ->
@@ -372,6 +555,7 @@ class EmoBodySensorController(context: Context) : SensorEventListener {
                     lastUiSyncMs = now
                     val card = EmoBodyState.cardinalFromAzimuth(currentAzimuth)
                     EmoBrainHub.updateBody {
+                        val stillWalking = it.isWalking && (now - it.lastStepAtMs <= 2_200L)
                         it.copy(
                             sensorsLive = true,
                             pitchDeg = tiltFilter.pitchDeg,
@@ -380,6 +564,10 @@ class EmoBodySensorController(context: Context) : SensorEventListener {
                             tiltGazeY = tiltFilter.gazeY,
                             azimuthDeg = currentAzimuth,
                             compassLabel = card,
+                            gyroRadSec = strideGyro.lastGyroRadSec,
+                            linearAccelMag = strideGyro.lastLinearMag,
+                            isWalking = stillWalking,
+                            activeHardwareMask = hardwareMask,
                         )
                     }
                 }
@@ -390,6 +578,46 @@ class EmoBodySensorController(context: Context) : SensorEventListener {
                 magVec[1] = event.values[1]
                 magVec[2] = event.values[2]
                 hasMag = true
+            }
+
+            Sensor.TYPE_GYROSCOPE -> {
+                val outputs = strideGyro.onGyroSample(
+                    event.values[0],
+                    event.values[1],
+                    event.values[2],
+                    now,
+                    scale,
+                )
+                for (o in outputs) {
+                    if (o == StrideAndGyroDetector.Output.GyroTwist) {
+                        EmoBrainHub.handleEvent(RobotEvent.GyroTwist)
+                    }
+                }
+            }
+
+            Sensor.TYPE_LINEAR_ACCELERATION -> {
+                val outputs = strideGyro.onLinearAccelSample(
+                    event.values[0],
+                    event.values[1],
+                    event.values[2],
+                    now,
+                    scale,
+                )
+                for (o in outputs) {
+                    when (o) {
+                        StrideAndGyroDetector.Output.LinearBump ->
+                            EmoBrainHub.handleEvent(RobotEvent.LinearBump)
+                        StrideAndGyroDetector.Output.StepStride ->
+                            EmoBrainHub.handleEvent(RobotEvent.StepStride)
+                        else -> Unit
+                    }
+                }
+            }
+
+            Sensor.TYPE_STEP_DETECTOR -> {
+                if (strideGyro.onHardwareStepDetected(now) != null) {
+                    EmoBrainHub.handleEvent(RobotEvent.StepStride)
+                }
             }
 
             Sensor.TYPE_PROXIMITY -> {
@@ -618,6 +846,37 @@ class EmoLiveReactor(context: Context) {
             }
             RobotEvent.KeywordShock -> {
                 voice.react(EmoEventReaction(EmoTone.CURIOUS_BLIP, null), soft)
+            }
+            RobotEvent.GyroTwist -> {
+                voice.react(EmoEventReaction(EmoTone.DIZZY_WARBLE, null), soft)
+                EmoHaptics.dizzyBuzz(appCtx)
+            }
+            RobotEvent.LinearBump -> {
+                voice.react(EmoEventReaction(EmoTone.CURIOUS_BLIP, null), soft)
+                EmoHaptics.tapPulse(appCtx)
+            }
+            RobotEvent.StepStride -> {
+                EmoHaptics.tapPulse(appCtx)
+            }
+            is RobotEvent.BodyZoneTouch -> {
+                when (event.zone) {
+                    BodyTouchZone.HEAD -> {
+                        voice.react(EmoEventReaction(EmoTone.PURR_WARM, null), soft)
+                        EmoHaptics.purr(appCtx)
+                    }
+                    BodyTouchZone.CHEEK, BodyTouchZone.BELLY -> {
+                        voice.react(EmoEventReaction(EmoTone.CUTE_GIGGLE, null), soft)
+                        EmoHaptics.heartbeat(appCtx)
+                    }
+                    BodyTouchZone.FEET -> {
+                        voice.react(EmoEventReaction(EmoTone.HAPPY_CHIRP, null), soft)
+                        EmoHaptics.tapPulse(appCtx)
+                    }
+                    BodyTouchZone.VISOR, BodyTouchZone.NONE -> {
+                        voice.react(EmoEventReaction(EmoTone.SHY_CHIRP, null), soft)
+                        EmoHaptics.tapPulse(appCtx)
+                    }
+                }
             }
             else -> Unit
         }

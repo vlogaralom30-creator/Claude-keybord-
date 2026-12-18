@@ -632,10 +632,12 @@ private fun HeroCompanionCard(
       .fillMaxWidth()
       .clip(RoundedCornerShape(24.dp))
       .background(gradient)
-      .padding(18.dp)
       .testTag("hero_companion_card"),
   ) {
     Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(18.dp),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -728,6 +730,13 @@ private fun HeroCompanionCard(
           }
         }
       }
+    }
+    if (Themes.isWinterFrostThemeId(appearance.activeThemeId)) {
+      WinterFrostCardOverlay(
+        darkCard = true,
+        cornerRadius = 24.dp,
+        modifier = Modifier.matchParentSize(),
+      )
     }
   }
 }

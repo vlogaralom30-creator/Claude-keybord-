@@ -35,6 +35,39 @@ enum class EmoProp(
     fun label(isBn: Boolean = com.emokeys.app.AppLocale.isCurrentBangla): String = if (isBn) titleBn else titleEn
 }
 
+enum class BodyTouchZone(
+    val titleBn: String,
+    val titleEn: String,
+    val badge: String,
+) {
+    NONE("নেই", "None", "✨"),
+    HEAD("মাথা", "Head", "👑"),
+    VISOR("চোখ/মুখ", "Visor", "👀"),
+    CHEEK("গাল", "Cheek", "🌸"),
+    BELLY("পেট", "Belly", "🤗"),
+    FEET("পা", "Feet", "🐾");
+
+    fun label(isBn: Boolean = com.emokeys.app.AppLocale.isCurrentBangla): String = if (isBn) titleBn else titleEn
+}
+
+enum class SensorSensitivity(
+    val titleBn: String,
+    val titleEn: String,
+    val scale: Float,
+) {
+    LOW("ধীর", "Low", 0.72f),
+    BALANCED("নরমাল", "Normal", 1.0f),
+    HYPER("হাইপার", "Hyper", 1.38f);
+
+    fun label(isBn: Boolean = com.emokeys.app.AppLocale.isCurrentBangla): String = if (isBn) titleBn else titleEn
+
+    fun next(): SensorSensitivity = when (this) {
+        LOW -> BALANCED
+        BALANCED -> HYPER
+        HYPER -> LOW
+    }
+}
+
 /**
  * ফোনের রিয়েল-টাইম বডি সেন্সর ও ইন্দ্রিয় অবস্থা।
  */
@@ -58,6 +91,17 @@ data class EmoBodyState(
     val lastEffect: BodyEffect = BodyEffect.NONE,
     val lastEffectAtMs: Long = 0L,
     val activeProp: EmoProp = EmoProp.NONE,
+    val gyroRadSec: Float = 0f,
+    val linearAccelMag: Float = 0f,
+    val stepCountSession: Int = 0,
+    val isWalking: Boolean = false,
+    val lastStepAtMs: Long = 0L,
+    val lastTouchZone: BodyTouchZone = BodyTouchZone.NONE,
+    val lastTouchAtMs: Long = 0L,
+    val sensitivity: SensorSensitivity = SensorSensitivity.BALANCED,
+    val pitchZeroOffsetDeg: Float = 35f,
+    val rollZeroOffsetDeg: Float = 0f,
+    val activeHardwareMask: Int = 0,
 ) {
     fun combinedGazeX(): Float =
         (if (cameraEyesActive && faceDetected) camGazeX * 0.85f + tiltGazeX * 0.15f else tiltGazeX)
@@ -67,7 +111,22 @@ data class EmoBodyState(
         (if (cameraEyesActive && faceDetected) camGazeY * 0.85f + tiltGazeY * 0.15f else tiltGazeY)
             .coerceIn(-1f, 1f)
 
+    fun lightEnvLabel(isBn: Boolean = com.emokeys.app.AppLocale.isCurrentBangla): String = when {
+        lux < 6f -> if (isBn) "অন্ধকার" else "Dark"
+        lux < 70f -> if (isBn) "মৃদু" else "Dim"
+        lux < 500f -> if (isBn) "উজ্জ্বল" else "Bright"
+        else -> if (isBn) "কড়া রোদ" else "Sunlight"
+    }
+
     companion object {
+        const val HW_ACCEL = 1 shl 0
+        const val HW_MAG = 1 shl 1
+        const val HW_GYRO = 1 shl 2
+        const val HW_LINEAR = 1 shl 3
+        const val HW_STEP = 1 shl 4
+        const val HW_PROX = 1 shl 5
+        const val HW_LIGHT = 1 shl 6
+
         fun cardinalFromAzimuth(deg: Float): String {
             val norm = ((deg % 360f) + 360f) % 360f
             return when {

@@ -102,6 +102,17 @@ object EmoBrainHub {
     var isEdgeParked: Boolean = false
         private set
 
+    @Volatile
+    var victoryCheerUntilMs: Long = 0L
+        private set
+
+    @Volatile
+    var victoryCheerSpeech: String = ""
+        private set
+
+    fun isVictoryCheerActive(nowMs: Long = System.currentTimeMillis()): Boolean =
+        nowMs < victoryCheerUntilMs && victoryCheerUntilMs > 0L
+
     fun addListener(listener: () -> Unit) {
         listeners.add(listener)
     }
@@ -271,6 +282,15 @@ object EmoBrainHub {
                 RobotEvent.ChasePoke -> BodyEffect.SPARKLES
                 RobotEvent.GrabHold -> BodyEffect.HEARTS
                 RobotEvent.WallBounce -> BodyEffect.STARS
+                RobotEvent.GyroTwist -> BodyEffect.STARS
+                RobotEvent.LinearBump -> BodyEffect.ANGER_SPARK
+                RobotEvent.StepStride -> BodyEffect.SPARKLES
+                is RobotEvent.BodyZoneTouch -> when (event.zone) {
+                    BodyTouchZone.HEAD, BodyTouchZone.CHEEK -> BodyEffect.HEARTS
+                    BodyTouchZone.VISOR -> BodyEffect.MIST_HEARTS
+                    BodyTouchZone.BELLY, BodyTouchZone.FEET -> BodyEffect.SPARKLES
+                    BodyTouchZone.NONE -> null
+                }
                 else -> null
             }
             val autoProp = when (event) {
@@ -284,6 +304,18 @@ object EmoBrainHub {
                 forcedProp = autoProp
                 forcedPropExpiresAtMs = now + 7_000L
                 bodyState = bodyState.copy(activeProp = autoProp)
+            }
+            if (event is RobotEvent.BodyZoneTouch) {
+                bodyState = bodyState.copy(
+                    lastTouchZone = event.zone,
+                    lastTouchAtMs = now,
+                )
+            } else if (event == RobotEvent.StepStride) {
+                bodyState = bodyState.copy(
+                    stepCountSession = bodyState.stepCountSession + 1,
+                    isWalking = true,
+                    lastStepAtMs = now,
+                )
             }
             if (effect != null) {
                 bodyState = bodyState.copy(lastEffect = effect, lastEffectAtMs = now)
@@ -335,6 +367,8 @@ object EmoBrainHub {
             activeAbilityForm = null
             abilityActiveUntilMs = 0L
             abilityCooldownUntilMs = 0L
+            victoryCheerUntilMs = 0L
+            victoryCheerSpeech = ""
             brain.resetMemory()
             bodyState = EmoBodyState()
         }
@@ -533,6 +567,85 @@ object EmoBrainHub {
 
     fun triggerPetWiggle() {
         lastKeyboardPetAtMs = System.currentTimeMillis()
+        notifyListeners()
+    }
+
+    fun triggerVictoryCheer(
+        isBn: Boolean = AppLocale.isCurrentBangla,
+        playChime: Boolean = false,
+        durationMs: Long = 4_500L,
+    ) {
+        triggerFestivalCheer(
+            themeId = com.emokeys.app.Themes.BANGLADESH_16DEC_ID,
+            isBn = isBn,
+            playChime = playChime,
+            durationMs = durationMs,
+        )
+    }
+
+    fun triggerFestivalCheer(
+        themeId: String,
+        isBn: Boolean = AppLocale.isCurrentBangla,
+        playChime: Boolean = false,
+        durationMs: Long = 4_500L,
+    ) {
+        val now = System.currentTimeMillis()
+        val cheerMsg = when (themeId) {
+            com.emokeys.app.Themes.WINTER_FROST_ID ->
+                if (isBn) "❄️ বরফে স্কেটিং, ঘুড়ি ও হকি খেলা শুরু!" else "❄️ Frost Wonderland! Time to skate!"
+            com.emokeys.app.Themes.NOVA_2027_ID ->
+                if (isBn) "🚀 হ্যাপি ২০২৭! ভবিষ্যতের কিবোর্ড!" else "🚀 Hello 2027! HyperNova Mode!"
+            com.emokeys.app.Themes.BD_21FEB_ID ->
+                if (isBn) "🕊️ অমর একুশে! বাংলা আমার ভাষা" else "🕊️ Amar Ekushey 21 Feb!"
+            com.emokeys.app.Themes.BD_26MAR_ID ->
+                if (isBn) "🎆 শুভ স্বাধীনতা দিবস ২৬শে মার্চ!" else "🎆 Happy Independence Day 26 Mar!"
+            com.emokeys.app.Themes.BD_BOISHAKH_ID ->
+                if (isBn) "🌺 শুভ নববর্ষ! এসো হে বৈশাখ!" else "🌺 Shubho Noboborsho! Boishakh!"
+            com.emokeys.app.Themes.BD_EID_ID ->
+                if (isBn) "🌙 ঈদ মোবারক! শান্তি ও আনন্দ!" else "🌙 Eid Mubarak! Peace & Joy!"
+            com.emokeys.app.Themes.BD_PUJA_ID ->
+                if (isBn) "🪷 শারদীয় শুভেচ্ছা! উৎসবের আনন্দ!" else "🪷 Sharodiyo Puja Shubhechha!"
+            com.emokeys.app.Themes.BD_NOBANNO_ID ->
+                if (isBn) "🌾 শুভ নবান্ন! সোনার বাংলা!" else "🌾 Happy Nobanno Harvest!"
+            else ->
+                if (isBn) "🇧🇩 শুভ বিজয় দিবস ১৬ ডিসেম্বর!" else "🇧🇩 Happy Victory Day 16 Dec!"
+        }
+        val cheerFace = when (themeId) {
+            com.emokeys.app.Themes.BD_21FEB_ID -> FaceId.CALM
+            com.emokeys.app.Themes.BD_EID_ID, com.emokeys.app.Themes.BD_PUJA_ID -> FaceId.JOY
+            else -> FaceId.HYPED
+        }
+        val cheerMove = when (themeId) {
+            com.emokeys.app.Themes.BD_21FEB_ID -> RobotBodyMove.HEAD_TILT
+            com.emokeys.app.Themes.NOVA_2027_ID,
+            com.emokeys.app.Themes.BD_BOISHAKH_ID,
+            com.emokeys.app.Themes.BD_26MAR_ID -> RobotBodyMove.HAPPY_SPIN
+            else -> RobotBodyMove.PARTY_BOUNCE
+        }
+        synchronized(lock) {
+            victoryCheerSpeech = cheerMsg
+            victoryCheerUntilMs = now + durationMs
+            forcedMove = cheerMove
+            forcedMoveExpiresAtMs = now + durationMs
+            lastKeyboardHopAtMs = now
+            brain.express(
+                face = cheerFace,
+                text = cheerMsg,
+                bondDelta = 2,
+                funDelta = 4,
+                wakeUp = true,
+                forceSpeech = true,
+            )
+            bodyState = bodyState.copy(lastEffect = BodyEffect.SPARKLES, lastEffectAtMs = now)
+        }
+        if (playChime) {
+            val tone = when (themeId) {
+                com.emokeys.app.Themes.BD_21FEB_ID -> EmoTone.WAKE_CHIME
+                com.emokeys.app.Themes.BD_BOISHAKH_ID, com.emokeys.app.Themes.BD_26MAR_ID -> EmoTone.HAPPY_CHIRP
+                else -> EmoTone.RAINBOW_CHIME
+            }
+            EmoSoundSynth.play(tone)
+        }
         notifyListeners()
     }
 

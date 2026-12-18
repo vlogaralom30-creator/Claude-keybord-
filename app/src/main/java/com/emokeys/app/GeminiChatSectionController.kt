@@ -580,8 +580,14 @@ class GeminiChatSectionController(
                 } else {
                     active.provider.displayName
                 }
+                val isBm = active.provider == GeminiConfig.AiProvider.BLUESMINDS
+                val provColor = if (isBm) 0xFFA88BFF.toInt() else pal.primary
+                val provSoft = if (isBm) 0xFF211842.toInt() else pal.primarySoft
+                autoRouteBadge.background = roundedBg(provSoft, 99, provColor)
+                autoRouteBadgeText.setTextColor(provColor)
                 vaultBtnLabel.text = tr("API Vault (${summary.totalUserKeys})", "API ভল্ট (${summary.totalUserKeys})")
                 chatActiveChip.text = "${active.provider.displayName} · $modelLabel"
+                chatActiveChip.setTextColor(provColor)
             }
         }
 
@@ -604,7 +610,7 @@ class GeminiChatSectionController(
         healthBadge.text = tr("Testing ${active.label}…", "${active.label} টেস্ট করা হচ্ছে…")
         healthBadge.setTextColor(pal.warn)
         healthBadge.background = roundedBg(pal.warnSoft, 10, pal.warn)
-        GeminiCommandInterpreter.testKeyHealth(activity, active.apiKey) { health ->
+        GeminiCommandInterpreter.testKeyHealth(activity, active.apiKey, active.provider) { health ->
             if (activity.isFinishing || activity.isDestroyed) return@testKeyHealth
             refresh()
             if (health.ok) {

@@ -200,6 +200,166 @@ object AppThemePalettes {
       heroEnd = Color(0xFF42B88C),
     )
 
+  private val bijoy16DecLight =
+    AppPaletteSpec(
+      primary = Color(0xFF006A4E),
+      primaryContainer = Color(0xFFD0F5E6),
+      onPrimaryContainer = Color(0xFF02291D),
+      secondary = Color(0xFFF42A41),
+      secondaryContainer = Color(0xFFFFDFE3),
+      onSecondaryContainer = Color(0xFF540511),
+      tertiary = Color(0xFF15996F),
+      background = Color(0xFFF2FAF6),
+      surfaceContainer = Color(0xFFE5F4EC),
+      surfaceContainerHigh = Color(0xFFD5ECE0),
+      outline = Color(0xFFAAD7C1),
+      outlineVariant = Color(0xFFCDE9DA),
+      onSurface = Color(0xFF0D261C),
+      onSurfaceVariant = Color(0xFF3E6252),
+      heroStart = Color(0xFF014D37),
+      heroEnd = Color(0xFF9C192B),
+    )
+
+  private val ekushey21FebLight =
+    AppPaletteSpec(
+      primary = Color(0xFF1F2937),
+      primaryContainer = Color(0xFFE5E9F0),
+      onPrimaryContainer = Color(0xFF0D1118),
+      secondary = Color(0xFFD32F2F),
+      secondaryContainer = Color(0xFFFFE3E5),
+      onSecondaryContainer = Color(0xFF5C0A0F),
+      tertiary = Color(0xFF526075),
+      background = Color(0xFFF7F8FA),
+      surfaceContainer = Color(0xFFECEFF4),
+      surfaceContainerHigh = Color(0xFFE1E6EE),
+      outline = Color(0xFFC5CDD8),
+      outlineVariant = Color(0xFFD8DFE8),
+      onSurface = Color(0xFF121620),
+      onSurfaceVariant = Color(0xFF4C566A),
+      heroStart = Color(0xFF141824),
+      heroEnd = Color(0xFFB71C1C),
+    )
+
+  private val boishakhLight =
+    AppPaletteSpec(
+      primary = Color(0xFFB71C1C),
+      primaryContainer = Color(0xFFFFE2E0),
+      onPrimaryContainer = Color(0xFF4B0707),
+      secondary = Color(0xFFE68900),
+      secondaryContainer = Color(0xFFFFF0D4),
+      onSecondaryContainer = Color(0xFF4A2B00),
+      tertiary = Color(0xFFD84315),
+      background = Color(0xFFFFF8F2),
+      surfaceContainer = Color(0xFFFFEFE2),
+      surfaceContainerHigh = Color(0xFFFFE2CE),
+      outline = Color(0xFFF2C6A7),
+      outlineVariant = Color(0xFFF7DACA),
+      onSurface = Color(0xFF2D100C),
+      onSurfaceVariant = Color(0xFF70423B),
+      heroStart = Color(0xFF9E111B),
+      heroEnd = Color(0xFFE68A00),
+    )
+
+  private val eidSapphireGoldLight =
+    AppPaletteSpec(
+      primary = Color(0xFF0D3B66),
+      primaryContainer = Color(0xFFD9ECFF),
+      onPrimaryContainer = Color(0xFF051C33),
+      secondary = Color(0xFFD49200),
+      secondaryContainer = Color(0xFFFFF2CF),
+      onSecondaryContainer = Color(0xFF3E2900),
+      tertiary = Color(0xFF117A65),
+      background = Color(0xFFF4F8FC),
+      surfaceContainer = Color(0xFFE8EFF7),
+      surfaceContainerHigh = Color(0xFFDCE7F3),
+      outline = Color(0xFFB8CBE0),
+      outlineVariant = Color(0xFFD2DFED),
+      onSurface = Color(0xFF0E1D2E),
+      onSurfaceVariant = Color(0xFF475C75),
+      heroStart = Color(0xFF08203E),
+      heroEnd = Color(0xFFD49200),
+    )
+
+  private val sharodiyoPujaLight =
+    AppPaletteSpec(
+      primary = Color(0xFF9E1B32),
+      primaryContainer = Color(0xFFFFE1E7),
+      onPrimaryContainer = Color(0xFF410612),
+      secondary = Color(0xFFE65100),
+      secondaryContainer = Color(0xFFFFEAD6),
+      onSecondaryContainer = Color(0xFF4A1900),
+      tertiary = Color(0xFFF9A825),
+      background = Color(0xFFFFF7F4),
+      surfaceContainer = Color(0xFFFFECE6),
+      surfaceContainerHigh = Color(0xFFFFDDD4),
+      outline = Color(0xFFF0C1B8),
+      outlineVariant = Color(0xFFF7D7D0),
+      onSurface = Color(0xFF2B1016),
+      onSurfaceVariant = Color(0xFF6B424B),
+      heroStart = Color(0xFF7B1025),
+      heroEnd = Color(0xFFE65100),
+    )
+
+  private val nobannoAmberLight =
+    AppPaletteSpec(
+      primary = Color(0xFF4E6E15),
+      primaryContainer = Color(0xFFE3F2C6),
+      onPrimaryContainer = Color(0xFF1A2804),
+      secondary = Color(0xFFD99000),
+      secondaryContainer = Color(0xFFFFF1CE),
+      onSecondaryContainer = Color(0xFF402800),
+      tertiary = Color(0xFF2E7D32),
+      background = Color(0xFFF8FBF0),
+      surfaceContainer = Color(0xFFEFF5DF),
+      surfaceContainerHigh = Color(0xFFE4EECA),
+      outline = Color(0xFFC8D9A3),
+      outlineVariant = Color(0xFFDAE7BE),
+      onSurface = Color(0xFF1D260E),
+      onSurfaceVariant = Color(0xFF52613A),
+      heroStart = Color(0xFF2C4209),
+      heroEnd = Color(0xFFC88200),
+    )
+
+  private val hyperNova2027Light =
+    AppPaletteSpec(
+      primary = Color(0xFF1A35B5),
+      primaryContainer = Color(0xFFDDE5FF),
+      onPrimaryContainer = Color(0xFF06114B),
+      secondary = Color(0xFF0095B6),
+      secondaryContainer = Color(0xFFD6F7FF),
+      onSecondaryContainer = Color(0xFF002E3A),
+      tertiary = Color(0xFFD99400),
+      background = Color(0xFFF3F6FF),
+      surfaceContainer = Color(0xFFE7EEFE),
+      surfaceContainerHigh = Color(0xFFD9E4FC),
+      outline = Color(0xFFB5C7F2),
+      outlineVariant = Color(0xFFD3DFFA),
+      onSurface = Color(0xFF0D1433),
+      onSurfaceVariant = Color(0xFF43507A),
+      heroStart = Color(0xFF0E1B5E),
+      heroEnd = Color(0xFF00B4D8),
+    )
+
+  private val frostWinterLight =
+    AppPaletteSpec(
+      primary = Color(0xFF1D5B88),
+      primaryContainer = Color(0xFFD7EEFF),
+      onPrimaryContainer = Color(0xFF06253C),
+      secondary = Color(0xFF0E8AA8),
+      secondaryContainer = Color(0xFFD9F7FF),
+      onSecondaryContainer = Color(0xFF03303D),
+      tertiary = Color(0xFFD9822B),
+      background = Color(0xFFF2F8FD),
+      surfaceContainer = Color(0xFFE7F1FA),
+      surfaceContainerHigh = Color(0xFFD9E8F6),
+      outline = Color(0xFFB5D0E6),
+      outlineVariant = Color(0xFFD4E6F5),
+      onSurface = Color(0xFF0E2133),
+      onSurfaceVariant = Color(0xFF47647D),
+      heroStart = Color(0xFF1A314A),
+      heroEnd = Color(0xFF396B91),
+    )
+
   fun paletteFor(themeId: String, emoForm: EmoForm, syncWithEmo: Boolean): AppPaletteSpec {
     if (!syncWithEmo) return softLightPurple
     if (Themes.isEmoThemeId(themeId)) {
@@ -218,6 +378,14 @@ object AppThemePalettes {
       }
     }
     return when (themeId) {
+      Themes.WINTER_FROST_ID -> frostWinterLight
+      Themes.NOVA_2027_ID -> hyperNova2027Light
+      Themes.BANGLADESH_16DEC_ID, Themes.BD_26MAR_ID -> bijoy16DecLight
+      Themes.BD_21FEB_ID -> ekushey21FebLight
+      Themes.BD_BOISHAKH_ID -> boishakhLight
+      Themes.BD_EID_ID -> eidSapphireGoldLight
+      Themes.BD_PUJA_ID -> sharodiyoPujaLight
+      Themes.BD_NOBANNO_ID -> nobannoAmberLight
       "sakura" -> sakuraLight
       "forest_night", "mint_dark", "grass_blocks" -> mintForestLight
       "ocean_glass", "aurora_light", "glass_frost", "teal_noir" -> slimeCloudieLight

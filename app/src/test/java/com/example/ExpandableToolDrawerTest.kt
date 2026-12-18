@@ -120,7 +120,8 @@ class ExpandableToolDrawerTest {
     assertFalse(drawerBox.isEmpty)
     assertTrue(drawerBox.bottom <= kv.stripExpandToggleRect().top + 4f)
     val drawerActions = kv.stripQuickActionRects()
-    assertEquals(9, drawerActions.size)
+    assertEquals(10, drawerActions.size)
+    assertNotNull(drawerActions[KeyboardView.QuickAction.AUTO_REPLY])
     val aiThemeRect = drawerActions[KeyboardView.QuickAction.AI_THEME]
     assertNotNull(aiThemeRect)
 

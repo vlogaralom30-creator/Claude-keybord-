@@ -159,6 +159,15 @@ object Themes {
     const val EMO_ID = EMO_BLUE_ID
     const val CUSTOM_ID = "custom_image"
     const val LIVE_VIDEO_ID = "live_video"
+    const val BANGLADESH_16DEC_ID = "bangladesh_16dec"
+    const val BD_21FEB_ID = "bd_21feb_ekushey"
+    const val BD_26MAR_ID = "bd_26mar_freedom"
+    const val BD_BOISHAKH_ID = "bd_pohela_boishakh"
+    const val BD_EID_ID = "bd_eid_mubarak"
+    const val BD_PUJA_ID = "bd_sharodiyo_puja"
+    const val BD_NOBANNO_ID = "bd_nobanno_autumn"
+    const val NOVA_2027_ID = "nova_2027_chrono"
+    const val WINTER_FROST_ID = "winter_frost_roleplay"
     const val AI_ID_PREFIX = "ai_"
 
     val EMO_IDS: Set<String> = setOf(
@@ -174,7 +183,25 @@ object Themes {
         LEGACY_EMO_ID,
     )
 
+    val BD_FESTIVAL_IDS: Set<String> = setOf(
+        BANGLADESH_16DEC_ID,
+        BD_21FEB_ID,
+        BD_26MAR_ID,
+        BD_BOISHAKH_ID,
+        BD_EID_ID,
+        BD_PUJA_ID,
+        BD_NOBANNO_ID,
+    )
+
     fun isEmoThemeId(id: String?): Boolean = id in EMO_IDS
+
+    fun isBangladeshVictoryThemeId(id: String?): Boolean = id == BANGLADESH_16DEC_ID
+
+    fun isBangladeshFestivalThemeId(id: String?): Boolean = id in BD_FESTIVAL_IDS
+
+    fun isNova2027ThemeId(id: String?): Boolean = id == NOVA_2027_ID
+
+    fun isWinterFrostThemeId(id: String?): Boolean = id == WINTER_FROST_ID
 
     fun isAiThemeId(id: String?): Boolean = id?.startsWith(AI_ID_PREFIX) == true
 
@@ -332,6 +359,123 @@ object Themes {
             pill = c(0xACFFFFFF), pillStroke = c(0x88389AF2), badgeBg = c(0xD8E1F4FF),
             badgeStroke = c(0xFF1E88E5), badgeText = c(0xFF0D4E8B), actionBg = c(0x8EE2F4FF),
             effect = KeyEffects.Kind.CLOUD_POP,
+        ),
+
+        // ---------- Bangladesh 16 Dec (Bijoy Dibosh: Deep Emerald + Crimson Glow + Flag & Smriti Soudho) ----------
+        KeyboardTheme(
+            id = BANGLADESH_16DEC_ID, name = "Bijoy 16 Dec", emoji = "🇧🇩", style = KeyStyle.GLASS, dark = true,
+            bg = c(0xFF042E1E), bgTop = c(0xFF021F15), bgBottom = c(0xFF01120C),
+            key = c(0xB8083022), fn = c(0xDB041C14), shadow = c(0x90010906),
+            text = c(0xFFF4FFF8), hint = c(0xFF9CE6C4), press = c(0x8FF42A41), accent = c(0xFFF42A41),
+            popup = c(0xFF0A3A28), border = c(0x821FE08A), borderDp = 1.05f, radiusDp = 10f, shadowDp = 1.2f,
+            onAccent = c(0xFFFFFFFF),
+            pill = c(0xBC083022), pillStroke = c(0x881FE08A), badgeBg = c(0xD41B4D39),
+            badgeStroke = c(0xFFF42A41), badgeText = c(0xFFFFE8EC), actionBg = c(0xDB041C14),
+            effect = KeyEffects.Kind.VICTORY_SPARK, boldLabels = true,
+        ),
+
+        // ---------- 21 Feb Amar Ekushey (Shaheed Minar + Monochrome Ink + Crimson Sun + Petals) ----------
+        KeyboardTheme(
+            id = BD_21FEB_ID, name = "Ekushey 21 Feb", emoji = "🕊️", style = KeyStyle.GLASS, dark = true,
+            bg = c(0xFF10131C), bgTop = c(0xFF1A202E), bgBottom = c(0xFF0A0C12),
+            key = c(0xBC181E2B), fn = c(0xDC0E121B), shadow = c(0x90040508),
+            text = c(0xFFF5F7FA), hint = c(0xFFB6C2D4), press = c(0x94E53935), accent = c(0xFFE53935),
+            popup = c(0xFF1F2636), border = c(0x78E2E8F0), borderDp = 1.0f, radiusDp = 10f, shadowDp = 1.2f,
+            onAccent = c(0xFFFFFFFF),
+            pill = c(0xBC181E2B), pillStroke = c(0x7AE2E8F0), badgeBg = c(0xD62A171C),
+            badgeStroke = c(0xFFE53935), badgeText = c(0xFFFFEBEE), actionBg = c(0xDC0E121B),
+            effect = KeyEffects.Kind.EKUSHEY_PETAL, boldLabels = true,
+        ),
+
+        // ---------- 26 March Independence Day (Emerald Night + Golden Sunrise & Fireworks) ----------
+        KeyboardTheme(
+            id = BD_26MAR_ID, name = "26 Mar Freedom", emoji = "🎆", style = KeyStyle.GLASS, dark = true,
+            bg = c(0xFF05291E), bgTop = c(0xFF021912), bgBottom = c(0xFF062619),
+            key = c(0xB8093325), fn = c(0xDC051F16), shadow = c(0x90010A06),
+            text = c(0xFFF5FFF9), hint = c(0xFFFFE082), press = c(0x92F42A41), accent = c(0xFFF42A41),
+            popup = c(0xFF0C3D2C), border = c(0x88FFD54F), borderDp = 1.05f, radiusDp = 10f, shadowDp = 1.2f,
+            onAccent = c(0xFFFFFFFF),
+            pill = c(0xBC093325), pillStroke = c(0x88FFD54F), badgeBg = c(0xD81D4635),
+            badgeStroke = c(0xFFFFD54F), badgeText = c(0xFFFFF8E1), actionBg = c(0xDC051F16),
+            effect = KeyEffects.Kind.FIREWORK_BURST, boldLabels = true,
+        ),
+
+        // ---------- Pohela Boishakh (Mangal Shobhajatra Crimson + Marigold Alpona + Petals) ----------
+        KeyboardTheme(
+            id = BD_BOISHAKH_ID, name = "Pohela Boishakh", emoji = "🌺", style = KeyStyle.GLASS, dark = true,
+            bg = c(0xFF3E0810), bgTop = c(0xFF5A0D18), bgBottom = c(0xFF210408),
+            key = c(0xBA4E1019), fn = c(0xDD32080E), shadow = c(0x90150205),
+            text = c(0xFFFFF8EE), hint = c(0xFFFFCC80), press = c(0x9CFF8F00), accent = c(0xFFFF3D3D),
+            popup = c(0xFF5D131D), border = c(0x8EFFB300), borderDp = 1.05f, radiusDp = 11f, shadowDp = 1.2f,
+            onAccent = c(0xFFFFFFFF),
+            pill = c(0xBA4E1019), pillStroke = c(0x8EFFB300), badgeBg = c(0xD8661914),
+            badgeStroke = c(0xFFFFB300), badgeText = c(0xFFFFF3E0), actionBg = c(0xDD32080E),
+            effect = KeyEffects.Kind.BOISHAKH_ALPONA, boldLabels = true,
+        ),
+
+        // ---------- Eid Mubarak (Midnight Sapphire + Glowing Crescent + Swaying Fanoos Lanterns) ----------
+        KeyboardTheme(
+            id = BD_EID_ID, name = "Eid Mubarak", emoji = "🌙", style = KeyStyle.GLASS, dark = true,
+            bg = c(0xFF061326), bgTop = c(0xFF0A203D), bgBottom = c(0xFF030A14),
+            key = c(0xB80B213D), fn = c(0xDC061529), shadow = c(0x9001050B),
+            text = c(0xFFFFFAEC), hint = c(0xFFFFE082), press = c(0x96FFB300), accent = c(0xFFFFB300),
+            popup = c(0xFF112C4F), border = c(0x8AFFD54F), borderDp = 1.05f, radiusDp = 11f, shadowDp = 1.2f,
+            onAccent = c(0xFF231600),
+            pill = c(0xB80B213D), pillStroke = c(0x8AFFD54F), badgeBg = c(0xD814304E),
+            badgeStroke = c(0xFFFFD54F), badgeText = c(0xFFFFF8E1), actionBg = c(0xDC061529),
+            effect = KeyEffects.Kind.EID_LANTERN, boldLabels = true,
+        ),
+
+        // ---------- Sharodiyo Puja (Sindoor Dusk + Autumn Shiuli Flowers + Flickering Diyas) ----------
+        KeyboardTheme(
+            id = BD_PUJA_ID, name = "Sharodiyo Puja", emoji = "🪷", style = KeyStyle.GLASS, dark = true,
+            bg = c(0xFF340A17), bgTop = c(0xFF4B1022), bgBottom = c(0xFF1A050B),
+            key = c(0xB8461121), fn = c(0xDC2B0913), shadow = c(0x90120207),
+            text = c(0xFFFFF8F0), hint = c(0xFFFFD180), press = c(0x9AFF6D00), accent = c(0xFFFF6D00),
+            popup = c(0xFF561529), border = c(0x8AFFC107), borderDp = 1.05f, radiusDp = 11f, shadowDp = 1.2f,
+            onAccent = c(0xFFFFFFFF),
+            pill = c(0xB8461121), pillStroke = c(0x8AFFC107), badgeBg = c(0xD857191A),
+            badgeStroke = c(0xFFFFC107), badgeText = c(0xFFFFF3E0), actionBg = c(0xDC2B0913),
+            effect = KeyEffects.Kind.PUJA_DIYA, boldLabels = true,
+        ),
+
+        // ---------- Nobanno Bengal (Golden Harvest Paddy + Autumn Mist + Fireflies) ----------
+        KeyboardTheme(
+            id = BD_NOBANNO_ID, name = "Nobanno Bengal", emoji = "🌾", style = KeyStyle.GLASS, dark = true,
+            bg = c(0xFF1A280B), bgTop = c(0xFF283D12), bgBottom = c(0xFF0D1405),
+            key = c(0xB8233610), fn = c(0xDC162209), shadow = c(0x90070B02),
+            text = c(0xFFFFFDF0), hint = c(0xFFFFE57F), press = c(0x96FFD740), accent = c(0xFFFFCA28),
+            popup = c(0xFF2C4414), border = c(0x86FFE082), borderDp = 1.05f, radiusDp = 10f, shadowDp = 1.2f,
+            onAccent = c(0xFF241A00),
+            pill = c(0xB8233610), pillStroke = c(0x86FFE082), badgeBg = c(0xD8344D18),
+            badgeStroke = c(0xFFFFCA28), badgeText = c(0xFFFFFDE7), actionBg = c(0xDC162209),
+            effect = KeyEffects.Kind.NOBANNO_FIREFLY, boldLabels = true,
+        ),
+
+        // ---------- 2027 HyperNova (Quantum Cosmos + Floating 2027 Orbit + Chromatic Prism Keys) ----------
+        KeyboardTheme(
+            id = NOVA_2027_ID, name = "2027 HyperNova", emoji = "🚀", style = KeyStyle.GLASS, dark = true,
+            bg = c(0xFF070B1E), bgTop = c(0xFF0C1438), bgBottom = c(0xFF040511),
+            key = c(0xB60C1432), fn = c(0xDB070B20), shadow = c(0x9002030A),
+            text = c(0xFFF3FAFF), hint = c(0xFF7BEFFF), press = c(0x9400F0FF), accent = c(0xFF00F0FF),
+            popup = c(0xFF131D47), border = c(0x8EFFD86B), borderDp = 1.15f, radiusDp = 11f, shadowDp = 1.2f,
+            onAccent = c(0xFF04141F),
+            pill = c(0xBC0C1432), pillStroke = c(0x8800F0FF), badgeBg = c(0xDC16204A),
+            badgeStroke = c(0xFFFFD86B), badgeText = c(0xFFFFF5D6), actionBg = c(0xDB070B20),
+            effect = KeyEffects.Kind.CHRONO_PRISM_2027, boldLabels = true,
+        ),
+
+        // ---------- Frost Wonderland (Frosted Ice Glass + Corner Frost Webs + 4 Rotating Winter Character Roles) ----------
+        KeyboardTheme(
+            id = WINTER_FROST_ID, name = "Frost Wonderland", emoji = "❄️", style = KeyStyle.GLASS, dark = true,
+            bg = c(0xFF17273A), bgTop = c(0xFF233951), bgBottom = c(0xFF0E1927),
+            key = c(0xA81D3248), fn = c(0xD0122233), shadow = c(0x88070F18),
+            text = c(0xFFF2F9FF), hint = c(0xFF9DE6FF), press = c(0x9266E2FF), accent = c(0xFF66E2FF),
+            popup = c(0xFF20374F), border = c(0x99B8ECFF), borderDp = 1.15f, radiusDp = 11f, shadowDp = 1.1f,
+            onAccent = c(0xFF072030),
+            pill = c(0xB41D3248), pillStroke = c(0x8AB8ECFF), badgeBg = c(0xDC1C344D),
+            badgeStroke = c(0xFFFFD56B), badgeText = c(0xFFFFF8E6), actionBg = c(0xD0122233),
+            effect = KeyEffects.Kind.FROST_SHARD, boldLabels = true,
         ),
 
         // ---------- Pixel Arcade (retro gaming keyboard) ----------
@@ -574,6 +718,7 @@ object ThemeStore {
     private const val KEY_PHOTO_ACCENT_COLOR = "photo_accent_color"
     private const val KEY_PHOTO_BORDER_COLOR = "photo_border_color"
     private const val KEY_PHOTO_TEXT_COLOR = "photo_text_color"
+    private const val KEY_BD_16DEC_PROMO_APPLIED = "bd_16dec_auto_applied_v1"
     private const val CUSTOM_FILE = "kb_theme_bg.jpg"
 
     const val MIN_ALPHA = 15
@@ -593,6 +738,23 @@ object ThemeStore {
             return Themes.themeIdForEmoForm(AssistantPrefs.emoForm(ctx))
         }
         return raw
+    }
+
+    /**
+     * Immediately applies the built-in Bangladesh 16 Dec Victory Day theme once on launch/upgrade
+     * when auto-switcher is off, while respecting subsequent user theme selections.
+     */
+    fun ensureVictory16DecDefaultApplied(ctx: Context): Boolean {
+        val sp = prefs(ctx)
+        if (sp.getBoolean(KEY_BD_16DEC_PROMO_APPLIED, false)) return false
+        sp.edit().putBoolean(KEY_BD_16DEC_PROMO_APPLIED, true).apply()
+        if (ThemeAutoSwitcher.getMode(ctx) == ThemeAutoSwitcher.Mode.OFF &&
+            selectedId(ctx) != Themes.BANGLADESH_16DEC_ID
+        ) {
+            setSelectedId(ctx, Themes.BANGLADESH_16DEC_ID)
+            return true
+        }
+        return false
     }
 
     fun setSelectedId(ctx: Context, id: String) {

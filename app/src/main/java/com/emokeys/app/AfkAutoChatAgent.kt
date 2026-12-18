@@ -180,6 +180,7 @@ object AfkAutoChatAgent {
     private val failedCooldownUntil = HashMap<String, Long>()
 
     private var delayTickRunnable: Runnable? = null
+    private var deferredInspectRunnable: Runnable? = null
     private var lastInspectedAtMs = 0L
 
     fun isEnabled(): Boolean = _state.value.enabled
@@ -278,8 +279,8 @@ object AfkAutoChatAgent {
                 appCtx,
                 AppLocale.pick(
                     appCtx,
-                    "Add a Gemini API key in Control Center before starting AFK Auto-Reply",
-                    "AFK অটো-রিপ্লাই চালু করতে আগে Control Center-এ Gemini API key যোগ করুন"
+                    "Add a Gemini or BluesMinds API key in API Vault before starting Auto-Reply",
+                    "অটো-রিপ্লাই চালু করতে আগে API Vault-এ Gemini বা BluesMinds key যোগ করুন"
                 ),
                 Toast.LENGTH_LONG
             ).show()
@@ -425,7 +426,23 @@ object AfkAutoChatAgent {
         if (curState.phase != AfkPhase.WATCHING) return
 
         val now = System.currentTimeMillis()
-        if (now - lastInspectedAtMs < 650L) return
+        val elapsed = now - lastInspectedAtMs
+        if (elapsed < 550L) {
+            if (deferredInspectRunnable == null) {
+                val waitMs = (560L - elapsed).coerceIn(120L, 560L)
+                val r = Runnable {
+                    deferredInspectRunnable = null
+                    AssistantAccessibilityService.instance?.let { liveSvc ->
+                        onAccessibilityScreenChanged(liveSvc)
+                    }
+                }
+                deferredInspectRunnable = r
+                handler.postDelayed(r, waitMs)
+            }
+            return
+        }
+        deferredInspectRunnable?.let { handler.removeCallbacks(it) }
+        deferredInspectRunnable = null
         lastInspectedAtMs = now
 
         if (curState.lastErrorStep == "Accessibility") {
@@ -892,5 +909,7 @@ object AfkAutoChatAgent {
     private fun cancelPendingDelay() {
         delayTickRunnable?.let { handler.removeCallbacks(it) }
         delayTickRunnable = null
+        deferredInspectRunnable?.let { handler.removeCallbacks(it) }
+        deferredInspectRunnable = null
     }
 }

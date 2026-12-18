@@ -310,13 +310,19 @@ object ChatScreenInspector {
                 !isExplicitIncoming && !isExplicitOutgoing
             if (centeredSystemPill && text.length <= 24) continue
 
+            val leftGap = n.left
+            val rightGap = (sw - n.right).coerceAtLeast(0)
+            val marginBias = (sw * 0.04f).toInt()
             val isIncoming = when {
                 isExplicitOutgoing -> false
                 isExplicitIncoming -> true
-                // Left-anchored vs right-anchored speech bubbles
-                n.left <= (sw * 0.22f).toInt() && n.centerX <= (sw * 0.54f).toInt() -> true
-                n.right >= (sw * 0.80f).toInt() && n.centerX >= (sw * 0.56f).toInt() -> false
-                n.centerX < (sw * 0.50f).toInt() -> true
+                // Flush-right or strongly right-anchored bubble -> outgoing
+                rightGap <= (sw * 0.10f).toInt() && n.left >= (sw * 0.16f).toInt() -> false
+                // Left-anchored bubble (including bubbles offset right by an avatar) -> incoming
+                leftGap <= (sw * 0.28f).toInt() && rightGap >= (sw * 0.14f).toInt() -> true
+                leftGap + marginBias < rightGap -> true
+                rightGap + marginBias < leftGap -> false
+                n.centerX <= (sw * 0.52f).toInt() -> true
                 else -> false
             }
 

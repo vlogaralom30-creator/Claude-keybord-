@@ -741,6 +741,15 @@ data class AiGeneratedTheme(
             val clean = raw?.trim()?.uppercase().orEmpty()
             return KeyEffects.Kind.entries.firstOrNull { it.name == clean }
                 ?: when {
+                    clean.contains("VICTORY") || clean.contains("BIJOY") || clean.contains("16DEC") -> KeyEffects.Kind.VICTORY_SPARK
+                    clean.contains("EKUSHEY") || clean.contains("21FEB") || clean.contains("PETAL") -> KeyEffects.Kind.EKUSHEY_PETAL
+                    clean.contains("FIREWORK") || clean.contains("26MAR") -> KeyEffects.Kind.FIREWORK_BURST
+                    clean.contains("BOISHAKH") || clean.contains("ALPONA") -> KeyEffects.Kind.BOISHAKH_ALPONA
+                    clean.contains("EID") || clean.contains("LANTERN") -> KeyEffects.Kind.EID_LANTERN
+                    clean.contains("PUJA") || clean.contains("DIYA") -> KeyEffects.Kind.PUJA_DIYA
+                    clean.contains("NOBANNO") || clean.contains("FIREFLY") -> KeyEffects.Kind.NOBANNO_FIREFLY
+                    clean.contains("2027") || clean.contains("CHRONO") || clean.contains("PRISM") -> KeyEffects.Kind.CHRONO_PRISM_2027
+                    clean.contains("FROST") || clean.contains("SNOW") || clean.contains("WINTER") || clean.contains("ICE") -> KeyEffects.Kind.FROST_SHARD
                     clean.contains("STAR") || clean.contains("SPARK") -> KeyEffects.Kind.STAR_SPARK
                     clean.contains("NEON") || clean.contains("PULSE") -> KeyEffects.Kind.NEON_PULSE
                     clean.contains("CLOUD") || clean.contains("POP") -> KeyEffects.Kind.CLOUD_POP

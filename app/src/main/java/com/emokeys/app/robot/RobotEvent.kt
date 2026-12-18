@@ -53,4 +53,8 @@ sealed class RobotEvent {
         val packageName: String = "",
     ) : RobotEvent()
     object MediaParking : RobotEvent()
+    object StepStride : RobotEvent()
+    object GyroTwist : RobotEvent()
+    object LinearBump : RobotEvent()
+    data class BodyZoneTouch(val zone: BodyTouchZone) : RobotEvent()
 }

@@ -112,6 +112,12 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
         voice.listener = this
         AfkAutoChatAgent.loadSavedConfig(this)
         EmoKeyboardCoachHub.syncCoachSetting(this)
+        if (ThemeStore.ensureVictory16DecDefaultApplied(this)) {
+            EmoBrainHub.triggerVictoryCheer(
+                isBn = AppLocale.isBangla(this),
+                playChime = false,
+            )
+        }
         com.emokeys.app.robot.EmoRoamingOverlayController.init(this)
     }
 
@@ -1925,8 +1931,8 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
                         this,
                         AppLocale.pick(
                             this,
-                            "AFK ON — enable EMO Accessibility Service to auto-read chats",
-                            "AFK চালু — চ্যাট অটো-পড়তে EMO Accessibility চালু করুন"
+                            "Auto-Reply ON — enable EMO Accessibility Service to read chats",
+                            "অটো-রিপ্লাই চালু — চ্যাট পড়তে EMO Accessibility চালু করুন"
                         ),
                         Toast.LENGTH_LONG
                     ).show()
@@ -1937,26 +1943,40 @@ class BanglaIME : InputMethodService(), KeyboardView.Listener, VoiceInput.Listen
                     }
                 }
                 else -> {
-                    if (AssistantPrefs.emoKeyboardCoachEnabled(this)) {
-                        EmoKeyboardCoachHub.reportSuccessOrReady(
-                            boardTitle = "AFK ON ✓",
-                            banglish = "AFK active! Msg ashlei Flash-Lite auto-reply dibe (${afk.reasonDisplay(false)})",
-                            bangla = "AFK চালু! মেসেজ এলেই Flash-Lite অটো-উত্তর দেবে (${afk.reasonDisplay(true)})",
-                            durationMs = 4_200L,
-                        )
-                    }
+                    EmoKeyboardCoachHub.clearThinking("afk")
                     Toast.makeText(
                         this,
                         AppLocale.pick(
                             this,
-                            "🤖 AFK Auto-Reply ON (${afk.reasonDisplay(false)})",
-                            "🤖 AFK অটো-রিপ্লাই চালু (${afk.reasonDisplay(true)})"
+                            "🤖 Auto-Reply ON (${afk.reasonDisplay(false)}) · Long-press to switch status",
+                            "🤖 অটো-রিপ্লাই চালু (${afk.reasonDisplay(true)}) · লং-প্রেসে মোড বদলান"
                         ),
                         Toast.LENGTH_SHORT
                     ).show()
                 }
             }
         }
+        refreshStrip()
+    }
+
+    override fun onAfkLongPress() {
+        AfkAutoChatAgent.cyclePreset(this)
+        val afk = AfkAutoChatAgent.state.value
+        val isBnUi = AppLocale.isBangla(this)
+        kv?.setAfkStatus(
+            active = afk.enabled,
+            presetLabel = afk.statusPillLabel(isBnUi),
+            hasError = afk.lastError.isNotBlank()
+        )
+        Toast.makeText(
+            this,
+            AppLocale.pick(
+                this,
+                "🤖 Auto-Reply reason: ${afk.reasonDisplay(false)}",
+                "🤖 অটো-রিপ্লাই মোড: ${afk.reasonDisplay(true)}"
+            ),
+            Toast.LENGTH_SHORT
+        ).show()
         refreshStrip()
     }
 

@@ -276,6 +276,7 @@ object RobotBodyMotionEngine {
         brain.mood == FaceId.REST || brain.mood == FaceId.BORED || brain.mood == FaceId.HALF_LID ->
             if (brain.needs.energy < 40) RobotBodyMove.BELLY_FLOP else RobotBodyMove.HEAD_TILT
         body.isNearEar -> RobotBodyMove.HEAD_TILT
+        body.isWalking -> RobotBodyMove.WALK_SHUFFLE
         else -> RobotBodyMove.IDLE
     }
 

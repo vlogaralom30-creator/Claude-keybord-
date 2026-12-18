@@ -7,6 +7,7 @@ import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.text.Editable
@@ -15,6 +16,7 @@ import android.text.TextUtils
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.EditText
 import android.widget.HorizontalScrollView
@@ -32,22 +34,24 @@ import android.widget.Toast
 object GeminiVaultDialog {
 
     private data class VaultPalette(
-        val bg: Int = 0xFF080C12.toInt(),
-        val card: Int = 0xFF101722.toInt(),
-        val cardAlt: Int = 0xFF151F2E.toInt(),
+        val bg: Int = 0xFF070B11.toInt(),
+        val surface: Int = 0xFF0E1520.toInt(),
+        val surfaceHigh: Int = 0xFF141E2E.toInt(),
+        val surfaceInput: Int = 0xFF0B111B.toInt(),
         val border: Int = 0xFF203246.toInt(),
-        val primary: Int = 0xFF36D1FF.toInt(),
-        val primarySoft: Int = 0xFF0D2838.toInt(),
+        val borderSoft: Int = 0xFF182738.toInt(),
+        val primary: Int = 0xFF38D3FF.toInt(),
+        val primarySoft: Int = 0xFF0C2636.toInt(),
         val bmAccent: Int = 0xFFA88BFF.toInt(),
-        val bmSoft: Int = 0xFF221A40.toInt(),
-        val text: Int = 0xFFF1F7FF.toInt(),
-        val subText: Int = 0xFF8CA8C2.toInt(),
+        val bmSoft: Int = 0xFF211842.toInt(),
+        val text: Int = 0xFFF2F7FF.toInt(),
+        val subText: Int = 0xFF8CA7C2.toInt(),
         val ok: Int = 0xFF22E58A.toInt(),
-        val okSoft: Int = 0xFF0D2E20.toInt(),
+        val okSoft: Int = 0xFF0C2D20.toInt(),
         val warn: Int = 0xFFFFC857.toInt(),
-        val warnSoft: Int = 0xFF35280D.toInt(),
+        val warnSoft: Int = 0xFF34270D.toInt(),
         val danger: Int = 0xFFFF5A6E.toInt(),
-        val dangerSoft: Int = 0xFF351218.toInt(),
+        val dangerSoft: Int = 0xFF341118.toInt(),
     )
 
     fun show(ctx: Context, onVaultChanged: () -> Unit): Dialog {
@@ -66,7 +70,7 @@ object GeminiVaultDialog {
 
         fun ripple(view: View, fill: Int, radiusDp: Int, stroke: Int? = null, strokeDp: Int = 1) {
             view.background = RippleDrawable(
-                ColorStateList.valueOf(0x3336D1FF),
+                ColorStateList.valueOf(0x3338D3FF),
                 roundedBg(fill, radiusDp, stroke, strokeDp),
                 null
             )
@@ -88,7 +92,7 @@ object GeminiVaultDialog {
             minimumHeight = dp(48)
             setPadding(dp(12), dp(8), dp(12), dp(8))
             if (tagStr != null) tag = tagStr
-            ripple(this, bg, 12, stroke)
+            ripple(this, bg, 14, stroke)
             setOnClickListener { onClick() }
             addView(ImageView(ctx).apply {
                 setImageDrawable(AssistantIcons.drawable(ctx, kind, fg, 16))
@@ -121,6 +125,18 @@ object GeminiVaultDialog {
             setOnClickListener { onClick() }
         }
 
+        fun statBadge(label: String, fg: Int, bg: Int, stroke: Int): TextView = TextView(ctx).apply {
+            text = label
+            textSize = 11f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(fg)
+            gravity = Gravity.CENTER
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            background = roundedBg(bg, 10, stroke)
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+        }
+
         val dialog = Dialog(ctx, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
         dialog.window?.apply {
             setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
@@ -143,22 +159,33 @@ object GeminiVaultDialog {
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(pal.bg)
-            setPadding(dp(16), dp(16), dp(16), dp(20))
+            setPadding(dp(16), dp(14), dp(16), dp(16))
+        }
+        root.setOnApplyWindowInsetsListener { v, insets ->
+            val sys = if (Build.VERSION.SDK_INT >= 30) {
+                insets.getInsets(WindowInsets.Type.systemBars())
+            } else {
+                null
+            }
+            val top = sys?.top ?: @Suppress("DEPRECATION") insets.systemWindowInsetTop
+            val bottom = sys?.bottom ?: @Suppress("DEPRECATION") insets.systemWindowInsetBottom
+            v.setPadding(dp(16), dp(14) + top, dp(16), dp(16) + bottom)
+            insets
         }
 
-        // ---- Header Row
+        // ---- 1. Sleek Top App Header
         val header = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(10) }
+            ).apply { bottomMargin = dp(12) }
         }
         header.addView(LinearLayout(ctx).apply {
             gravity = Gravity.CENTER
-            background = roundedBg(pal.primarySoft, 12, pal.primary)
-            layoutParams = LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(10) }
+            background = roundedBg(pal.primarySoft, 14, pal.primary)
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(12) }
             addView(ImageView(ctx).apply {
                 setImageDrawable(AssistantIcons.drawable(ctx, AssistantIcons.Kind.VAULT, pal.primary, 22))
             })
@@ -167,15 +194,15 @@ object GeminiVaultDialog {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             addView(TextView(ctx).apply {
-                text = tr("API Key & Provider Vault", "API Key ও প্রোভাইডার ভল্ট")
-                textSize = 18f
+                text = tr("AI Provider Vault", "AI প্রোভাইডার ভল্ট")
+                textSize = 19f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(pal.text)
             })
             addView(TextView(ctx).apply {
                 text = tr(
-                    "Gemini + BluesMinds · Auto-fallback & live model picker",
-                    "Gemini + BluesMinds · অটো-ফলব্যাক ও লাইভ মডেল বাছাই"
+                    "Gemini & BluesMinds · Live Models & Auto-Fallback",
+                    "Gemini ও BluesMinds · লাইভ মডেল ও অটো-ফলব্যাক"
                 )
                 textSize = 11.5f
                 setTextColor(pal.subText)
@@ -187,7 +214,7 @@ object GeminiVaultDialog {
             minimumHeight = dp(48)
             tag = "vault_close_btn"
             contentDescription = tr("Close Vault", "ভল্ট বন্ধ করুন")
-            ripple(this, pal.card, 12, pal.border)
+            ripple(this, pal.surface, 14, pal.border)
             setOnClickListener { dialog.dismiss() }
             addView(ImageView(ctx).apply {
                 setImageDrawable(AssistantIcons.drawable(ctx, AssistantIcons.Kind.CLOSE, pal.text, 18))
@@ -195,29 +222,83 @@ object GeminiVaultDialog {
         })
         root.addView(header)
 
-        // ---- Summary & Quick Batch Actions Card
+        // ---- 2. Scrollable Content Area (Clean modern hierarchy without cramped fixed chrome)
+        val scroller = ScrollView(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+            overScrollMode = View.OVER_SCROLL_NEVER
+        }
+        val body = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        scroller.addView(body)
+        root.addView(scroller)
+
+        // ---- Card 0: Hero Pool Status & Smart Routing Console
+        val heroCard = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundedBg(pal.surface, 18, pal.border)
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(12) }
+        }
+
         val summaryBanner = TextView(ctx).apply {
             tag = "vault_summary_banner"
-            textSize = 12f
+            textSize = 12.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(pal.primary)
-            background = roundedBg(pal.primarySoft, 12, pal.border)
+            background = roundedBg(pal.primarySoft, 12, pal.borderSoft)
             setPadding(dp(12), dp(9), dp(12), dp(9))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8) }
+            ).apply { bottomMargin = dp(10) }
         }
-        root.addView(summaryBanner)
+        heroCard.addView(summaryBanner)
 
-        // ---- Preferred Provider Selector Strip
-        val prefRow = LinearLayout(ctx).apply {
+        // Live Stats Chips Row (Gemini count · BluesMinds count · Cross-Fallback)
+        val statsRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8) }
+            ).apply { bottomMargin = dp(10) }
+        }
+        val statGemText = statBadge("Gemini: 0", pal.primary, pal.primarySoft, pal.border)
+        val statBmText = statBadge("BluesMinds: 0", pal.bmAccent, pal.bmSoft, pal.border)
+        val statFallbackText = statBadge("Auto-Fallback", pal.subText, pal.surfaceHigh, pal.border)
+        statsRow.addView(statGemText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
+        statsRow.addView(statBmText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
+        statsRow.addView(statFallbackText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.05f))
+        heroCard.addView(statsRow)
+
+        heroCard.addView(TextView(ctx).apply {
+            text = tr("ACTIVE PROVIDER ROUTING", "সক্রিয় প্রোভাইডার রাউটিং")
+            textSize = 10.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(pal.subText)
+            letterSpacing = 0.06f
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(6) }
+        })
+
+        val prefRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = roundedBg(pal.surfaceInput, 14, pal.borderSoft)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) }
         }
         lateinit var prefAutoBtn: TextView
         lateinit var prefGeminiBtn: TextView
@@ -234,23 +315,29 @@ object GeminiVaultDialog {
                 val active = pref == value
                 val soft = if (accent == pal.bmAccent) pal.bmSoft else pal.primarySoft
                 btn.setTextColor(if (active) accent else pal.subText)
-                ripple(btn, if (active) soft else pal.card, 10, if (active) accent else pal.border, if (active) 2 else 1)
+                ripple(
+                    btn,
+                    if (active) soft else 0x00000000,
+                    10,
+                    if (active) accent else null,
+                    if (active) 1 else 0
+                )
             }
         }
 
-        prefAutoBtn = pillTab(tr("Auto (Active)", "অটো"), "vault_pref_auto_btn") {
+        prefAutoBtn = pillTab(tr("Auto", "অটো"), "vault_pref_auto_btn") {
             GeminiConfig.setProviderPreference(ctx, GeminiConfig.ProviderPreference.AUTO_ACTIVE_SLOT)
             styleProviderPrefPills()
             renderCardsRef?.invoke()
             onVaultChanged()
         }
-        prefGeminiBtn = pillTab(tr("Prefer Gemini", "Gemini আগে"), "vault_pref_gemini_btn") {
+        prefGeminiBtn = pillTab(tr("Gemini", "Gemini"), "vault_pref_gemini_btn") {
             GeminiConfig.setProviderPreference(ctx, GeminiConfig.ProviderPreference.PREFER_GEMINI)
             styleProviderPrefPills()
             renderCardsRef?.invoke()
             onVaultChanged()
         }
-        prefBluesMindsBtn = pillTab(tr("Prefer BluesMinds", "BluesMinds আগে"), "vault_pref_bluesminds_btn") {
+        prefBluesMindsBtn = pillTab(tr("BluesMinds", "BluesMinds"), "vault_pref_bluesminds_btn") {
             GeminiConfig.setProviderPreference(ctx, GeminiConfig.ProviderPreference.PREFER_BLUESMINDS)
             styleProviderPrefPills()
             renderCardsRef?.invoke()
@@ -260,18 +347,18 @@ object GeminiVaultDialog {
         prefRow.addView(prefGeminiBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) })
         prefRow.addView(prefBluesMindsBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.15f))
         styleProviderPrefPills()
-        root.addView(prefRow)
+        heroCard.addView(prefRow)
 
         val actionStrip = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(10) }
+            )
         }
         val testAllBtn = iconBtn(
             AssistantIcons.Kind.SPARKLE,
-            tr("Test All Keys", "সব টেস্ট করুন"),
+            tr("Test All Keys", "সব টেস্ট"),
             pal.primary,
             pal.primarySoft,
             pal.primary,
@@ -304,7 +391,7 @@ object GeminiVaultDialog {
             AssistantIcons.Kind.CLOCK,
             tr("Reset Cooldowns", "কুলডাউন রিসেট"),
             pal.text,
-            pal.cardAlt,
+            pal.surfaceHigh,
             pal.border,
             "vault_reset_cooldowns_btn"
         ) {
@@ -316,50 +403,62 @@ object GeminiVaultDialog {
         actionStrip.addView(resetCooldownBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
             marginStart = dp(6)
         })
-        root.addView(actionStrip)
+        heroCard.addView(actionStrip)
+        body.addView(heroCard)
 
-        // ---- Scrollable Vault Body
-        val scroller = ScrollView(ctx).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                0,
-                1f
-            )
-        }
-        val body = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-        scroller.addView(body)
-        root.addView(scroller)
-
-        // ---- Card 1: Add Single Key (Gemini or BluesMinds)
+        // ---- Card 1: Add New API Key Studio
         var selectedAddProvider = GeminiConfig.AiProvider.GEMINI
         val addCard = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundedBg(pal.card, 16, pal.border)
-            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = roundedBg(pal.surface, 18, pal.border)
+            setPadding(dp(14), dp(14), dp(14), dp(14))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(10) }
+            ).apply { bottomMargin = dp(12) }
         }
+
+        val detectBadge = TextView(ctx).apply {
+            tag = "vault_key_detect_badge"
+            text = "AIza..."
+            textSize = 10.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(pal.primary)
+            background = roundedBg(pal.primarySoft, 99, pal.primary)
+            setPadding(dp(9), dp(4), dp(9), dp(4))
+        }
+
         addCard.addView(LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8) }
-            addView(ImageView(ctx).apply {
-                setImageDrawable(AssistantIcons.drawable(ctx, AssistantIcons.Kind.PLUS, pal.primary, 18))
-                layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginEnd = dp(8) }
+            ).apply { bottomMargin = dp(10) }
+            addView(LinearLayout(ctx).apply {
+                gravity = Gravity.CENTER
+                background = roundedBg(pal.primarySoft, 10, pal.borderSoft)
+                layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(10) }
+                addView(ImageView(ctx).apply {
+                    setImageDrawable(AssistantIcons.drawable(ctx, AssistantIcons.Kind.PLUS, pal.primary, 18))
+                })
             })
-            addView(TextView(ctx).apply {
-                text = tr("Add Single API Key", "নতুন API Key যোগ করুন")
-                textSize = 14f
-                setTypeface(null, Typeface.BOLD)
-                setTextColor(pal.text)
+            addView(LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                addView(TextView(ctx).apply {
+                    text = tr("Add API Key", "নতুন API Key যোগ করুন")
+                    textSize = 15f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(pal.text)
+                })
+                addView(TextView(ctx).apply {
+                    text = tr("Auto-detects Gemini or BluesMinds format", "Gemini বা BluesMinds নিজেই চিনে নেবে")
+                    textSize = 11f
+                    setTextColor(pal.subText)
+                })
             })
+            addView(detectBadge)
         })
 
         // Provider Type Toggle (Gemini vs BluesMinds)
@@ -368,28 +467,62 @@ object GeminiVaultDialog {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8) }
+            ).apply { bottomMargin = dp(10) }
         }
         var keyInputRef: EditText? = null
+        lateinit var keyRow: LinearLayout
         lateinit var keyInput: EditText
         lateinit var geminiProviderBtn: TextView
         lateinit var bmProviderBtn: TextView
+
+        fun updateLiveKeyDetectionUi(raw: String) {
+            val txt = raw.trim()
+            val isGem = selectedAddProvider == GeminiConfig.AiProvider.GEMINI
+            when {
+                txt.isEmpty() -> {
+                    detectBadge.text = if (isGem) "Gemini · AIza..." else "BluesMinds · sk-..."
+                    val accent = if (isGem) pal.primary else pal.bmAccent
+                    val soft = if (isGem) pal.primarySoft else pal.bmSoft
+                    detectBadge.setTextColor(accent)
+                    detectBadge.background = roundedBg(soft, 99, pal.border)
+                    keyRow.background = roundedBg(pal.surfaceInput, 14, pal.border)
+                }
+                GeminiConfig.looksLikeBluesMindsKey(txt) -> {
+                    detectBadge.text = tr("sk-... Valid", "sk-... সঠিক")
+                    detectBadge.setTextColor(pal.ok)
+                    detectBadge.background = roundedBg(pal.okSoft, 99, pal.bmAccent)
+                    keyRow.background = roundedBg(pal.surfaceInput, 14, pal.bmAccent, strokeDp = 2)
+                }
+                GeminiConfig.looksLikeStandardGeminiKey(txt) -> {
+                    detectBadge.text = tr("AIza... Valid", "AIza... সঠিক")
+                    detectBadge.setTextColor(pal.ok)
+                    detectBadge.background = roundedBg(pal.okSoft, 99, pal.primary)
+                    keyRow.background = roundedBg(pal.surfaceInput, 14, pal.primary, strokeDp = 2)
+                }
+                else -> {
+                    detectBadge.text = if (txt.length >= 16) tr("Format Ready?", "ফরম্যাট দেখুন") else tr("Typing…", "লিখছেন…")
+                    detectBadge.setTextColor(pal.warn)
+                    detectBadge.background = roundedBg(pal.warnSoft, 99, pal.warn)
+                    keyRow.background = roundedBg(pal.surfaceInput, 14, pal.warn)
+                }
+            }
+        }
 
         fun refreshAddProviderToggle() {
             val isGem = selectedAddProvider == GeminiConfig.AiProvider.GEMINI
             geminiProviderBtn.setTextColor(if (isGem) pal.primary else pal.subText)
             ripple(
                 geminiProviderBtn,
-                if (isGem) pal.primarySoft else pal.cardAlt,
-                10,
+                if (isGem) pal.primarySoft else pal.surfaceHigh,
+                12,
                 if (isGem) pal.primary else pal.border,
                 if (isGem) 2 else 1
             )
             bmProviderBtn.setTextColor(if (!isGem) pal.bmAccent else pal.subText)
             ripple(
                 bmProviderBtn,
-                if (!isGem) pal.bmSoft else pal.cardAlt,
-                10,
+                if (!isGem) pal.bmSoft else pal.surfaceHigh,
+                12,
                 if (!isGem) pal.bmAccent else pal.border,
                 if (!isGem) 2 else 1
             )
@@ -398,6 +531,7 @@ object GeminiVaultDialog {
             } else {
                 tr("Paste BluesMinds API Key (sk-...)", "BluesMinds API Key পেস্ট করুন (sk-...)")
             }
+            updateLiveKeyDetectionUi(keyInputRef?.text?.toString().orEmpty())
         }
 
         geminiProviderBtn = pillTab("Gemini (AIza...)", "vault_provider_gemini_btn") {
@@ -419,9 +553,9 @@ object GeminiVaultDialog {
             setHintTextColor(pal.subText)
             textSize = 13f
             isSingleLine = true
-            minimumHeight = dp(46)
+            minimumHeight = dp(48)
             setPadding(dp(12), dp(8), dp(12), dp(8))
-            background = roundedBg(pal.cardAlt, 12, pal.border)
+            background = roundedBg(pal.surfaceInput, 14, pal.border)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -430,15 +564,15 @@ object GeminiVaultDialog {
         addCard.addView(labelInput)
 
         var keyVisible = false
-        val keyRow = LinearLayout(ctx).apply {
+        keyRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = roundedBg(pal.cardAlt, 12, pal.border)
-            setPadding(dp(8), dp(2), dp(4), dp(2))
+            background = roundedBg(pal.surfaceInput, 14, pal.border)
+            setPadding(dp(10), dp(2), dp(4), dp(2))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8) }
+            ).apply { bottomMargin = dp(10) }
         }
         keyInput = EditText(ctx).apply {
             tag = "vault_key_input"
@@ -448,9 +582,9 @@ object GeminiVaultDialog {
             setHintTextColor(pal.subText)
             textSize = 13f
             isSingleLine = true
-            minimumHeight = dp(46)
+            minimumHeight = dp(48)
             background = null
-            setPadding(dp(4), dp(8), dp(4), dp(8))
+            setPadding(dp(2), dp(8), dp(4), dp(8))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -466,6 +600,7 @@ object GeminiVaultDialog {
                             selectedAddProvider = GeminiConfig.AiProvider.GEMINI
                             refreshAddProviderToggle()
                         }
+                        else -> updateLiveKeyDetectionUi(txt)
                     }
                 }
             })
@@ -483,7 +618,7 @@ object GeminiVaultDialog {
             minimumHeight = dp(48)
             tag = "vault_toggle_visibility_btn"
             contentDescription = tr("Show or hide key", "Key দেখান বা লুকান")
-            ripple(this, pal.cardAlt, 10)
+            ripple(this, pal.surfaceHigh, 12)
             setOnClickListener {
                 keyVisible = !keyVisible
                 keyInput.inputType = if (keyVisible) {
@@ -511,7 +646,7 @@ object GeminiVaultDialog {
             minimumHeight = dp(48)
             tag = "vault_paste_btn"
             contentDescription = tr("Paste from clipboard", "ক্লিপবোর্ড থেকে পেস্ট")
-            ripple(this, pal.primarySoft, 10)
+            ripple(this, pal.primarySoft, 12)
             setOnClickListener {
                 val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                 val clip = cm?.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString()?.trim().orEmpty()
@@ -538,7 +673,7 @@ object GeminiVaultDialog {
         }
         val addOnlyBtn = iconBtn(
             AssistantIcons.Kind.PLUS,
-            tr("Add Key", "যোগ করুন"),
+            tr("Save Key", "সেভ করুন"),
             0xFF031721.toInt(),
             pal.primary,
             tagStr = "vault_add_key_btn"
@@ -568,7 +703,7 @@ object GeminiVaultDialog {
 
         val addTestBtn = iconBtn(
             AssistantIcons.Kind.BOLT,
-            tr("Add & Test", "যোগ ও টেস্ট"),
+            tr("Save & Test", "সেভ ও টেস্ট"),
             pal.primary,
             pal.primarySoft,
             pal.primary,
@@ -611,12 +746,12 @@ object GeminiVaultDialog {
         // ---- Card 2: BluesMinds Model Hub (Live Fetch + Clickable Chips + Manual Input)
         val bmCard = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundedBg(pal.card, 16, pal.border)
-            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = roundedBg(pal.surface, 18, 0xFF33265F.toInt())
+            setPadding(dp(14), dp(14), dp(14), dp(14))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(10) }
+            ).apply { bottomMargin = dp(12) }
         }
         val bmHeader = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -632,20 +767,32 @@ object GeminiVaultDialog {
             setTypeface(null, Typeface.BOLD)
             setTextColor(pal.bmAccent)
             background = roundedBg(pal.bmSoft, 99, pal.bmAccent)
-            setPadding(dp(9), dp(4), dp(9), dp(4))
+            setPadding(dp(10), dp(5), dp(10), dp(5))
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.MIDDLE
         }
-        bmHeader.addView(ImageView(ctx).apply {
-            setImageDrawable(AssistantIcons.drawable(ctx, AssistantIcons.Kind.SPARKLE, pal.bmAccent, 18))
-            layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginEnd = dp(8) }
+        bmHeader.addView(LinearLayout(ctx).apply {
+            gravity = Gravity.CENTER
+            background = roundedBg(pal.bmSoft, 10, pal.borderSoft)
+            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(10) }
+            addView(ImageView(ctx).apply {
+                setImageDrawable(AssistantIcons.drawable(ctx, AssistantIcons.Kind.SPARKLE, pal.bmAccent, 18))
+            })
         })
-        bmHeader.addView(TextView(ctx).apply {
-            text = tr("BluesMinds Model", "BluesMinds মডেল")
-            textSize = 14f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(pal.text)
+        bmHeader.addView(LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            addView(TextView(ctx).apply {
+                text = tr("BluesMinds Models", "BluesMinds মডেল হাব")
+                textSize = 14.5f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(pal.text)
+            })
+            addView(TextView(ctx).apply {
+                text = "api.bluesminds.com"
+                textSize = 10.5f
+                setTextColor(pal.bmAccent)
+            })
         })
         bmHeader.addView(bmActivePill)
         bmCard.addView(bmHeader)
@@ -667,12 +814,12 @@ object GeminiVaultDialog {
             hint = tr("Filter fetched models… (e.g. glm, kimi, qwen, gpt)", "মডেল খুঁজুন… (যেমন: glm, kimi, qwen)")
             setTextColor(pal.text)
             setHintTextColor(pal.subText)
-            textSize = 12f
+            textSize = 12.5f
             isSingleLine = true
-            minimumHeight = dp(44)
+            minimumHeight = dp(48)
             visibility = View.GONE
-            setPadding(dp(10), dp(6), dp(10), dp(6))
-            background = roundedBg(pal.cardAlt, 10, pal.border)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = roundedBg(pal.surfaceInput, 12, pal.border)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -704,7 +851,7 @@ object GeminiVaultDialog {
                 bmFilterInput.visibility = if (fetched.size >= 6) View.VISIBLE else View.GONE
                 bmFetchStatus.text = tr(
                     "Showing ${fetched.size} live BluesMinds models · Tap any chip or type below",
-                    "BluesMinds থেকে ${fetched.size} টি লাইভ মডেল লোড হয়েছে · ট্যাপ বা নিচে টাইপ করুন"
+                    "BluesMinds থেকে ${fetched.size} টি লাইভ মডেল লোড হয়েছে · ট্যাপ বা নিচে লিখুন"
                 )
             } else {
                 displayPool.addAll(GeminiConfig.BLUESMINDS_FALLBACK_MODELS)
@@ -741,7 +888,7 @@ object GeminiVaultDialog {
                     setPadding(dp(12), dp(8), dp(12), dp(8))
                     ripple(
                         this,
-                        if (isSelected) pal.bmSoft else pal.cardAlt,
+                        if (isSelected) pal.bmSoft else pal.surfaceHigh,
                         99,
                         if (isSelected) pal.bmAccent else pal.border,
                         if (isSelected) 2 else 1
@@ -778,7 +925,7 @@ object GeminiVaultDialog {
 
         val fetchBmBtn = iconBtn(
             AssistantIcons.Kind.SWAP,
-            tr("Fetch Live Models from BluesMinds", "BluesMinds থেকে লাইভ মডেল আনুন"),
+            tr("Fetch Live Models", "লাইভ মডেল আনুন"),
             pal.bmAccent,
             pal.bmSoft,
             pal.bmAccent,
@@ -819,21 +966,21 @@ object GeminiVaultDialog {
         }
         val manualModelInput = EditText(ctx).apply {
             tag = "vault_bm_manual_model_input"
-            hint = tr("Or type model ID (e.g. z-ai/glm4.7)", "অথবা মডেল ID লিখুন (যেমন: z-ai/glm4.7)")
+            hint = tr("Or enter model ID (e.g. z-ai/glm4.7)", "অথবা মডেল ID লিখুন (যেমন: z-ai/glm4.7)")
             setTextColor(pal.text)
             setHintTextColor(pal.subText)
             textSize = 12.5f
             isSingleLine = true
             minimumHeight = dp(48)
-            setPadding(dp(10), dp(8), dp(10), dp(8))
-            background = roundedBg(pal.cardAlt, 12, pal.border)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = roundedBg(pal.surfaceInput, 14, pal.border)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                 marginEnd = dp(6)
             }
         }
         val manualSaveBtn = iconBtn(
             AssistantIcons.Kind.CHECK_CIRCLE,
-            tr("Set", "সেট"),
+            tr("Apply", "সেট"),
             0xFF0E081C.toInt(),
             pal.bmAccent,
             tagStr = "vault_bm_manual_model_save_btn"
@@ -859,12 +1006,12 @@ object GeminiVaultDialog {
         // ---- Card 3: Collapsible Bulk Paste Import
         val bulkCard = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundedBg(pal.card, 16, pal.border)
+            background = roundedBg(pal.surface, 18, pal.border)
             setPadding(dp(14), dp(12), dp(14), dp(12))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(10) }
+            ).apply { bottomMargin = dp(12) }
         }
         val bulkContent = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -885,8 +1032,8 @@ object GeminiVaultDialog {
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = dp(48)
             tag = "vault_bulk_toggle_btn"
-            ripple(this, pal.cardAlt, 12, pal.border)
-            setPadding(dp(10), dp(6), dp(10), dp(6))
+            ripple(this, pal.surfaceHigh, 12, pal.borderSoft)
+            setPadding(dp(12), dp(6), dp(12), dp(6))
             setOnClickListener {
                 val opening = bulkContent.visibility != View.VISIBLE
                 bulkContent.visibility = if (opening) View.VISIBLE else View.GONE
@@ -897,7 +1044,7 @@ object GeminiVaultDialog {
                 layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginEnd = dp(8) }
             })
             addView(TextView(ctx).apply {
-                text = tr("Bulk Paste Multiple Keys (Gemini & BluesMinds)", "একসাথে অনেকগুলো Key পেস্ট করুন")
+                text = tr("Bulk Import Keys (Gemini & BluesMinds)", "একসাথে অনেকগুলো Key ইমপোর্ট")
                 textSize = 13f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(pal.text)
@@ -929,8 +1076,8 @@ object GeminiVaultDialog {
             setTextColor(pal.text)
             setHintTextColor(pal.subText)
             textSize = 12f
-            setPadding(dp(10), dp(8), dp(10), dp(8))
-            background = roundedBg(pal.cardAlt, 12, pal.border)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = roundedBg(pal.surfaceInput, 12, pal.border)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -997,7 +1144,7 @@ object GeminiVaultDialog {
         bulkCard.addView(bulkContent)
         body.addView(bulkCard)
 
-        // ---- Saved Key Cards Container
+        // ---- Saved Key Cards Section
         val cardsSectionHeader = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -1010,8 +1157,8 @@ object GeminiVaultDialog {
                 layoutParams = LinearLayout.LayoutParams(dp(17), dp(17)).apply { marginEnd = dp(8) }
             })
             addView(TextView(ctx).apply {
-                text = tr("Saved API Keys (Multi-Provider Pool)", "সেভ করা API Keys (মাল্টি-প্রোভাইডার পুল)")
-                textSize = 14f
+                text = tr("Saved API Keys", "সেভ করা API Keys")
+                textSize = 14.5f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(pal.text)
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -1034,6 +1181,18 @@ object GeminiVaultDialog {
 
             styleProviderPrefPills()
 
+            statGemText.text = tr("Gemini: ${summary.geminiCount}", "Gemini: ${summary.geminiCount}")
+            statBmText.text = tr("BluesMinds: ${summary.bluesMindsCount}", "BluesMinds: ${summary.bluesMindsCount}")
+            if (summary.hasCrossProviderFallback) {
+                statFallbackText.text = tr("Fallback: ON ✓", "ফলব্যাক: চালু ✓")
+                statFallbackText.setTextColor(pal.ok)
+                statFallbackText.background = roundedBg(pal.okSoft, 10, pal.ok)
+            } else {
+                statFallbackText.text = tr("Single Provider", "একক প্রোভাইডার")
+                statFallbackText.setTextColor(pal.subText)
+                statFallbackText.background = roundedBg(pal.surfaceHigh, 10, pal.border)
+            }
+
             summaryBanner.text = when {
                 slots.isEmpty() && summary.hasEnvFallback ->
                     tr(
@@ -1047,12 +1206,9 @@ object GeminiVaultDialog {
                     )
                 else -> {
                     val activeProviderName = activeSlot?.provider?.displayName ?: "AI"
-                    val fallbackNote = if (summary.hasCrossProviderFallback) {
-                        tr(" · Cross-Fallback ON", " · ক্রস-ফলব্যাক চালু")
-                    } else ""
                     tr(
-                        "$activeProviderName ($activeModel) · ${summary.readyCount}/${slots.size} Ready (${summary.geminiCount} Gem / ${summary.bluesMindsCount} BM)$fallbackNote",
-                        "$activeProviderName ($activeModel) · ${slots.size} টির ${summary.readyCount} টি সচল (${summary.geminiCount} Gem / ${summary.bluesMindsCount} BM)$fallbackNote"
+                        "$activeProviderName ($activeModel) · ${summary.readyCount}/${slots.size} Ready",
+                        "$activeProviderName ($activeModel) · ${slots.size} টির ${summary.readyCount} টি সচল"
                     )
                 }
             }
@@ -1060,7 +1216,7 @@ object GeminiVaultDialog {
             summaryBanner.background = roundedBg(
                 if (summary.readyCount > 0 || summary.hasEnvFallback) pal.primarySoft else pal.warnSoft,
                 12,
-                pal.border
+                pal.borderSoft
             )
 
             cardsContainer.removeAllViews()
@@ -1068,15 +1224,15 @@ object GeminiVaultDialog {
                 cardsContainer.addView(LinearLayout(ctx).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER
-                    background = roundedBg(pal.card, 16, pal.border)
-                    setPadding(dp(18), dp(22), dp(18), dp(22))
+                    background = roundedBg(pal.surface, 18, pal.border)
+                    setPadding(dp(20), dp(24), dp(20), dp(24))
                     addView(ImageView(ctx).apply {
                         setImageDrawable(AssistantIcons.drawable(ctx, AssistantIcons.Kind.KEY, pal.subText, 30))
                         layoutParams = LinearLayout.LayoutParams(dp(30), dp(30)).apply { bottomMargin = dp(8) }
                     })
                     addView(TextView(ctx).apply {
                         text = tr("Your API Vault is empty", "আপনার API Vault এখন খালি")
-                        textSize = 14f
+                        textSize = 14.5f
                         setTypeface(null, Typeface.BOLD)
                         setTextColor(pal.text)
                         gravity = Gravity.CENTER
@@ -1127,23 +1283,22 @@ object GeminiVaultDialog {
                 val slotCard = LinearLayout(ctx).apply {
                     orientation = LinearLayout.VERTICAL
                     tag = "vault_slot_card_$idx"
-                    background = roundedBg(pal.card, 16, cardStroke, strokeDp = if (isActive) 2 else 1)
-                    setPadding(dp(14), dp(12), dp(14), dp(12))
+                    background = roundedBg(pal.surface, 18, cardStroke, strokeDp = if (isActive) 2 else 1)
+                    setPadding(dp(14), dp(13), dp(14), dp(13))
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
                     ).apply { bottomMargin = dp(10) }
                 }
 
-                // Top Row: Status Icon + Label/Provider Badge/Masked + Status Pill
                 val topRow = LinearLayout(ctx).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
                 }
                 topRow.addView(LinearLayout(ctx).apply {
                     gravity = Gravity.CENTER
-                    background = roundedBg(statusBg as Int, 10)
-                    layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(10) }
+                    background = roundedBg(statusBg as Int, 12)
+                    layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginEnd = dp(10) }
                     addView(ImageView(ctx).apply {
                         setImageDrawable(AssistantIcons.drawable(ctx, statusIcon as AssistantIcons.Kind, statusColor as Int, 18))
                     })
@@ -1194,7 +1349,6 @@ object GeminiVaultDialog {
                 })
                 slotCard.addView(topRow)
 
-                // Telemetry Line
                 val metaParts = mutableListOf<String>()
                 metaParts.add(tr("${slot.successCount} replies", "${slot.successCount} টি উত্তর"))
                 if (slot.quotaHitCount > 0) {
@@ -1212,11 +1366,10 @@ object GeminiVaultDialog {
                         LinearLayout.LayoutParams.WRAP_CONTENT
                     ).apply {
                         topMargin = dp(8)
-                        bottomMargin = dp(8)
+                        bottomMargin = dp(10)
                     }
                 })
 
-                // Action Row (48dp touch targets)
                 val btnRow = LinearLayout(ctx).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
@@ -1251,7 +1404,7 @@ object GeminiVaultDialog {
                             onVaultChanged()
                         },
                         LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.15f).apply {
-                            marginEnd = dp(5)
+                            marginEnd = dp(6)
                         }
                     )
                 }
@@ -1277,7 +1430,7 @@ object GeminiVaultDialog {
                         }
                     },
                     LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.95f).apply {
-                        marginEnd = dp(5)
+                        marginEnd = dp(6)
                     }
                 )
 
@@ -1288,7 +1441,7 @@ object GeminiVaultDialog {
                         minimumHeight = dp(48)
                         tag = "vault_slot_delete_$idx"
                         contentDescription = tr("Delete key", "Key মুছুন")
-                        ripple(this, pal.dangerSoft, 12, pal.border)
+                        ripple(this, pal.dangerSoft, 14, pal.border)
                         setOnClickListener {
                             GeminiConfig.removeSlot(ctx, slot.id)
                             renderVault()

@@ -81,6 +81,13 @@ class EmoBodyActivity : ComponentActivity() {
     private lateinit var hudCompass: TextView
     private lateinit var hudTilt: TextView
     private lateinit var hudBattery: TextView
+    private lateinit var hudGyro: TextView
+    private lateinit var hudSteps: TextView
+    private lateinit var hudLight: TextView
+    private lateinit var hudTouchZone: TextView
+    private lateinit var calibratePill: LinearLayout
+    private lateinit var sensitivityPill: LinearLayout
+    private lateinit var sensitivityText: TextView
 
     private lateinit var sootheBanner: LinearLayout
     private lateinit var pawFallbackOverlay: LinearLayout
@@ -467,8 +474,85 @@ class EmoBodyActivity : ComponentActivity() {
         r2.addView(hudTilt)
         r2.addView(hudBattery)
 
+        val r3 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        hudGyro = makeChip("hud_gyro", "🌀 0.0r/s")
+        hudSteps = makeChip("hud_steps", "🐾 0")
+        hudLight = makeChip("hud_light", "☀️ Bright")
+        hudTouchZone = makeChip("hud_touch_zone", "✨ Body")
+        r3.addView(hudGyro)
+        r3.addView(hudSteps)
+        r3.addView(hudLight)
+        r3.addView(hudTouchZone)
+
+        val r4 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(2) }
+        }
+        calibratePill = LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+            minimumHeight = dp(48)
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            tag = "btn_body_calibrate"
+            contentDescription = if (isBn) "ফোনের সোজা অবস্থান সেট করুন" else "Calibrate neutral phone pose"
+            ripple(this, Pal.SURFACE_ALT, 12, Pal.BORDER)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                setMargins(dp(3), dp(2), dp(3), dp(2))
+            }
+            setOnClickListener {
+                sensorController.calibrateNeutral()
+                visorView.triggerBounce()
+                EmoHaptics.tapPulse(this@EmoBodyActivity)
+                toast(if (isBn) "🎯 ফোনের বর্তমান অবস্থান জিরো সেট হয়েছে" else "🎯 Neutral pose calibrated to zero")
+                refreshHud()
+                visorView.invalidate()
+            }
+            addView(TextView(this@EmoBodyActivity).apply {
+                text = if (isBn) "🎯 পোজ জিরো" else "🎯 Zero Pose"
+                textSize = 11f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Pal.CYAN)
+                maxLines = 1
+            })
+        }
+
+        sensitivityPill = LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+            minimumHeight = dp(48)
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            tag = "btn_sensor_sensitivity"
+            contentDescription = if (isBn) "সেন্সর সেন্সিটিভিটি বদলান" else "Cycle sensor sensitivity"
+            ripple(this, Pal.SURFACE_ALT, 12, Pal.BORDER)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                setMargins(dp(3), dp(2), dp(3), dp(2))
+            }
+            setOnClickListener {
+                val next = sensorController.cycleSensitivity()
+                EmoHaptics.tapPulse(this@EmoBodyActivity)
+                toast(
+                    if (isBn) "⚡ সেন্সিটিভিটি: ${next.label(true)}"
+                    else "⚡ Sensor Sensitivity: ${next.label(false)}"
+                )
+                refreshHud()
+            }
+        }
+        sensitivityText = TextView(this).apply {
+            text = if (isBn) "⚡ সেন্সর: নরমাল" else "⚡ Sens: Normal"
+            textSize = 11f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Pal.TEXT)
+            maxLines = 1
+        }
+        sensitivityPill.addView(sensitivityText)
+        r4.addView(calibratePill)
+        r4.addView(sensitivityPill)
+
         wrap.addView(r1)
         wrap.addView(r2)
+        wrap.addView(r3)
+        wrap.addView(r4)
         return wrap
     }
 
@@ -1197,6 +1281,38 @@ class EmoBodyActivity : ComponentActivity() {
         } else {
             "🔋 ${s.batteryPct}%"
         }
+        if (::hudGyro.isInitialized) {
+            val gyroFmt = String.format(java.util.Locale.US, "%.1f", s.gyroRadSec)
+            hudGyro.text = "🌀 ${gyroFmt}r/s"
+            hudSteps.text = if (s.isWalking) {
+                if (isBn) "🐾 ${s.stepCountSession} হাঁটা" else "🐾 ${s.stepCountSession} Walk"
+            } else {
+                "🐾 ${s.stepCountSession}"
+            }
+            hudSteps.background = roundedBg(
+                if (s.isWalking) Pal.OK_SOFT else Pal.SURFACE,
+                10,
+                if (s.isWalking) Pal.OK else Pal.BORDER
+            )
+            hudLight.text = "☀️ ${s.lightEnvLabel(isBn)}"
+            val recentTouch = s.lastTouchZone != BodyTouchZone.NONE &&
+                (System.currentTimeMillis() - s.lastTouchAtMs <= 4_500L)
+            hudTouchZone.text = if (recentTouch) {
+                "${s.lastTouchZone.badge} ${s.lastTouchZone.label(isBn)}"
+            } else {
+                if (isBn) "✨ স্পর্শ" else "✨ Touch"
+            }
+            hudTouchZone.background = roundedBg(
+                if (recentTouch) Pal.CYAN_SOFT else Pal.SURFACE,
+                10,
+                if (recentTouch) Pal.CYAN else Pal.BORDER
+            )
+            sensitivityText.text = if (isBn) {
+                "⚡ সেন্সর: ${s.sensitivity.label(true)}"
+            } else {
+                "⚡ Sens: ${s.sensitivity.label(false)}"
+            }
+        }
 
         // Soothe banner
         sootheBanner.visibility = if (b.isCrying) View.VISIBLE else View.GONE
@@ -1405,6 +1521,7 @@ class EmoBodyActivity : ComponentActivity() {
         private var lastTouchX = 0f
         private var lastTouchY = 0f
         private var petTriggered = false
+        private var lastRobotBounds: RectF? = null
 
         fun triggerBounce() {
             bounceStartMs = System.currentTimeMillis()
@@ -1445,22 +1562,38 @@ class EmoBodyActivity : ComponentActivity() {
             cameraDistance = 14000f * density
             contentDescription = AppLocale.pick(
                 context,
-                "EMO full-body robot — tap to jump, pet for affection",
-                "EMO ফুল-বডি রোবট — ট্যাপ করলে লাফ দেবে, আঙুল বোলালে আদর নেবে"
+                "EMO full-body robot — tap head, visor, cheeks, belly, or feet",
+                "EMO ফুল-বডি রোবট — মাথা, চোখ, গাল, পেট বা পায়ে ট্যাপ বা আদর করো"
             )
             setOnClickListener {
                 if (!petTriggered) {
                     tapHopAtMs = System.currentTimeMillis()
-                    EmoBrainHub.handleEvent(RobotEvent.Tap)
+                    val zone = detectTouchZone(lastTouchX, lastTouchY)
+                    EmoBrainHub.handleEvent(RobotEvent.BodyZoneTouch(zone))
                     invalidate()
                 }
             }
             setOnLongClickListener {
                 petTriggered = true
                 petWiggleAtMs = System.currentTimeMillis()
-                EmoBrainHub.handleEvent(RobotEvent.LongPress)
+                val zone = detectTouchZone(lastTouchX, lastTouchY)
+                EmoBrainHub.handleEvent(RobotEvent.BodyZoneTouch(zone))
                 invalidate()
                 true
+            }
+        }
+
+        private fun detectTouchZone(x: Float, y: Float): BodyTouchZone {
+            val b = lastRobotBounds ?: return BodyTouchZone.VISOR
+            val w = b.width().coerceAtLeast(1f)
+            val h = b.height().coerceAtLeast(1f)
+            val nx = ((x - b.left) / w).coerceIn(0f, 1f)
+            val ny = ((y - b.top) / h).coerceIn(0f, 1f)
+            return when {
+                ny < 0.25f -> BodyTouchZone.HEAD
+                ny < 0.57f -> if (nx < 0.26f || nx > 0.74f) BodyTouchZone.CHEEK else BodyTouchZone.VISOR
+                ny < 0.83f -> BodyTouchZone.BELLY
+                else -> BodyTouchZone.FEET
             }
         }
 
@@ -1485,7 +1618,8 @@ class EmoBodyActivity : ComponentActivity() {
                     if (!petTriggered && petDist > 95f * density) {
                         petTriggered = true
                         petWiggleAtMs = System.currentTimeMillis()
-                        EmoBrainHub.handleEvent(RobotEvent.LongPress)
+                        val zone = detectTouchZone(event.x, event.y)
+                        EmoBrainHub.handleEvent(RobotEvent.BodyZoneTouch(zone))
                     }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -1629,6 +1763,7 @@ class EmoBodyActivity : ComponentActivity() {
                 visorBounceY = bScaleY,
                 accentColor = emoForm.accentHex,
             )
+            lastRobotBounds = robotBounds
 
             brain.speechText?.let { speech ->
                 bubbleStroke.color = (emoForm.accentHex and 0x00FFFFFF) or (0x99 shl 24)

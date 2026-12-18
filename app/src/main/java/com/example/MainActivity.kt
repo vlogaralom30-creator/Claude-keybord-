@@ -26,6 +26,12 @@ class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     AppLocale.refresh(this)
+    if (com.emokeys.app.ThemeStore.ensureVictory16DecDefaultApplied(this)) {
+      com.emokeys.app.robot.EmoBrainHub.triggerVictoryCheer(
+        isBn = AppLocale.isBangla(this),
+        playChime = false,
+      )
+    }
     com.emokeys.app.AppAppearancePrefs.refresh(this)
     enableEdgeToEdge()
     val requestedTab = parseTab(intent)
